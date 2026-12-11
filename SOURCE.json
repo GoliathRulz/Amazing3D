@@ -1,5 +1,5 @@
 {
- "version": "1.0.0",
+ "version": "1.0.1",
  "rigKit": {
   "commit": "505d56e",
   "date": "2026-12-11"
@@ -9,10 +9,11 @@
   "date": "2026-12-11"
  },
  "files": {
+  ".github/workflows/release.yml": "6bf6dcaf6becdb3fbb6e1a17019c00dbeace3a3facc46e7754d93e2fc081d563",
   "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
   "NOTICE": "3a8792807474afb64e410a4daae7e4bca64dac4b2064e829c2a3d553eea050f3",
-  "README.md": "60c0d651e66d5b483a6024a3c1ed00d3bd927cc9cf1c5d3d5e89d5d23ea463c8",
-  "RELEASE-NOTES.md": "fa68c154d070132519451d8a5a9ddcc066dcbfd8235d6d9a6690fd5269a4e886",
+  "README.md": "f7f4c604f4d36c9ceaa0b146a9543eb1f54951bc3adc410daca613184d83951b",
+  "RELEASE-NOTES.md": "524f62136fbe953af22eb56f2d9b30429671dceef6f43edb3e8de59ae362aa0f",
   "amazing3d/HOW-TO-ADD.md": "f49a645f58d761117715e1b50179ea184f45618d383b3315501fccba5666e230",
   "amazing3d/README.md": "1b3cc0535b3c4f6c41f48c100d2048a349486a388422e41f24e2eb6c4850bbc9",
   "amazing3d/REQUIREMENTS.md": "0cc46e41106b8e069e7044385b554d14eb3f806344e67d6dda67e340596a125b",
@@ -57,7 +58,7 @@
   "amazing3d/selfrun.mjs": "f65a518c080477f9e83487b60e039b61072b8987e17fecdd5d0ca82f01d3c698",
   "amazing3d/selfrun/measure.html": "0011958f389463e146f9522225daf28da6821788ac7ebf8780600221f766539d",
   "amazing3d/selfrun/measure.js": "6e6532d2303e79025fb7b2378181b81710fb8ac808764db0018fb60be909b0da",
-  "amazing3d/source.json": "f574366c853685df23efaec402f91ef9a1fc2b0f8633dfb829cf747d242d88cb",
+  "amazing3d/source.json": "114e0bdce2b3df7a5f8bbb9692a52e01e4935e7cc4453d1846167a7febc7ac48",
   "amazing3d/studio/amazing3d.css": "29e039681e3a710b2d519cfe1bc102aae99930ee93bb0d08ebba75fa9428ffed",
   "amazing3d/studio/amazing3d.js": "5413a5389bb946f09e7bf7e9f00e15b7daa0f89ca2a2795fde967d695fa76958",
   "amazing3d/studio/appbar.css": "9bba5b26db4e0b863410b9959d5503c1167dcd4409944e75b4c024d587c4be2c",
@@ -72,7 +73,7 @@
   "amazing3d/studio/kit-source.js": "b282e25ecf18b8e4c1be78c3ee70100ab02ad32360d195a1c1d24277b9b0c513",
   "amazing3d/studio/land-core.js": "1833cd64612971aba77a2f181aa56e58d780c6b9f4a9bd532ab5f9a2e85bcd33",
   "amazing3d/studio/land.js": "05a6c30b414934ac631c68fc07c55c9e62ca521a8d7445134f4f865765edb55c",
-  "amazing3d/studio/moves.js": "7d3bc337c9dae48e7e1404af7c9ea69811521e385ab79709a6e82b5af352d68d",
+  "amazing3d/studio/moves.js": "804fdcd50185253ad630d4496130826ce22e8b9ff691f240c66648c20fa3571b",
   "amazing3d/studio/physics.js": "fea53fd12af60231d9fe9876ad274eefb6d88f47cd8f297174cf71b3d5e132d1",
   "amazing3d/studio/picture.css": "a79ac6b2e66da8f67c28ebfc79c65322f4b8024c05fda5584b0b18d503fc068a",
   "amazing3d/studio/picture.js": "19fb5d3f50c2e86a7e4d1406843862fd46fca98290091f22aad416dfaa7ea711",
