@@ -51,8 +51,10 @@ Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` also trimesh); Blen
 ## Updates and releases
 
 Take Amazing3D from a release tag, never from `main`. Each release is a tag `vMAJOR.MINOR.PATCH`. `SHA256SUMS` in the
-tag has one `sha256  path` line for every other file in it, the format `sha256sum -c` reads; `SOURCE.json` holds the same
-hashes, the version, and the Character Rig Kit commit they were built from.
+tag has one `sha256  path` line for every other file in it, the format `sha256sum -c` reads; `SOURCE.json` holds the
+version and the Character Rig Kit commit. From 1.0.1 each release also carries `SHA256SUMS` and `SHA256SUMS.sig`, a
+minisign signature of it, as assets: check the signature before trusting the list. Other tags (such as `app-v...`) are
+not rule versions.
 
 To take an update:
 

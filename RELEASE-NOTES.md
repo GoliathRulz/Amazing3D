@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.0.1 (2026-12-11)
+
+- Studio moves 1.53.0 (from 1.46.4): the humanoid test moves (reach overhead, toe touch, lunge, side bend, torso twist,
+  high knees, jumping jacks and more) for checking a rigged character for glitches.
+- Signed releases: each version's GitHub release now carries `SHA256SUMS` and `SHA256SUMS.sig` (minisign). `SHA256SUMS`
+  lists every file in the tree except itself, `.github/` included.
+- `.github/workflows/release.yml` tags the version and publishes the signed release when it lands on `main`.
+
 ## 1.0.0 (2026-12-11)
 
 - First public release, built from Character Rig Kit commit 505d56e (lessons up to L1065).

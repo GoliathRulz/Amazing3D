@@ -1,0 +1,66 @@
+# Publishes each Amazing3D version as a release once its SOURCE.json version lands on main: tag vX.Y.Z, with the tree's
+# own SHA256SUMS (every file in the tag except itself) and SHA256SUMS.sig (minisign, made with `tauri signer sign`).
+# Apps that update from this repository take only plain vX.Y.Z tags, check every file against SHA256SUMS and refuse a
+# SHA256SUMS whose signature does not match. Does nothing when the version's tag already exists. Generated: its source is
+# kept with the rest of this repository's sources; do not edit it here.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [SOURCE.json]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: v
+        run: |
+          set -euo pipefail
+          v="$(jq -r .version SOURCE.json)"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "SOURCE.json version is not X.Y.Z: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null 2>&1; then
+            echo "v$v is already published; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check SHA256SUMS lists every file and every file matches
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          sha256sum -c --strict --quiet SHA256SUMS
+          diff <(git ls-files | grep -vx SHA256SUMS | sort) <(sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS | sort)
+          cp SHA256SUMS "$RUNNER_TEMP/SHA256SUMS"
+      - name: Sign the list
+        if: steps.v.outputs.skip != 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || { echo "TAURI_SIGNING_PRIVATE_KEY is not set: nothing is published unsigned."; exit 1; }
+          npx --yes @tauri-apps/cli@2.13.0 signer sign "$RUNNER_TEMP/SHA256SUMS"
+          test -s "$RUNNER_TEMP/SHA256SUMS.sig"
+      - name: Publish the release
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          awk -v v="$v" '$0 ~ "^## " { if (found) exit; if (index($0, v)) found=1 } found' RELEASE-NOTES.md > "$RUNNER_TEMP/notes.md"
+          [ -s "$RUNNER_TEMP/notes.md" ] || echo "Amazing3D $v. See RELEASE-NOTES.md." > "$RUNNER_TEMP/notes.md"
+          gh release create "v$v" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/SHA256SUMS.sig" --target "$GITHUB_SHA" --title "Amazing3D $v" --notes-file "$RUNNER_TEMP/notes.md"
