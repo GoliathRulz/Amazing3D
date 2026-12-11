@@ -9,3 +9,4 @@ Newest first. Each version is a tag with a `SHA256SUMS` file on its GitHub relea
   with their licences.
 - `checks/`: limbcheck, artmeasure with orthoshot, layover, shapetrim, and the limbwiden and slimlimb fixes.
 - Rules that name the kit author's own characters or places are left out whole.
+- Licence: Apache 2.0 with a `NOTICE` (the first commit, before any tag, was MIT).

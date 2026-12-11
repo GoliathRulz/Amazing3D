@@ -66,4 +66,5 @@ What changed in each version is in [`RELEASE-NOTES.md`](./RELEASE-NOTES.md).
 
 ## Licence
 
-MIT (`LICENSE`). The engines in `amazing3d/engine/` keep their own licences beside them.
+Apache 2.0 (`LICENSE`, with `NOTICE`). The engines in `amazing3d/engine/`, the forked land code and the ground surfaces
+keep their own licences beside them; `NOTICE` lists each.
