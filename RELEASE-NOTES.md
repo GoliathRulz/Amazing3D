@@ -1,6 +1,6 @@
 # Amazing3D release notes
 
-Newest first. Each version is a tag with a `SHA256SUMS` file on its GitHub release.
+Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.0.0 (2026-12-11)
 

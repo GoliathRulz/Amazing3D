@@ -50,15 +50,15 @@ Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` also trimesh); Blen
 
 ## Updates and releases
 
-Take Amazing3D from a release tag, never from `main`. Each release is a tag `vMAJOR.MINOR.PATCH` with a GitHub release
-that carries `SHA256SUMS` (one `sha256  path` line for every file in the tag, the format `sha256sum -c` reads).
-`SOURCE.json` in the tag holds the same hashes and names the Character Rig Kit commit they were built from.
+Take Amazing3D from a release tag, never from `main`. Each release is a tag `vMAJOR.MINOR.PATCH`. `SHA256SUMS` in the
+tag has one `sha256  path` line for every other file in it, the format `sha256sum -c` reads; `SOURCE.json` holds the same
+hashes, the version, and the Character Rig Kit commit they were built from.
 
 To take an update:
 
 1. Pick the newest tag (`git ls-remote --tags https://github.com/GoliathRulz/Amazing3D`).
-2. Fetch that tag and its `SHA256SUMS`, check every file against it (`sha256sum -c SHA256SUMS`), and refuse the update
-   when any line fails.
+2. Fetch that tag, check every file against its `SHA256SUMS` (`sha256sum -c SHA256SUMS`), and refuse the update when
+   any line fails or a file is not listed.
 3. Copy `amazing3d/` over your own copy whole (it is generated: do not edit it in place) and record the tag you took.
 4. Have your own check fail when a newer tag exists than the one you recorded, so falling behind is seen.
 
