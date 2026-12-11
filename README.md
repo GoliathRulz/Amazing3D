@@ -1,5 +1,17 @@
 # Amazing3D
 
+<!-- proving-ground -->
+## About: built and proven on Shadows of the Corn
+
+Amazing3D was built using **Shadows of the Corn**, a live browser game, as the foundation for validating every rule and
+check here. Each rule was paid for there first, on a real model that missed its art, before it was written down for
+anyone else. Go to the game to see the results and try it out for yourself:
+
+[![Play Shadows of the Corn](https://img.shields.io/badge/Play-Shadows%20of%20the%20Corn-2f6b3a?style=for-the-badge)](https://shadowsofthecorn.com/)
+
+**[Play Shadows of the Corn at shadowsofthecorn.com](https://shadowsofthecorn.com/)**
+<!-- /proving-ground -->
+
 The rules and checks for building game characters that match their art: every rule the Character Rig Kit has paid for,
 the art audit, the rules desk and studio, and the checks that measure a built model against its picture.
 
@@ -35,6 +47,22 @@ The docstrings inside each check still name them by their kit path (`tools/...`)
 
 Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` also trimesh); Blender 4.x for the checks that render
 (`limbcheck.py`, `layover.py`, `orthoshot.py`). `amazing3d/selfrun.mjs` also needs the Harness Kit's `vr/chrome.mjs`.
+
+## Updates and releases
+
+Take Amazing3D from a release tag, never from `main`. Each release is a tag `vMAJOR.MINOR.PATCH` with a GitHub release
+that carries `SHA256SUMS` (one `sha256  path` line for every file in the tag, the format `sha256sum -c` reads).
+`SOURCE.json` in the tag holds the same hashes and names the Character Rig Kit commit they were built from.
+
+To take an update:
+
+1. Pick the newest tag (`git ls-remote --tags https://github.com/GoliathRulz/Amazing3D`).
+2. Fetch that tag and its `SHA256SUMS`, check every file against it (`sha256sum -c SHA256SUMS`), and refuse the update
+   when any line fails.
+3. Copy `amazing3d/` over your own copy whole (it is generated: do not edit it in place) and record the tag you took.
+4. Have your own check fail when a newer tag exists than the one you recorded, so falling behind is seen.
+
+What changed in each version is in [`RELEASE-NOTES.md`](./RELEASE-NOTES.md).
 
 ## Licence
 
