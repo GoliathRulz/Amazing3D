@@ -37,6 +37,7 @@ from scipy import ndimage as nd
 
 TURNS = {'front': 0.0, 'side': 90.0, 'back': 180.0, 'q045': 45.0, 'q315': 315.0, 'q135': 135.0, 'q225': 225.0}
 
+
 def args():
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     if len(a) < 3 or '--art' not in a: print(__doc__); sys.exit(2)
@@ -53,6 +54,7 @@ def args():
         else: print('layover: unknown argument --%s' % key); sys.exit(2)
     return o
 
+
 def load(path):
     if path.lower().endswith('.blend'):
         bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path))
@@ -62,6 +64,7 @@ def load(path):
     sc = bpy.context.scene
     for o in list(sc.objects):
         if o.type in ('CAMERA', 'LIGHT'): bpy.data.objects.remove(o, do_unlink=True)
+
 
 def render(turn, path, size):
     sc = bpy.context.scene
@@ -84,8 +87,10 @@ def render(turn, path, size):
     for l in lights: bpy.data.objects.remove(l, do_unlink=True)
     bpy.data.objects.remove(cam, do_unlink=True)
 
+
 def bbox(m):
     ys, xs = np.nonzero(m); return xs.min(), ys.min(), xs.max(), ys.max()
+
 
 def laid(art_path, rend_path):
     """The render scaled to the art's figure height, feet on the art's row, centred on it: (art RGBA, model RGBA)."""
@@ -94,7 +99,6 @@ def laid(art_path, rend_path):
     if not pa.any() or not ra.any(): raise SystemExit('layover: an empty picture (%s or its render)' % art_path)
     pb, rb = bbox(pa), bbox(ra); k = (pb[3] - pb[1]) / max(1, rb[3] - rb[1])
     R2 = R.crop((rb[0], rb[1], rb[2] + 1, rb[3] + 1)); R2 = R2.resize((max(1, int(round(R2.width * k))), pb[3] - pb[1] + 1), Image.LANCZOS)
-
     r2a = np.asarray(R2)[..., 3] > 128; rows = pa[pb[1]:pb[1] + r2a.shape[0]]; cx = (pb[0] + pb[2]) // 2 - R2.width // 2
     best = (-1.0, cx); span = int(0.12 * (pb[2] - pb[0]))
     for x0 in range(cx - span, cx + span + 1, 2):
@@ -106,8 +110,10 @@ def laid(art_path, rend_path):
     can = Image.new('RGBA', P.size); can.paste(R2, (best[1], pb[1]), R2)
     return np.asarray(P).astype(float), np.asarray(can).astype(float), pb
 
+
 def edge(m):
     return m & ~nd.binary_erosion(m)
+
 
 def outline_score(A, B, pb, tol, pic):
     pa = A[..., 3] > 128; b = B[..., 3] > 128; h = pb[3] - pb[1]
@@ -119,6 +125,7 @@ def outline_score(A, B, pb, tol, pic):
     return {'layover': round((art_in + model_in) / 2, 4), 'art_in': round(art_in, 4), 'model_in': round(model_in, 4),
             'iou': round(float((pa & b).sum() / max(1, (pa | b).sum())), 4)}
 
+
 def cells(img, mask, c):
     """Mean colour of each c by c cell over the masked pixels, and the cell's coverage."""
     H, W = mask.shape; gh, gw = H // c, W // c
@@ -126,6 +133,7 @@ def cells(img, mask, c):
     x = img[:gh * c, :gw * c, :3].reshape(gh, c, gw, c, 3) * m[..., None]
     cov = m.mean((1, 3)); col = x.sum((1, 3)) / np.maximum(m.sum((1, 3)), 1)[..., None]
     return col, cov
+
 
 def quarter_check(A, B, pb, tol, pic):
     h = pb[3] - pb[1]; c = max(2, int(round(0.01 * h)))
@@ -139,7 +147,6 @@ def quarter_check(A, B, pb, tol, pic):
     na, la = norm(ca); nb, lb = norm(cb)
     r = max(1, int(round(tol * h / c)))
     foot = np.ones((2 * r + 1, 2 * r + 1), bool)
-
     def dark(l, cov):
         ok = cov > 0.6; loc = nd.median_filter(np.where(ok, l, np.nan_to_num(np.median(l[ok]))), size=2 * r + 3)
         return ok & (l < 0.55 * loc)
@@ -147,7 +154,6 @@ def quarter_check(A, B, pb, tol, pic):
     near_dark = nd.binary_dilation(da, structure=foot)
     top = pb[1] // c; head_rows = np.zeros_like(both); head_rows[top:top + int(round(0.22 * h / c)) + 1] = True
     ghost = db & ~near_dark & head_rows & (covb > 0.6)
-
     def chroma(col, l):
         return col / np.maximum(col.mean(2, keepdims=True), 1.0) - 1.0, l > 0.3
     qa, lit_a = chroma(ca, la); qb, lit_b = chroma(cb, lb)
@@ -171,6 +177,7 @@ def quarter_check(A, B, pb, tol, pic):
         big = np.kron(m_, np.ones((c, c), bool)); hh, ww = big.shape; img[:hh, :ww][big] = col
     Image.fromarray(img).save(pic)
     return {'ghost': round(g, 5), 'ghost_at': gat, 'stray': round(s, 5), 'stray_at': sat, 'cell_px': c}
+
 
 def main():
     o = args(); os.makedirs(o['out'], exist_ok=True)
@@ -200,5 +207,6 @@ def main():
     json.dump(rep, open(os.path.join(o['out'], 'layover.json'), 'w'), indent=1)
     print('layover: %s' % ('pass' if rep['pass'] else 'FAIL: ' + '; '.join(rep['fails'])))
     sys.exit(0 if rep['pass'] else 3)
+
 
 main()

@@ -1,4 +1,5 @@
 {
+ "version": "1.0.0",
  "rigKit": {
   "commit": "505d56e",
   "date": "2026-12-11"
@@ -8,8 +9,10 @@
   "date": "2026-12-11"
  },
  "files": {
-  "LICENSE": "7c54973c6bbcca99a678b35e5dd21b0b87012b11cea2c3da8a4a1638e67f3314",
-  "README.md": "d5406dda1d45c768e6184ffab1c2008a3e53aeceb8fb25c653195f76b5e49afe",
+  "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "NOTICE": "3a8792807474afb64e410a4daae7e4bca64dac4b2064e829c2a3d553eea050f3",
+  "README.md": "412c38d54cf41d604f0b377e13cde22c26f7d324a6073f8f5c0dbfcfab92d5e8",
+  "RELEASE-NOTES.md": "ba7423123822611009119e15fa3e9c0e08f58deb5d3fb55b350bd4da98db2608",
   "amazing3d/HOW-TO-ADD.md": "f49a645f58d761117715e1b50179ea184f45618d383b3315501fccba5666e230",
   "amazing3d/README.md": "1b3cc0535b3c4f6c41f48c100d2048a349486a388422e41f24e2eb6c4850bbc9",
   "amazing3d/REQUIREMENTS.md": "0cc46e41106b8e069e7044385b554d14eb3f806344e67d6dda67e340596a125b",
@@ -82,11 +85,11 @@
   "amazing3d/studio/surfaces.js": "65943249dcd8f1c55d4d27a6b6c2bc7d9ea4e3afb822bc4dfe1335550d7c7a75",
   "amazing3d/studio/viewset.js": "50b91678ef159e3a5a3dd131eeb19c4f8ae2cf038abe4ae58bfd337c73ff0b12",
   "amazing3d/studio/weather.js": "140d6c768be2e7783a38f5b9b324fbbe9c48ef35895162a2ec7020bb20e3e0ad",
-  "checks/artmeasure.py": "6e06fa82d9bbae1efb7394efebda540837e4bfd7df0f19547d69c8a9b1b78631",
-  "checks/layover.py": "c3d542966e506d79eff7d62c1982e3b4fb373e4dca27a2f885d9d5f3f63e30b6",
+  "checks/artmeasure.py": "d85073e2272d2c8cff6641ca49796ebace33970ebfc51cb2ba57b28b7e68db94",
+  "checks/layover.py": "08ab5ffa9c0544f92d6b3ac6c511fe8fe3cc85efa603d1b94e7c8149fa1d1faa",
   "checks/limbcheck.py": "dc8824fd382e340681ea00607088355b397d7e7aad45995661de51852a6d6a4c",
-  "checks/limbwiden.py": "1019dd5815b387c79117bb61b06c813589f14fe67c56d5edd40bd6b88e6bfe77",
-  "checks/orthoshot.py": "fc7ee923d13d6c718a76644ef9fc7f6304c15855aa2d587efc0db5517d3a6365",
+  "checks/limbwiden.py": "fd40cc5e334de1a56648872cefb0ede5e70dbea8ad95af2578c8ecde12cdb5e3",
+  "checks/orthoshot.py": "38fcda466b260ed02d091da3d1eeb5088574df92883bcd4a213414cd3c74fce2",
   "checks/shapetrim.py": "f60e093cb68455338cf8a236189445d9a81f626f123c6c0505a44ff2ab1686e6",
   "checks/slimlimb.py": "ab16e33d92659a32754621aefe59590ef44bce5ac4d8d0583ecb87370ae645ed"
  }
