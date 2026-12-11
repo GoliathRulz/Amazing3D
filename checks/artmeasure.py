@@ -9,7 +9,6 @@ def ground_mask(rgb, tol=40.0):
     if rgb.ndim == 3 and rgb.shape[2] == 4:
         al = rgb[:, :, 3]
         if (al < 128).mean() > 0.02:
-
             from scipy import ndimage
             m = al > 127; lab, n = ndimage.label(m)
             if n > 1:
@@ -50,12 +49,12 @@ def fit_art(art_rgb, shot, align='centre', flip=False, mmask=None):
     ok = (au >= 0) & (au < art_rgb.shape[1]) & (av >= 0) & (av < art_rgb.shape[0])
     out = np.zeros((shot.H, shot.W, 3), np.uint8); outm = np.zeros((shot.H, shot.W), bool)
     out[ok] = art_rgb[av[ok], au[ok]]; outm[ok] = am[av[ok], au[ok]]
-
     e = 2; cut = [nm for nm, band in (('left', am[:, :e]), ('right', am[:, -e:]), ('top', am[:e, :])) if band.sum() > 0.01 * am.shape[0]]
     return out, outm, {'art_px_per_shot_px': float(k), 'metres_per_art_px': float(shot.mpp / k), 'cropped': cut, 'known': ok if cut else None}
 
 def gaps(artm, mask, shot, known=None, close_frac=0.012, min_frac=0.00004):
-    """(L890) background inside the model where the art is solid: a toe standing free of its foot, an ear off its skull The model's
+    """(L890) background inside the model where the art is solid: a toe standing free of its foot, an ear off its skull.
+    The model's
     outline is closed by a small disc (`close_frac` of its height): what that closing fills but the model leaves empty,
     and the art has solid, is a gap. Returns [(area m2, h, z, width m)] largest first, each over `min_frac` of the figure's
     height squared."""
@@ -240,16 +239,13 @@ def main(argv):
     art_rgb = np.asarray(Image.open(o.art).convert('RGBA'))
     if o.grid <= 0:
         ht = (shot.mask.any(1).sum()) * shot.mpp; o.grid = min((g for g in (0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0) if ht / g <= 20), default=1.0)
-
     ways = [False, True] if o.flip == 'auto' else [o.flip in ('yes', 'true', '1')]
-
     EX = [[float(q) for q in b.split(',')] for b in o.exclude.split(';') if b.strip()]
     if EX:
         vv_, uu_ = np.mgrid[0:shot.H, 0:shot.W]; hh_ = shot.c[0] + (uu_ - shot.W / 2) * shot.mpp; zz_ = shot.c[1] - (vv_ - shot.H / 2) * shot.mpp
         keep_ = np.ones((shot.H, shot.W), bool)
         for h0_, z0_, h1_, z1_ in EX: keep_ &= ~((hh_ >= min(h0_, h1_)) & (hh_ <= max(h0_, h1_)) & (zz_ >= min(z0_, z1_)) & (zz_ <= max(z0_, z1_)))
         print('artmeasure: %s overlap leaves out %s (model metres, --exclude: the art view was cut there)' % (view, o.exclude))
-
     fm_ = (shot.mask & keep_) if EX else None
     def _fit(w_):
         f_ = fit_art(art_rgb, shot, o.align, w_, fm_)
@@ -262,7 +258,6 @@ def main(argv):
           (' (the art is cut off at its frame, %s: compared inside the frame only, L531)' % ', '.join(info['cropped'])) if info.get('cropped') else ''))
     for z_, a_, m_ in breadth(artm, shot, o.grid):
         print('artmeasure: %s breadth at %.2f m: art %.3f, model %.3f m, %d%%' % (view, z_, a_, m_, round(100 * m_ / a_)))
-
     gp_ = gaps(artm, shot.mask, shot, info.get('known')); ht_ = shot.mask.any(1).sum() * shot.mpp; bad_ = []
     for a_, h_, z_, w_ in gp_:
         mir_ = any(abs(h2_ + h_) < 0.01 * ht_ and abs(z2_ - z_) < 0.01 * ht_ for a2_, h2_, z2_, w2_ in gp_ if (h2_, z2_) != (h_, z_))
@@ -279,7 +274,6 @@ def main(argv):
     for part, field, e in res:
         r_ = (' %d%%' % round(100 * e['model'] / e['art'])) if isinstance(e, dict) and isinstance(e.get('art'), (int, float)) and e['art'] > 0 and isinstance(e.get('model'), (int, float)) else ''
         print('artmeasure: %s / %s %s %s%s' % (view, part, field, json.dumps(e), r_))
-
     if o.max_off is not None:
         off_ = [(part, e) for part, field, e in res if field in ('dims', 'widths') and part in ('arms', 'legs and feet', 'hands', 'legs')
                 and isinstance(e, dict) and isinstance(e.get('art'), (int, float)) and e['art'] > 0 and abs(e['model'] / e['art'] - 1) > o.max_off]
@@ -298,13 +292,11 @@ def self_test():
     d = tempfile.mkdtemp(); bad = []
     try:
         W = 400; mpp = 0.005; rgba = np.zeros((W, W, 4), np.uint8)
-
         def px(h, z): return int(W / 2 + h / mpp), int(W / 2 - (z - 0.5) / mpp)
         u0, v0 = px(-0.2, 1.0); u1, v1 = px(0.2, 0.0); rgba[v0:v1, u0:u1] = (90, 160, 60, 255)
         a0, b0 = px(0.25, 0.8); a1, b1 = px(0.35, 0.4); rgba[b0:b1, a0:a1] = (90, 160, 60, 255)
         Image.fromarray(rgba).save(os.path.join(d, 's-front.png'))
         json.dump({'view': 'front', 'mpp': mpp, 'w': W, 'h': W, 'c': [0.0, 0.5]}, open(os.path.join(d, 's-front.json'), 'w'))
-
         art = np.zeros((500, 600, 3), np.uint8); s = 300; ox, oy = 300, 450
         def apx(h, z): return int(ox + h * s), int(oy - z * s)
         p0, q0 = apx(-0.2, 1.0); p1, q1 = apx(0.2, 0.0); art[q0:q1, p0:p1] = (200, 170, 120)
@@ -331,7 +323,6 @@ def self_test():
         it = r['accessories and props']['items'][0]
         if not (abs(it['model'] - 0.4) < 0.015 and abs(it['art'] - 0.4) < 0.015): bad.append('item size %s' % it)
         if not os.path.exists(os.path.join(d, 's-front-overlay.jpg')): bad.append('no overlay written')
-
         u0, v0 = px(-0.02, 1.5); u1, v1 = px(0.02, 1.0); rgba[v0:v1, u0:u1] = (90, 160, 60, 255)
         Image.fromarray(rgba).save(os.path.join(d, 'r-front.png'))
         json.dump({'view': 'front', 'mpp': mpp, 'w': W, 'h': W, 'c': [0.0, 0.5]}, open(os.path.join(d, 'r-front.json'), 'w'))

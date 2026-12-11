@@ -19,7 +19,6 @@ for o in sc.objects:
     if o.animation_data: o.animation_data.action = None
     if o.type == 'ARMATURE':
         for pb in o.pose.bones: pb.location = (0, 0, 0); pb.rotation_quaternion = (1, 0, 0, 0); pb.rotation_euler = (0, 0, 0); pb.scale = (1, 1, 1)
-
 shapes_ = {pb.custom_shape for o in sc.objects if o.type == 'ARMATURE' for pb in o.pose.bones if pb.custom_shape}
 for o in list(sc.objects):
     if o in shapes_: bpy.data.objects.remove(o, do_unlink=True)
@@ -31,7 +30,6 @@ for o in sc.objects:
     for v in me.vertices:
         p = o.matrix_world @ v.co; lo = Vector(map(min, lo, p)); hi = Vector(map(max, hi, p))
     o.evaluated_get(dg).to_mesh_clear()
-
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = int(flag('--samples', 8)); sc.cycles.use_denoising = False
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[1].default_value = 1.6
 sc.render.film_transparent = True; sc.render.resolution_x = PX; sc.render.resolution_y = PX

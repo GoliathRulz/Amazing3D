@@ -60,7 +60,6 @@ H = ymax - ymin
 cache = {}
 for mi, p in prims:
     at = p['attributes']; P = read(at['POSITION']); JI = read(at['JOINTS_0']); W = read(at['WEIGHTS_0']); cache[(mi, id(p))] = (P, JI, W)
-
 rep = []
 for s in segs:
     ext = [[0.0, 0.0] for _ in range(NB)]
