@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.1.0 (2026-12-13)
+
+- Rules from Character Rig Kit commit c58d714: 1009 rules (from 974). New among them: an outline score never proves a
+  face, so a face is checked close up against the art, feature by feature (L1109), and a face is checked in every view
+  and in clay, and a model whose triangles share no vertices fails (L1110, standard S127).
+- `checks/facelike.py`: the face likeness check. It compares the art's face with the model's render from the same view
+  (eyes, brows, nostrils, mouth line), fails eyes moved or sized wrong and a mouth too wide or missing, and writes an
+  overlay picture for the person who looks next. It needs no Blender: two pictures in, a pass or fail out.
+
 ## 1.0.1 (2026-12-11)
 
 - Studio moves 1.53.0 (from 1.46.4): the humanoid test moves (reach overhead, toe touch, lunge, side bend, torso twist,
