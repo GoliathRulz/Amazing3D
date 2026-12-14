@@ -9,8 +9,8 @@ The first Amazing3D app, in two editions.
 
 - Desktop: the whole studio, its rules, help and engine on your computer, working with no internet. Open any number of
   windows (New window, top right) and spread them across your screens; each comes back where you left it.
-- Web edition: the studio on your own server for one owner, with sign-in, an optional authenticator code and an audit
-  log of every sign-in and install.
+- Web edition: the studio on your own server for one owner, with sign-in, an optional authenticator code, password
+  change (which signs out every other session) and an audit log of every sign-in and install.
 - Updates: the Update button at the top lights up when a newer app or rules pack is out, shows what it changes, and
   installs only when you press Install now. Every update is checked against the signature key built into the app.
 - Security: a weekly scan (or Scan now) checks every open-source part against OSV.dev, and the web edition checks its

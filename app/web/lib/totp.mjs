@@ -17,3 +17,10 @@ export function check(secret, given, t = Date.now()) {
   if (!/^\d{6}$/.test(g)) return false;
   return [-1, 0, 1].some((k) => crypto.timingSafeEqual(Buffer.from(code(secret, t + k * 30000)), Buffer.from(g)));
 }
+/** The 30 s step the code belongs to (now or one either side), or -1. */
+export function step(secret, given, t = Date.now()) {
+  const g = String(given || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(g)) return -1;
+  for (const k of [-1, 0, 1]) if (crypto.timingSafeEqual(Buffer.from(code(secret, t + k * 30000)), Buffer.from(g))) return Math.floor(t / 30000) + k;
+  return -1;
+}

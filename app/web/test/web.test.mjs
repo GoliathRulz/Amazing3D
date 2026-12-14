@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -86,13 +87,15 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
   // the stand-in internet
   const net = new Map();
   let feedVersion = '0.1.1'; let feedNotes = notes('0.1.1'); let pkgBytes = pkg011; let pkgSig = appKey.sign(pkg011);
-  const rulesV = '1.1.0';
-  const rulesTree = { 'README.md': Buffer.from('readme'), 'RELEASE-NOTES.md': Buffer.from('# notes\n\n## 1.1.0 (2026-12-14)\n\nFace checks.\n\n## 1.0.1 (2026-12-11)\n\nOld.\n') };
+  // the next rules version after the one this tree carries (the test must not go stale when the pack moves on)
+  const bundled = JSON.parse(fs.readFileSync(path.join(APP, '..', 'SOURCE.json'), 'utf8')).version.split('.').map(Number);
+  const rulesV = bundled[0] + '.' + (bundled[1] + 1) + '.0';
+  const rulesTree = { 'README.md': Buffer.from('readme'), 'RELEASE-NOTES.md': Buffer.from('# notes\n\n## ' + rulesV + ' (2026-12-14)\n\nFace checks.\n\n## 1.0.1 (2026-12-11)\n\nOld.\n') };
   for (const f of fs.readdirSync(path.join(install, 'versions', '0.1.0', 'amazing3d'), { recursive: true })) {
     const full = path.join(install, 'versions', '0.1.0', 'amazing3d', f);
     if (fs.statSync(full).isFile()) rulesTree['amazing3d/' + f.split(path.sep).join('/')] = fs.readFileSync(full);
   }
-  rulesTree['amazing3d/studio/help.js'] = Buffer.from('/* rules pack v1.1.0 */');
+  rulesTree['amazing3d/studio/help.js'] = Buffer.from('/* rules pack v' + rulesV + ' */');
   const rulesSums = Buffer.from(Object.keys(rulesTree).sort().map((p) => sha(rulesTree[p]) + '  ' + p).join('\n') + '\n');
   const rulesArchive = writeTarGz(Object.entries(rulesTree).map(([p, d]) => ({ path: 'Amazing3D-' + rulesV + '/' + p, data: d })));
   let osvVulns = [];
@@ -157,7 +160,7 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     const appItem = st.updates.items.find((i) => i.id === 'app');
     const rulesItem = st.updates.items.find((i) => i.id === 'rules');
     assert.equal(appItem.newer, true); assert.equal(appItem.latest, '0.1.1'); assert.match(appItem.notes, /^Amazing3D 0\.1\.1\n/);
-    assert.equal(rulesItem.newer, true); assert.equal(rulesItem.latest, '1.1.0'); assert.match(rulesItem.notes, /Face checks/);
+    assert.equal(rulesItem.newer, true); assert.equal(rulesItem.latest, rulesV); assert.match(rulesItem.notes, /Face checks/);
 
     // notes for another version, or not signed, are refused
     feedNotes = notes('0.1.0');
@@ -187,10 +190,10 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     assert.ok(net.get('osvq').every((q) => /^pkg:(npm|cargo)\//.test(q.package.purl)), 'only package names and versions leave the server');
 
     // installing needs the password again; a wrong one is refused and logged
-    assert.equal((await call('POST', '/app/api/updates/install', { id: 'rules', version: '1.1.0', password: 'nope' })).status, 403);
-    const r1 = await call('POST', '/app/api/updates/install', { id: 'rules', version: '1.1.0', password: 'a long password 1' });
+    assert.equal((await call('POST', '/app/api/updates/install', { id: 'rules', version: rulesV, password: 'nope' })).status, 403);
+    const r1 = await call('POST', '/app/api/updates/install', { id: 'rules', version: rulesV, password: 'a long password 1' });
     assert.equal(r1.status, 200, r1.text);
-    assert.match((await call('GET', '/amazing3d/studio/help.js')).text, /v1\.1\.0/, 'the studio now reads the new rules pack');
+    assert.match((await call('GET', '/amazing3d/studio/help.js')).text, new RegExp('v' + rulesV.replace(/\./g, '\\.')), 'the studio now reads the new rules pack');
 
     // a package signed by another key installs nothing
     pkgSig = otherKey.sign(pkg011);
@@ -226,6 +229,88 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
   assert.equal(app2.updates.rollbackTarget(), '0.1.0');
   app2.updates.rollback();
   assert.equal(JSON.parse(fs.readFileSync(path.join(install, 'current.json'), 'utf8')).version, '0.1.0');
+});
+
+test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, password change, links out of models', async () => {
+  const install = path.join(TMP, 'install-attacks');
+  extract(pack('0.1.0'), path.join(TMP, 'attacks'));
+  fs.renameSync(path.join(TMP, 'attacks', 'amazing3d-web'), install);
+  const { createApp } = await import(path.join(install, 'versions', '0.1.0', 'web', 'server.mjs') + '?attacks');
+  let printed = '';
+  const app = createApp({ install, env: { A3D_DATA: path.join(install, 'data'), A3D_TRUST_PROXY: '1' }, fetch: async () => new Response('no', { status: 404 }), log: (m) => { printed += m; }, onRestart: () => {} });
+  const server = http.createServer((q, r) => { app.handle(q, r).catch(() => r.destroy()); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port; const base = 'http://127.0.0.1:' + port;
+  const raw = (line) => new Promise((resolve) => { const s = net.connect(port, '127.0.0.1', () => s.end(line + '\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')); let out = ''; s.on('data', (d) => { out += d; }); s.on('close', () => resolve(out)); s.on('error', () => resolve(out)); });
+  const jar = () => { const j = { cookie: '', csrf: '' }; j.call = async (method, p, body, extra = {}) => {
+    const res = await fetch(base + p, { method, redirect: 'manual', headers: Object.assign({ cookie: j.cookie }, body ? { 'content-type': 'application/json' } : {}, j.csrf ? { 'x-a3d-csrf': j.csrf } : {}, extra), body: body ? JSON.stringify(body) : undefined });
+    const sc = res.headers.get('set-cookie'); if (sc) j.cookie = sc.split(';')[0];
+    const text = await res.text(); let js = null; try { js = JSON.parse(text); } catch (e) { /* not JSON */ }
+    return { status: res.status, json: js, text };
+  }; return j; };
+  try {
+    // a malformed %-escape is a 400, and the server is still there afterwards
+    assert.match(await raw('GET /%E0%A4%A HTTP/1.1'), /^HTTP\/1\.1 400/);
+    assert.match(await raw('GET /amazing3d/%ZZ HTTP/1.1'), /^HTTP\/1\.1 400/);
+    assert.equal((await fetch(base + '/app/pages/login.html')).status, 200);
+
+    const code = /setup code: ([A-Z0-9]{12})/.exec(printed)[1];
+    const a = jar();
+    assert.equal((await a.call('POST', '/app/api/setup', { code, user: 'owner', password: 'a long password 1' })).status, 200);
+    a.csrf = (await a.call('GET', '/app/api/state')).json.csrf;
+
+    // a body too big, or not JSON, is refused before it is read
+    assert.equal((await a.call('POST', '/app/api/settings', { pad: 'x'.repeat(20000) })).status, 413);
+    assert.equal((await fetch(base + '/app/api/settings', { method: 'POST', headers: { cookie: a.cookie, 'x-a3d-csrf': a.csrf, 'content-type': 'text/plain' }, body: '{}' })).status, 415);
+
+    // behind a proxy, a client cannot dodge the lockout by sending a new X-Forwarded-For each time
+    const b = jar();
+    for (let i = 0; i < 5; i++) assert.equal((await b.call('POST', '/app/api/login', { user: 'owner', password: 'wrong password ' + i }, { 'x-forwarded-for': '10.0.0.' + i + ', 203.0.113.9' })).status, 403);
+    assert.equal((await b.call('POST', '/app/api/login', { user: 'owner', password: 'a long password 1' }, { 'x-forwarded-for': '10.9.9.9, 203.0.113.9' })).status, 429);
+
+    // a new password needs the old one, and signs out every other session
+    const c = jar();
+    assert.equal((await c.call('POST', '/app/api/login', { user: 'owner', password: 'a long password 1' })).status, 200);
+    assert.equal((await a.call('POST', '/app/api/password', { password: 'not the password', newPassword: 'another long password' })).status, 403);
+    assert.equal((await a.call('POST', '/app/api/password', { password: 'a long password 1', newPassword: 'short' })).status, 400);
+    assert.equal((await a.call('POST', '/app/api/password', { password: 'a long password 1', newPassword: 'another long password' })).status, 200);
+    assert.equal((await c.call('GET', '/app/api/state')).status, 401, 'the other session is signed out');
+    assert.equal((await a.call('GET', '/app/api/state')).status, 200, 'this one stays');
+    assert.ok(app.store.auditTail(50).some((x) => x.event === 'password-changed'));
+    const pw = 'another long password';
+
+    // an authenticator cannot be set from a stolen session: setting one needs the password first, and the secret is
+    // the server's own (a secret the page sends is ignored)
+    assert.equal((await a.call('POST', '/app/api/code/set', { secret: 'A'.repeat(32), code: totp.code('A'.repeat(32), Date.now()) })).status, 409);
+    assert.equal((await a.call('POST', '/app/api/code/start', { password: 'not it at all' })).status, 403);
+    const secret = (await a.call('POST', '/app/api/code/start', { password: pw })).json.secret;
+    assert.equal((await a.call('POST', '/app/api/code/set', { secret: 'A'.repeat(32), code: totp.code('A'.repeat(32), Date.now()) })).status, 400);
+    const now = Date.now();
+    assert.equal((await a.call('POST', '/app/api/code/set', { code: totp.code(secret, now - 30000) })).status, 200);
+    assert.equal((await a.call('GET', '/app/api/state')).json.hasCode, true);
+
+    // each code works once, and never an older one after a newer one
+    const d = jar();
+    assert.equal((await d.call('POST', '/app/api/login', { user: 'owner', password: pw, code: totp.code(secret, now - 30000) })).status, 403, 'the same code again');
+    assert.equal((await d.call('POST', '/app/api/login', { user: 'owner', password: pw })).status, 403, 'no code');
+    assert.equal((await d.call('POST', '/app/api/login', { user: 'owner', password: pw, code: totp.code(secret, now + 30000) })).status, 200);
+    assert.equal((await jar().call('POST', '/app/api/login', { user: 'owner', password: pw, code: totp.code(secret, now) })).status, 403, 'an older code');
+
+    // a link inside the models folder that points out of it is not followed
+    const models = path.join(install, 'data', 'project', 'assets', 'models', 'sneaky');
+    fs.mkdirSync(models, { recursive: true });
+    fs.writeFileSync(path.join(install, 'data', 'secret.txt'), 'owner only');
+    fs.symlinkSync(path.join(install, 'data', 'secret.txt'), path.join(models, 'leak.txt'));
+    fs.writeFileSync(path.join(models, 'fine.txt'), 'a model note');
+    assert.equal((await a.call('GET', '/assets/models/sneaky/leak.txt')).status, 404);
+    assert.equal((await a.call('GET', '/assets/models/sneaky/fine.txt')).text, 'a model note');
+
+    // two installs at once: the second is turned away
+    const both = await Promise.all([app.updates.installRules('9.0.0').catch((e) => e), app.updates.installRules('9.0.0').catch((e) => e)]);
+    assert.ok(both.some((e) => /already running/.test(e.message)));
+  } finally {
+    server.close();
+  }
 });
 
 test('a public address without https is refused', async () => {

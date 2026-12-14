@@ -28,7 +28,8 @@
     logout: () => web('POST', '/app/api/logout', {}),
     audit: () => web('GET', '/app/api/audit'),
     codeStart: (confirm) => web('POST', '/app/api/code/start', confirm),
-    codeSet: (secret, code) => web('POST', '/app/api/code/set', { secret, code }),
+    codeSet: (code) => web('POST', '/app/api/code/set', { code }),
+    password: (body) => web('POST', '/app/api/password', body),
     codeClear: (confirm) => web('POST', '/app/api/code/clear', confirm),
   };
 
@@ -168,6 +169,7 @@
   // ----- Web: account -----
   async function paintAccount() {
     $('a-user').textContent = 'Signed in as ' + state.user + '.';
+    $('p-code').hidden = !state.hasCode;
     const box = $('a-code'); box.replaceChildren();
     const pw = el('input'); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = 'Password';
     const code = el('input'); code.setAttribute('inputmode', 'numeric'); code.placeholder = 'Current authenticator code'; code.maxLength = 6;
@@ -185,7 +187,7 @@
           box.replaceChildren(el('p', null, 'In your authenticator app, add an account with this key (time-based, 6 digits):'), el('p', null, r.secret), el('p', 'muted', 'Then type the code it shows:'));
           const c2 = el('input'); c2.setAttribute('inputmode', 'numeric'); c2.maxLength = 6; box.append(c2);
           const ok = el('button', 'go', 'Turn codes on'); ok.type = 'button';
-          ok.onclick = async () => { try { state = await api.codeSet(r.secret, c2.value); paintAccount(); $('a-msg').textContent = 'Codes are on.'; } catch (e) { $('a-msg').textContent = err(e); } };
+          ok.onclick = async () => { try { state = await api.codeSet(c2.value); paintAccount(); $('a-msg').textContent = 'Codes are on.'; } catch (e) { $('a-msg').textContent = err(e); } };
           box.append(el('div', 'row')); box.lastChild.append(ok);
         } catch (e) { $('a-msg').textContent = err(e); }
       };
@@ -194,6 +196,11 @@
     try { const a = await api.audit(); const ol = $('a-audit'); ol.replaceChildren(); for (const x of a.audit.slice().reverse()) ol.append(el('li', null, when(x.at) + ': ' + x.event + (x.to ? ' ' + x.to : '') + (x.ip ? ' from ' + x.ip : ''))); } catch (e) { /* the list is optional */ }
   }
   $('b-account').onclick = () => { $('a-msg').textContent = ''; paintAccount(); $('d-account').showModal(); };
+  $('p-change').onclick = async () => {
+    const body = { password: $('p-old').value, code: $('p-code').value, newPassword: $('p-new').value };
+    if (body.newPassword !== $('p-again').value) { $('a-msg').textContent = 'The two new passwords are not the same.'; return; }
+    try { state = await api.password(body); for (const id of ['p-old', 'p-code', 'p-new', 'p-again']) $(id).value = ''; $('a-msg').textContent = 'Password changed. Every other sign-in has been signed out.'; } catch (e) { $('a-msg').textContent = err(e); }
+  };
   $('a-logout').onclick = async () => { try { await api.logout(); } finally { location.href = '/'; } };
 
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
