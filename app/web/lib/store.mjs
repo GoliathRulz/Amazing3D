@@ -12,7 +12,11 @@ export function createStore(dir) {
   return {
     dir,
     read, write,
-    audit(event, detail) { fs.appendFileSync(file('audit.jsonl'), JSON.stringify(Object.assign({ at: new Date().toISOString(), event }, detail || {})) + '\n', { mode: 0o600 }); },
+    audit(event, detail) {
+      // the log keeps the last 5 MB and the 5 MB before it (audit.1.jsonl), so it never fills the disk
+      try { if (fs.statSync(file('audit.jsonl')).size > 5 * 1024 * 1024) fs.renameSync(file('audit.jsonl'), file('audit.1.jsonl')); } catch (err) { /* none yet */ }
+      fs.appendFileSync(file('audit.jsonl'), JSON.stringify(Object.assign({ at: new Date().toISOString(), event }, detail || {})) + '\n', { mode: 0o600 });
+    },
     auditTail(n = 50) { try { return fs.readFileSync(file('audit.jsonl'), 'utf8').trim().split('\n').slice(-n).map((l) => JSON.parse(l)); } catch (err) { return []; } },
   };
 }

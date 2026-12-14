@@ -37,8 +37,10 @@ export function json(res, ctx, status, payload, extra) {
 export function readBody(req, max) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > max) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; } chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
+    // past the cap: answer 413 and throw the rest away unread (the request time limit still ends it)
+    let over = false;
+    req.on('data', (c) => { if (over) return; size += c.length; if (size > max) { over = true; chunks.length = 0; reject(Object.assign(new Error('too large'), { status: 413 })); return; } chunks.push(c); });
+    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
     req.on('error', reject);
   });
 }

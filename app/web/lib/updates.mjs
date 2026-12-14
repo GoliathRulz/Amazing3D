@@ -176,6 +176,14 @@ export function createUpdates(paths, store, opts = {}) {
     store.write('settings.json', s);
   }
 
+  // one install at a time: two at once would write the same incoming folder
+  let busy = false;
+  const oneAtATime = (fn) => async (...a) => {
+    if (busy) throw Object.assign(new Error('an install is already running: wait for it to finish'), { status: 409 });
+    busy = true;
+    try { return await fn(...a); } finally { busy = false; }
+  };
+
   async function installApp(version) {
     const item = await checkApp();
     if (!item.newer || item.latest !== version) throw Object.assign(new Error('that version is not the newest, or not newer than this one'), { status: 409 });
@@ -284,5 +292,5 @@ export function createUpdates(paths, store, opts = {}) {
     return result;
   }
 
-  return { info, activeRules, inventory, check, later, installApp, installRules, rollback, rollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck: () => store.read('updates.json', null) };
+  return { info, activeRules, inventory, check, later, installApp: oneAtATime(installApp), installRules: oneAtATime(installRules), rollback, rollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck: () => store.read('updates.json', null) };
 }

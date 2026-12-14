@@ -77,6 +77,13 @@
   <h2 id="a-title">Account</h2>
   <p id="a-user"></p>
   <div id="a-code"></div>
+  <details><summary>Change password</summary>
+    <input type="password" id="p-old" autocomplete="current-password" placeholder="Current password" aria-label="Current password">
+    <input id="p-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Current authenticator code" aria-label="Current authenticator code" hidden>
+    <input type="password" id="p-new" autocomplete="new-password" minlength="12" placeholder="New password (12 or more characters)" aria-label="New password">
+    <input type="password" id="p-again" autocomplete="new-password" minlength="12" placeholder="New password again" aria-label="New password again">
+    <div class="row"><button type="button" id="p-change">Change password</button></div>
+  </details>
   <p class="msg" id="a-msg" role="status"></p>
   <details><summary>Recent sign-ins and changes</summary><ol id="a-audit" class="audit"></ol></details>
   <div class="row"><button type="button" id="a-logout">Sign out</button><span class="grow"></span><button type="button" data-close>Close</button></div>

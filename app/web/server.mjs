@@ -39,7 +39,9 @@ export function createApp(opts = {}) {
   const project = path.join(data, 'project');
   const onRestart = opts.onRestart || (() => setTimeout(() => process.exit(75), 300));
 
-  const ipOf = (req) => (env.A3D_TRUST_PROXY === '1' && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress) || '?';
+  // behind the owner's own proxy, the address that proxy saw is the LAST one in X-Forwarded-For: earlier ones are
+  // whatever the client sent, and would let anyone pick a fresh address for every guess
+  const ipOf = (req) => (env.A3D_TRUST_PROXY === '1' && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',').pop().trim() : req.socket.remoteAddress) || '?';
   const sidCookie = (sid, maxAge) => 'a3d_sid=' + sid + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (secure ? '; Secure' : '');
 
   function originOk(req) {
@@ -69,8 +71,8 @@ export function createApp(opts = {}) {
 
   async function api(req, res, ctx, p, sess) {
     const ip = ipOf(req);
-    if (req.method === 'POST' && p === '/app/api/setup') { const b = await readJson(req); const sid = auth.setup(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
-    if (req.method === 'POST' && p === '/app/api/login') { const b = await readJson(req); const sid = auth.login(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
+    if (req.method === 'POST' && p === '/app/api/setup') { const b = await readJson(req); const sid = await auth.setup(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
+    if (req.method === 'POST' && p === '/app/api/login') { const b = await readJson(req); const sid = await auth.login(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
     if (!sess) return json(res, ctx, 401, { error: 'sign in first' });
     if (req.method === 'GET' && p === '/app/api/state') return json(res, ctx, 200, state(sess));
     if (req.method === 'GET' && p === '/app/api/audit') return json(res, ctx, 200, { audit: store.auditTail(100) });
@@ -82,7 +84,7 @@ export function createApp(opts = {}) {
       case '/app/api/updates/check': await updates.check(); return json(res, ctx, 200, state(sess));
       case '/app/api/updates/later': updates.later(String(b.id), String(b.version)); return json(res, ctx, 200, state(sess));
       case '/app/api/updates/install': {
-        auth.confirm(b, ip);
+        await auth.confirm(b, ip);
         const id = String(b.id); const v = String(b.version);
         const r = id === 'app' ? await updates.installApp(v) : id === 'rules' ? await updates.installRules(v) : null;
         if (!r) return json(res, ctx, 400, { error: 'unknown update' });
@@ -90,7 +92,7 @@ export function createApp(opts = {}) {
         if (r.restart) onRestart();
         return;
       }
-      case '/app/api/updates/rollback': { auth.confirm(b, ip); const r = updates.rollback(); json(res, ctx, 200, Object.assign({ ok: true }, r)); onRestart(); return; }
+      case '/app/api/updates/rollback': { await auth.confirm(b, ip); const r = updates.rollback(); json(res, ctx, 200, Object.assign({ ok: true }, r)); onRestart(); return; }
       case '/app/api/security/scan': await updates.scan(); await updates.check(); return json(res, ctx, 200, state(sess));
       case '/app/api/settings': {
         const s = store.read('settings.json', {});
@@ -99,17 +101,21 @@ export function createApp(opts = {}) {
         store.write('settings.json', s); store.audit('settings', { autoCheck: s.autoCheck !== false, autoScan: s.autoScan !== false });
         return json(res, ctx, 200, state(sess));
       }
-      case '/app/api/code/start': auth.confirm(b, ip); return json(res, ctx, 200, { secret: auth.startCode() });
-      case '/app/api/code/set': auth.setCode(String(b.secret), String(b.code)); return json(res, ctx, 200, state(sess));
-      case '/app/api/code/clear': auth.confirm(b, ip); auth.clearCode(); return json(res, ctx, 200, state(sess));
+      // a new authenticator: the password (and the current code, if one is set) first; the secret is the one this
+      // server made for this session, never one the page sends
+      case '/app/api/code/start': await auth.confirm(b, ip); return json(res, ctx, 200, { secret: auth.startCode(sess) });
+      case '/app/api/code/set': auth.setCode(sess, String(b.code)); return json(res, ctx, 200, state(sess));
+      case '/app/api/code/clear': await auth.confirm(b, ip); auth.clearCode(); return json(res, ctx, 200, state(sess));
+      case '/app/api/password': await auth.changePassword(b, ip, ctx.sid); return json(res, ctx, 200, state(sess));
       default: return json(res, ctx, 404, { error: 'not found' });
     }
   }
 
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://x');
-    const p = decodeURIComponent(url.pathname);
     const ctx = { secure, method: req.method };
+    // a malformed address (a bad %-escape) is answered, never thrown: an unanswered throw here would stop the server
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (err) { return send(res, ctx, 400, TYPES.txt, 'Bad request'); }
     const sid = cookies(req).a3d_sid;
     const sess = auth.session(sid);
     ctx.sid = sid;
@@ -139,6 +145,8 @@ export function createApp(opts = {}) {
       if (p.startsWith('/assets/models/')) {
         const f = modelFile(project, p);
         if (!f) return send(res, ctx, 404, TYPES.txt, 'Not found');
+        // a link inside the models folder must not lead out of it
+        try { if (!fs.realpathSync(f).startsWith(fs.realpathSync(path.join(project, 'assets', 'models')) + path.sep)) return send(res, ctx, 404, TYPES.txt, 'Not found'); } catch (err) { return send(res, ctx, 404, TYPES.txt, 'Not found'); }
         return await file(res, ctx, f, { 'Cache-Control': 'no-store', 'Content-Security-Policy': STUDIO_CSP, 'X-Frame-Options': 'SAMEORIGIN' });
       }
       if (p.startsWith('/amazing3d/')) {
@@ -151,7 +159,7 @@ export function createApp(opts = {}) {
       const status = err.status || 500;
       if (status === 500) console.error('[amazing3d-web]', err && err.stack || err);
       if (res.headersSent) return res.end();
-      if (p.startsWith('/app/api/')) return json(res, ctx, status, { error: status === 500 ? 'something went wrong: ' + err.message : err.message });
+      if (p.startsWith('/app/api/')) return json(res, ctx, status, { error: status === 500 ? (sess ? 'something went wrong: ' + err.message : 'something went wrong') : err.message });
       return send(res, ctx, status, TYPES.txt, status === 500 ? 'Something went wrong' : err.message);
     }
   }
@@ -176,8 +184,10 @@ if (isMain) {
     process.exit(2);
   }
   const app = createApp();
-  const server = http.createServer((req, res) => { app.handle(req, res); });
-  server.headersTimeout = 20000; server.requestTimeout = 600000;
+  const server = http.createServer((req, res) => {
+    app.handle(req, res).catch((err) => { console.error('[amazing3d-web]', err && err.stack || err); try { res.destroy(); } catch (e) { /* gone */ } });
+  });
+  server.headersTimeout = 20000; server.requestTimeout = 60000;
   server.listen(port, host, () => console.log('Amazing3D web edition ' + app.updates.info.version + ' on http://' + host + ':' + port + ' (data ' + app.data + ')'));
   setTimeout(() => app.tick(), 60 * 1000);
   setInterval(() => app.tick(), HOUR).unref();

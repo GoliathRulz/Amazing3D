@@ -80,7 +80,11 @@ A Caddy example: `3d.example.com { reverse_proxy 127.0.0.1:8380 }`.
 - **Security** shows the weekly scan: every open-source part checked on OSV.dev and your server's Node.js on nodejs.org,
   with the date of the last scan. A known vulnerability makes the update that fixes it Required. Node is yours to
   update on the server; the panel says which version.
-- Lost your password? Stop the server, remove `data/owner.json`, start it again, and use the new setup code.
+- **Account** (top right): change your password (every other signed-in session is signed out), turn the authenticator
+  code on or off, see recent sign-ins and changes. A wrong password or code five times from one address locks that
+  address out for 15 minutes. Behind your proxy with `A3D_TRUST_PROXY=1`, the address used is the last one your proxy
+  added to `X-Forwarded-For`, so make sure your proxy sets it (Caddy and nginx's `$proxy_add_x_forwarded_for` do).
+- Lost your password or your authenticator? Stop the server, remove `data/owner.json`, start it again, and use the new setup code.
 
 Nothing is sent anywhere except the update checks (to GitHub) and the scan (the names and versions of the parts, to
 OSV.dev, and a read of nodejs.org's release list). Turn either off in Security.

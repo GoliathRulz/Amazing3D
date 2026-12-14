@@ -6,8 +6,11 @@
 // SIGN-IN. A session is a random id in an HttpOnly, SameSite=Strict cookie (Secure behind HTTPS), 12 hours at most, held
 // in memory (a restart signs everyone out). Every POST needs the session's CSRF token in X-A3D-CSRF and, when the browser
 // sends one, an Origin of this site. Five wrong tries from one address lock it out for 15 minutes.
-// SENSITIVE STEPS (install an update, roll back, change the authenticator) ask for the password again, and the
-// authenticator code when one is set. A code is never accepted twice.
+// SENSITIVE STEPS (install an update, roll back, change the authenticator or the password) ask for the password again,
+// and the authenticator code when one is set. A code is never accepted twice. A new password signs out every other
+// session.
+// LOAD. Password checks run off the main thread (async scrypt), two at a time; a crowd of sign-in tries waits its turn
+// or is turned away (503), so it cannot stall the server. A wrong user name costs the same time as a wrong password.
 import crypto from 'node:crypto';
 import * as totp from './totp.mjs';
 
@@ -17,14 +20,31 @@ const MAX_FAILS = 5;
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const USER = /^[A-Za-z0-9._-]{3,40}$/;
 
-const hashPassword = (pw, salt = crypto.randomBytes(16)) => ({ salt: salt.toString('base64'), hash: crypto.scryptSync(pw, salt, 32, SCRYPT).toString('base64') });
-const samePassword = (pw, rec) => crypto.timingSafeEqual(crypto.scryptSync(String(pw), Buffer.from(rec.salt, 'base64'), 32, SCRYPT), Buffer.from(rec.hash, 'base64'));
+const MAX_RUNNING = 2;
+const MAX_WAITING = 20;
+let running = 0;
+const waiting = [];
+/** scrypt off the main thread, at most MAX_RUNNING at once. */
+async function scrypt(pw, salt) {
+  if (running >= MAX_RUNNING) {
+    if (waiting.length >= MAX_WAITING) throw Object.assign(new Error('the server is busy: try again in a moment'), { status: 503 });
+    await new Promise((r) => waiting.push(r));
+  }
+  running += 1;
+  try { return await new Promise((ok, no) => crypto.scrypt(pw, salt, 32, SCRYPT, (e, k) => (e ? no(e) : ok(k)))); } finally { running -= 1; const next = waiting.shift(); if (next) next(); }
+}
+const hashPassword = async (pw, salt = crypto.randomBytes(16)) => ({ salt: salt.toString('base64'), hash: (await scrypt(pw, salt)).toString('base64') });
+const DUMMY = { salt: Buffer.alloc(16).toString('base64'), hash: Buffer.alloc(32).toString('base64') };
+async function samePassword(pw, rec) {
+  const r = rec || DUMMY;
+  const k = await scrypt(String(pw), Buffer.from(r.salt, 'base64'));
+  return !!rec && crypto.timingSafeEqual(k, Buffer.from(r.hash, 'base64'));
+}
 
 export function createAuth(store, log = console.log) {
   const sessions = new Map();
   const fails = new Map();
   let setupCode = null;
-  let lastStep = 0;
 
   const owner = () => store.read('owner.json', null);
   if (!owner()) {
@@ -32,15 +52,23 @@ export function createAuth(store, log = console.log) {
     log('\n  Amazing3D web edition: no owner yet. Open the site and use this one-time setup code: ' + setupCode + '\n');
   }
 
+  // old entries go, so neither map grows without end
+  function prune() {
+    const t = Date.now();
+    for (const [k, v] of sessions) if (t - v.at > SESSION_MS) sessions.delete(k);
+    for (const [k, v] of fails) if (t - v.at > LOCK_MS) fails.delete(k);
+  }
+  setInterval(prune, 10 * 60 * 1000).unref();
+
   function throttled(ip) { const f = fails.get(ip); return f && f.count >= MAX_FAILS && Date.now() - f.at < LOCK_MS; }
   function fail(ip) { const f = fails.get(ip) || { count: 0, at: 0 }; if (Date.now() - f.at > LOCK_MS) f.count = 0; f.count += 1; f.at = Date.now(); fails.set(ip, f); }
+  // a code is good once: its step must be later than the last one accepted, so neither the same code nor an older one
+  // seen over someone's shoulder works again
   function codeOk(o, given) {
     if (!o.totp) return true;
-    if (!totp.check(o.totp, given)) return false;
-    const step = Math.floor(Date.now() / 30000);
-    if (step <= lastStep - 1 && given === o.lastCode) return false;
-    if (given === o.lastCode && Math.abs(step - (o.lastStep || 0)) <= 2) return false;
-    o.lastCode = String(given); o.lastStep = step; lastStep = step; store.write('owner.json', o);
+    const st = totp.step(o.totp, given);
+    if (st < 0 || st <= (o.lastStep || 0)) return false;
+    o.lastStep = st; delete o.lastCode; store.write('owner.json', o);
     return true;
   }
 
@@ -52,22 +80,25 @@ export function createAuth(store, log = console.log) {
 
   return {
     needsSetup: () => !owner(),
-    setup(body, ip) {
+    async setup(body, ip) {
       if (owner()) throw Object.assign(new Error('this site already has an owner'), { status: 409 });
       if (throttled(ip)) throw Object.assign(new Error('too many tries: wait 15 minutes'), { status: 429 });
       const given = String(body.code || '').trim().toUpperCase();
       if (!setupCode || given.length !== setupCode.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(setupCode))) { fail(ip); throw Object.assign(new Error('that setup code is not right: it is printed on the server console'), { status: 403 }); }
       if (!USER.test(String(body.user || ''))) throw Object.assign(new Error('a user name is 3 to 40 letters, digits, dots, dashes or underscores'), { status: 400 });
       if (String(body.password || '').length < 12) throw Object.assign(new Error('the password needs at least 12 characters'), { status: 400 });
-      store.write('owner.json', { user: body.user, password: hashPassword(String(body.password)), created: new Date().toISOString() });
+      const password = await hashPassword(String(body.password));
+      if (owner()) throw Object.assign(new Error('this site already has an owner'), { status: 409 });
+      store.write('owner.json', { user: body.user, password, created: new Date().toISOString() });
       setupCode = null;
       store.audit('setup', { user: body.user, ip });
       return newSession(body.user);
     },
-    login(body, ip) {
+    async login(body, ip) {
       if (throttled(ip)) throw Object.assign(new Error('too many tries: wait 15 minutes'), { status: 429 });
       const o = owner();
-      const ok = o && String(body.user || '') === o.user && samePassword(String(body.password || ''), o.password) && codeOk(o, body.code);
+      const passOk = await samePassword(String(body.password || ''), o && o.password);
+      const ok = o && passOk && String(body.user || '') === o.user && codeOk(o, body.code);
       if (!ok) { fail(ip); store.audit('sign-in-refused', { ip }); throw Object.assign(new Error('that sign-in is not right'), { status: 403 }); }
       fails.delete(ip);
       store.audit('sign-in', { user: o.user, ip });
@@ -82,18 +113,33 @@ export function createAuth(store, log = console.log) {
     },
     logout(sid) { sessions.delete(sid); },
     /** The password (and code) again, for a sensitive step. Throws when wrong. */
-    confirm(body, ip) {
+    async confirm(body, ip) {
       if (throttled(ip)) throw Object.assign(new Error('too many tries: wait 15 minutes'), { status: 429 });
       const o = owner();
-      if (!o || !samePassword(String(body.password || ''), o.password) || !codeOk(o, body.code)) { fail(ip); store.audit('confirm-refused', { ip }); throw Object.assign(new Error('the password or code is not right'), { status: 403 }); }
+      if (!o || !(await samePassword(String(body.password || ''), o.password)) || !codeOk(o, body.code)) { fail(ip); store.audit('confirm-refused', { ip }); throw Object.assign(new Error('the password or code is not right'), { status: 403 }); }
     },
     hasCode: () => !!(owner() || {}).totp,
-    startCode() { const s = totp.newSecret(); return s; },
-    setCode(secret, given) {
+    /** A new authenticator secret, kept with this session for 10 minutes (after the password check). */
+    startCode(sess) { sess.newCode = { secret: totp.newSecret(), at: Date.now() }; return sess.newCode.secret; },
+    setCode(sess, given) {
       const o = owner();
-      if (!/^[A-Z2-7]{32}$/.test(String(secret)) || !totp.check(secret, given)) throw Object.assign(new Error('that code does not match the new secret'), { status: 400 });
-      o.totp = secret; o.lastCode = String(given); o.lastStep = Math.floor(Date.now() / 30000); store.write('owner.json', o);
+      const n = sess.newCode;
+      if (!n || Date.now() - n.at > 10 * 60 * 1000) throw Object.assign(new Error('start again: press Set up and confirm your password'), { status: 409 });
+      const st = totp.step(n.secret, given);
+      if (st < 0) throw Object.assign(new Error('that code does not match the new secret'), { status: 400 });
+      delete sess.newCode;
+      o.totp = n.secret; o.lastStep = st; delete o.lastCode; store.write('owner.json', o);
       store.audit('code-on', { user: o.user });
+    },
+    /** A new password, after the old one (and the code); every other session is signed out. */
+    async changePassword(body, ip, keepSid) {
+      await this.confirm(body, ip);
+      const next = String(body.newPassword || '');
+      if (next.length < 12) throw Object.assign(new Error('the new password needs at least 12 characters'), { status: 400 });
+      const o = owner();
+      o.password = await hashPassword(next); store.write('owner.json', o);
+      for (const k of [...sessions.keys()]) if (k !== keepSid) sessions.delete(k);
+      store.audit('password-changed', { user: o.user, ip });
     },
     clearCode() { const o = owner(); delete o.totp; store.write('owner.json', o); store.audit('code-off', { user: o.user }); },
   };

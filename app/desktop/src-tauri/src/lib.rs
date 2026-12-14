@@ -182,10 +182,24 @@ fn window_new(app: AppHandle) -> Result<(), String> {
 /// Opens a page in the person's browser: only the sources and the release pages named in the Help.
 #[tauri::command]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
-    let ok = ["https://osv.dev/", "https://google.github.io/osv.dev/", "https://nodejs.org/", "https://github.com/GoliathRulz/Amazing3D"]
-        .iter().any(|p| url.starts_with(p)) && !url.contains('\\') && url.len() < 400;
-    if !ok { return Err("that link is not one Amazing3D opens".into()); }
+    if !link_allowed(&url) { return Err("that link is not one Amazing3D opens".into()); }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// A link the app opens: https, no user or port, and one of the hosts and paths the Help names, matched as a parsed
+/// address (a plain prefix would also take github.com/GoliathRulz/Amazing3D-anything).
+fn link_allowed(url: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(url) else { return false };
+    if url.len() >= 400 || url.contains('\\') || u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() || u.port().is_some() {
+        return false;
+    }
+    let path = u.path();
+    match u.host_str() {
+        Some("osv.dev") | Some("nodejs.org") => true,
+        Some("google.github.io") => path == "/osv.dev" || path.starts_with("/osv.dev/"),
+        Some("github.com") => path == "/GoliathRulz/Amazing3D" || path.starts_with("/GoliathRulz/Amazing3D/"),
+        _ => false,
+    }
 }
 
 /// Daily update check and weekly scan, while switched on (both are until the person turns them off).
@@ -264,6 +278,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links() {
+        assert!(link_allowed("https://osv.dev/vulnerability/GHSA-xxxx"));
+        assert!(link_allowed("https://github.com/GoliathRulz/Amazing3D/releases/latest"));
+        assert!(link_allowed("https://google.github.io/osv.dev/data/"));
+        assert!(!link_allowed("https://github.com/GoliathRulz/Amazing3D-evil/releases"));
+        assert!(!link_allowed("https://github.com/someone/else"));
+        assert!(!link_allowed("http://osv.dev/"));
+        assert!(!link_allowed("https://osv.dev.evil.example/"));
+        assert!(!link_allowed("https://user@osv.dev/"));
+        assert!(!link_allowed("https://osv.dev:8443/"));
+        assert!(!link_allowed("file:///etc/passwd"));
+        assert!(!link_allowed("https://google.github.io/other/"));
+    }
 
     #[test]
     fn iso_dates_read_back() {
