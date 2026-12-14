@@ -62,13 +62,16 @@ Each measures the model against the art views (cut-out PNGs: the figure on a tra
 | `checks/orthoshot.py` | Draws the model's front, side and back flat at a known scale, for `artmeasure.py`. | `blender -b -P checks/orthoshot.py -- model.glb out_prefix` |
 | `checks/layover.py` | The layover score: the model laid over its art from every view and scored on outline (bar 0.96), plus stray paint and ghost faces in the three-quarter views. | `blender -b -P checks/layover.py -- model.glb out_dir --art front=f.png side=s.png back=b.png` |
 | `checks/facelike.py` | **A face is checked close up, not by its outline.** The art's face against the model's render from the same view: eyes, brows, nostrils and mouth line must overlap (bar 0.80), eyes within 5% of place and 30% of size, mouth within 25% of width. Writes an overlay picture to look at. Run it on front, both three-quarters and side. | `python3 checks/facelike.py art-front.png render-front.png out --box x0,y0,x1,y1 --view front` |
+| `checks/faceshape.py` | **The face's own shape, with the hair hidden.** The face's skin is measured row by row from brow to chin, its width in front and its profile from the side, against the art; a row more than 3% of the face's height off is bad, and more than 15% bad rows fails, named by upper, middle and lower third. Render the model with its hair hidden. Writes an overlay picture to look at. | `python3 checks/faceshape.py art-front.png render-front.png out --view front --band x0,y0,x1,y1` |
+| `checks/skinholes.py` | **No hole in a finished model's skin.** Welds the skin mesh's points by place (so a seam is no hole) and names every open loop by its edge count and where it is. Exit 1 on a hole. | `python3 checks/skinholes.py model.glb --skin body` |
+| `checks/holefill.py` | A fix, not a check: closes the holes in a body's skin before the rig is built, each loop capped from its own rim points. | `python3 checks/holefill.py in.obj out.obj` |
 | `checks/shapetrim.py` | A shape (a head, a part) checked against the art's outline: `--check` fails when any point lies past the outline by more than `--tol` of the height; without it the points past the outline are cut off. | `python3 checks/shapetrim.py shape.glb out.obj --ref figure.glb --art front=f.png side=s.png --check` |
 | `checks/limbwiden.py` | A fix, not a check: widens a limb to the art's measure, in the bind pose, keeping its depth. | `python3 checks/limbwiden.py in.glb out.glb --bones upper_armL,upper_armR --width 0.067` |
 | `checks/slimlimb.py` | A fix: scales a limb's girth along a segment (under 1 slims, over 1 fattens). | `python3 checks/slimlimb.py in.obj out.obj ax,ay,az bx,by,bz R factor` |
 
 The docstrings inside each check still name them by their kit path (`tools/...`); here they are in `checks/`.
 
-Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` also trimesh; `facelike.py` needs no Blender); Blender 4.x for the checks that render
+Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` and `holefill.py` also trimesh; `facelike.py`, `faceshape.py` and `skinholes.py` need no Blender); Blender 4.x for the checks that render
 (`limbcheck.py`, `layover.py`, `orthoshot.py`). `amazing3d/selfrun.mjs` also needs the Harness Kit's `vr/chrome.mjs`.
 
 ## Updates and releases

@@ -2,6 +2,21 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.3.0 (2026-12-14)
+
+- Rules from Character Rig Kit commit ba8bc3b: 1022 rules (from 1009). New among them: a model goes out as one checked
+  package with its dressed budget (L1111); the head is measured against the art before any face work (L1120); the
+  face's own edges are checked with the hair hidden (L1130); bones added by menu or plain words, a side guessed wrong
+  mirrored (L1150); a model with no art views rigged through its own look (L1151); face points picked on the model and
+  hand-painted weights reach the build (L1152); a box and block-out from the art lock a shape (L1153); any shape made
+  game-ready under budget with its head untouched (L1154); a drawing made a solid with its holes and colours kept
+  (L1155); a finished head's paint baked back into the texture (L1160); a mirrored bone that moves no skin stays that
+  way (L1161); a moved part reads its paint where it came from (L1162); a body's skin closed before the rig, wherever
+  the hole came from (L1163).
+- `checks/faceshape.py`: the face's shape checked with the hair hidden, against the art, front and side (L1130).
+- `checks/skinholes.py`: finds every hole in a finished model's skin and says where it is.
+- `checks/holefill.py`: a fix, not a check: closes the holes in a body's skin before the rig is built (L1163).
+
 ## 1.2.0 (2026-12-14)
 
 - The studio's **Rig** workspace (`amazing3d/studio/rig.js`), in eight steps: the piece's skeleton drawn over the model
