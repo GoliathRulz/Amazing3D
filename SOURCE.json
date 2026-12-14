@@ -9,7 +9,7 @@
   "date": "2026-12-14"
  },
  "files": {
-  ".github/workflows/app-release.yml": "383d2d50c9babd33c9067fcaba4470d95cc964e866d652f8334f5258719fd987",
+  ".github/workflows/app-release.yml": "93c6ae214b7f7448599c494b0543b5afc1a558c08036c0b065033d30029033be",
   ".github/workflows/app-security.yml": "e5010ee3be1b6e9eb3537b8b93877fc4ddc2100ce993fe388145573dcffdc27a",
   ".github/workflows/release.yml": "30d9dd6522769d77fdd1b6da0740671fa928d521d5d051af1ee2a7bbc4a03a2a",
   "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
