@@ -12,6 +12,28 @@ anyone else. Go to the game to see the results and try it out for yourself:
 **[Play Shadows of the Corn at shadowsofthecorn.com](https://shadowsofthecorn.com/)**
 <!-- /proving-ground -->
 
+<!-- app-release -->
+## Download
+
+**[Download the latest Amazing3D app](https://github.com/GoliathRulz/Amazing3D/releases/latest)**: the newest desktop installers and web edition are always on that page, each with its SHA-256 and its signature.
+
+### What the latest release includes
+
+| Part | In this release |
+|---|---|
+| App version | 0.1.0 (`app-v0.1.0`) |
+| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_0.1.0_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_0.1.0_amd64.AppImage` or `Amazing3D_0.1.0_amd64.deb`. Works with no internet. |
+| Web edition | `amazing3d-web-0.1.0.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
+| Rules pack | 1.0.1 (974 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| 3D engine | three.js 0.186.1, as amazing3d.js |
+| Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
+| Help chat | Avalon 1.0.3 (no network, no key) |
+| Updates | The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key. |
+| Security | A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server's Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required. |
+
+What changed in each app version: [`app/RELEASE-NOTES.md`](./app/RELEASE-NOTES.md). Building it yourself: [`app/README.md`](./app/README.md).
+<!-- /app-release -->
+
 The rules and checks for building game characters that match their art: every rule the Character Rig Kit has paid for,
 the art audit, the rules desk and studio, and the checks that measure a built model against its picture.
 

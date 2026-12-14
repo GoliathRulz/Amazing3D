@@ -1,0 +1,17 @@
+{
+  "name": "amazing3d-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Amazing3D desktop app (Tauri 2). The version lives in app/version.json.",
+  "type": "module",
+  "scripts": {
+    "stage": "node ../tools/stage-desktop.mjs",
+    "stage:dev": "node ../tools/stage-desktop.mjs --dev",
+    "dev": "node ../tools/stage-desktop.mjs --dev && tauri dev --config src-tauri/tauri.stage.json",
+    "build": "node ../tools/stage-desktop.mjs && tauri build --config src-tauri/tauri.stage.json",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}
