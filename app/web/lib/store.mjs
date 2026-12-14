@@ -1,0 +1,18 @@
+// app/web/lib/store.mjs - the web edition's own files, kept in its data folder (never inside a version folder, so an
+// update or a roll back never touches them): the owner (owner.json), settings (settings.json) and the audit log
+// (audit.jsonl, one line per sign-in, update, roll back). Writes go to a temporary file and are renamed into place.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function createStore(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = (n) => path.join(dir, n);
+  const read = (n, dflt) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (err) { if (err.code === 'ENOENT') return dflt; throw err; } };
+  const write = (n, v) => { const t = file(n) + '.' + process.pid + '.tmp'; fs.writeFileSync(t, JSON.stringify(v, null, 1) + '\n', { mode: 0o600 }); fs.renameSync(t, file(n)); };
+  return {
+    dir,
+    read, write,
+    audit(event, detail) { fs.appendFileSync(file('audit.jsonl'), JSON.stringify(Object.assign({ at: new Date().toISOString(), event }, detail || {})) + '\n', { mode: 0o600 }); },
+    auditTail(n = 50) { try { return fs.readFileSync(file('audit.jsonl'), 'utf8').trim().split('\n').slice(-n).map((l) => JSON.parse(l)); } catch (err) { return []; } },
+  };
+}

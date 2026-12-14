@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// start.mjs - starts the Amazing3D web edition and keeps it running across updates. It reads current.json (the version
+// to run, written by the server after a signed update or a roll back), starts versions/<version>/web/server.mjs, and
+// starts it again when it exits with 75 (an update or roll back asked for a restart). Any other exit ends this launcher
+// with the same code, so systemd, Docker or your own service manager sees it. This file is not replaced by updates.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const major = Number(process.versions.node.split('.')[0]);
+if (major < 22) { console.error('Amazing3D needs Node 22 or newer (this is ' + process.version + ').'); process.exit(1); }
+
+function current() {
+  const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'current.json'), 'utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(String(c.version))) throw new Error('current.json names no version');
+  return c.version;
+}
+
+function run() {
+  const v = current();
+  const server = path.join(ROOT, 'versions', v, 'web', 'server.mjs');
+  console.log('[start] Amazing3D web edition ' + v);
+  const child = spawn(process.execPath, [server], { stdio: 'inherit', env: process.env });
+  const stop = (sig) => child.kill(sig);
+  process.once('SIGINT', stop); process.once('SIGTERM', stop);
+  child.on('exit', (code, signal) => {
+    process.off('SIGINT', stop); process.off('SIGTERM', stop);
+    if (code === 75) { console.log('[start] restarting after an update or roll back'); setTimeout(run, 500); return; }
+    process.exit(signal ? 1 : code ?? 1);
+  });
+}
+run();

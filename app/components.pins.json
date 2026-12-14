@@ -1,0 +1,10 @@
+{
+ "note": "Parts inside the rules pack whose version the pack's own source.json does not name yet. Each version is as the engine's build notes give it (Shadows of the Corn tools/amazing3d-engine/sound-fx/README.md, the upstream archives it pins). three.js is read from amazing3d/source.json at build time.",
+ "components": [
+  { "name": "howler", "version": "2.2.4", "purl": "pkg:npm/howler@2.2.4", "in": "rules", "what": "sound playback (engine/amazing3d-fx.min.js)" },
+  { "name": "zzfx", "version": "1.4.0", "purl": "pkg:npm/zzfx@1.4.0", "in": "rules", "what": "sound synthesizer (engine/amazing3d-fx.min.js)" },
+  { "name": "three.quarks", "version": "0.18.0", "purl": "pkg:npm/three.quarks@0.18.0", "in": "rules", "what": "particle effects (engine/amazing3d-fx.min.js)" },
+  { "name": "quarks.core", "version": "0.18.0", "purl": "pkg:npm/quarks.core@0.18.0", "in": "rules", "what": "particle effects core (engine/amazing3d-fx.min.js)" },
+  { "name": "avalon-kit", "version": null, "purl": null, "in": "rules", "what": "the help chat (help/), our own code: no outside package to look up" }
+ ]
+}

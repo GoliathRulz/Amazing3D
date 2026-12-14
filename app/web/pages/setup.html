@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- app/web/pages/setup.html - the web edition's setup page (app/web/lib/auth.mjs). -->
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Amazing3D: Set up this Amazing3D</title>
+<link rel="stylesheet" href="/app/shell/shell.css"><link rel="stylesheet" href="/app/pages/pages.css"></head>
+<body>
+<main class="card">
+<h1>AMAZING<b>3D</b></h1>
+<h2>Set up this Amazing3D</h2>
+<form id="f" data-kind="setup"><label>Setup code <input type="text" name="code" autocomplete="off" required></label><label>Your user name <input type="text" name="user" autocomplete="username" required></label><label>Password, at least 12 characters <input type="password" name="password" autocomplete="new-password" minlength="12" required></label><button type="submit" class="go">Set up this Amazing3D</button></form>
+<p class="msg" id="msg" role="status"></p>
+<p class="muted">The setup code is printed on the server console when Amazing3D starts with no owner. It changes every start.</p>
+</main>
+<script src="/app/pages/pages.js"></script>
+</body>
+</html>

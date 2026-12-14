@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Amazing3D",
+  "version": "0.0.0",
+  "identifier": "io.github.goliathrulz.amazing3d",
+  "build": {
+    "frontendDist": "../blank"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; frame-ancestors 'none'",
+      "freezePrototype": true,
+      "capabilities": ["shell"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "appimage"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "resources": { "../bundle/": "bundle/" },
+    "createUpdaterArtifacts": true,
+    "category": "GraphicsAndDesign",
+    "shortDescription": "Build and check 3D game characters against their art, offline.",
+    "license": "Apache-2.0",
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/GoliathRulz/Amazing3D/releases/download/app-updater/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

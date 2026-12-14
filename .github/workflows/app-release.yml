@@ -1,0 +1,238 @@
+# Publishes each Amazing3D app version once app/version.json changes on main: tag app-vX.Y.Z with the Windows installer,
+# the Linux AppImage and .deb, and the web edition package, each with its minisign signature (made with the Amazing3D app
+# key), as the repository's latest release, so the README's releases/latest link always opens the newest installers.
+# It then refreshes the update feeds the apps read (latest.json for the desktop app, web.json for the web edition) on the
+# release tagged app-updater. Nothing is built without the app key, and nothing is published unless every build passed.
+# Rules releases (vX.Y.Z, release.yml) are published as not-latest. Standard runners on a public repository are free.
+# Generated: its source is kept with the rest of this repository's sources; do not edit it here.
+name: app-release
+
+on:
+  push:
+    branches: [main]
+    paths: [app/version.json]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: app-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      skip: ${{ steps.v.outputs.skip }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Read the version
+        id: v
+        env:
+          KEY: ${{ secrets.AMAZING3D_APP_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          v="$(jq -r .version app/version.json)"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "app/version.json version is not X.Y.Z: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "app-v$v" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/app-v$v" >/dev/null 2>&1; then
+            echo "app-v$v is already published; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ] && { [ -z "${KEY:-}" ] || ! head -1 app/keys/update.pub | grep -q '^untrusted comment:'; }; then
+            # the app key is not made yet: a merge stays green and builds nothing; a run started by hand fails below
+            echo "::warning::The Amazing3D app key is not set up yet (app/keys/README.md): nothing built."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: The README describes this release, its notes exist, the key is set
+        if: steps.v.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.AMAZING3D_APP_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${KEY:-}" ] || { echo "AMAZING3D_APP_SIGNING_KEY is not set: nothing is built unsigned."; exit 1; }
+          head -1 app/keys/update.pub | grep -q '^untrusted comment:' || { echo "app/keys/update.pub holds no public key yet."; exit 1; }
+          node app/tools/release-block.mjs --check
+          node -e "import('./app/tools/lib.mjs').then(m => m.signedNotesText('${{ steps.v.outputs.version }}'))"
+          sha256sum -c --strict --quiet SHA256SUMS
+      - name: Web edition tests
+        if: steps.v.outputs.skip != 'true'
+        run: node --test app/web/test/web.test.mjs
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: app/desktop
+      - run: node app/tools/stage-desktop.mjs
+      - run: cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --locked
+      - run: npx tauri build --bundles nsis --config src-tauri/tauri.stage.json
+        working-directory: app/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.AMAZING3D_APP_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AMAZING3D_APP_SIGNING_KEY_PASSWORD }}
+      - name: Name the installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          mkdir out
+          exe=$(ls app/desktop/src-tauri/target/release/bundle/nsis/*.exe | head -n 1)
+          cp "$exe" "out/Amazing3D_${v}_x64-setup.exe"
+          cp "${exe}.sig" "out/Amazing3D_${v}_x64-setup.exe.sig"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
+        with:
+          name: windows
+          path: out/*
+          retention-days: 3
+
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Tauri's Linux build needs
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: npm ci
+        working-directory: app/desktop
+      - run: node app/tools/stage-desktop.mjs
+      - run: cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --locked
+      - run: npx tauri build --bundles appimage,deb --config src-tauri/tauri.stage.json
+        working-directory: app/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.AMAZING3D_APP_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AMAZING3D_APP_SIGNING_KEY_PASSWORD }}
+      - name: Name the packages
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          b=app/desktop/src-tauri/target/release/bundle
+          mkdir out
+          ai=$(ls $b/appimage/*.AppImage | head -n 1); cp "$ai" "out/Amazing3D_${v}_amd64.AppImage"; cp "${ai}.sig" "out/Amazing3D_${v}_amd64.AppImage.sig"
+          deb=$(ls $b/deb/*.deb | head -n 1); cp "$deb" "out/Amazing3D_${v}_amd64.deb"
+          if [ -f "${deb}.sig" ]; then cp "${deb}.sig" "out/Amazing3D_${v}_amd64.deb.sig"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
+        with:
+          name: linux
+          path: out/*
+          retention-days: 3
+
+  web:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Pack and sign the web edition and the notes
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.AMAZING3D_APP_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AMAZING3D_APP_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          node app/tools/pack-web.mjs --out out
+          node -e "import('./app/tools/lib.mjs').then(m => process.stdout.write(m.signedNotesText('$v')))" > "out/notes-$v.txt"
+          npx --yes @tauri-apps/cli@2.13.0 signer sign "out/amazing3d-web-$v.tar.gz"
+          npx --yes @tauri-apps/cli@2.13.0 signer sign "out/notes-$v.txt"
+          test -s "out/amazing3d-web-$v.tar.gz.sig" && test -s "out/notes-$v.txt.sig"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
+        with:
+          name: web
+          path: out/*
+          retention-days: 3
+
+  publish:
+    needs: [prepare, windows, linux, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2 (node24)
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish app-v${{ needs.prepare.outputs.version }} as the latest release, then the update feeds
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          tag="app-v$v"
+          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}"
+          cd out
+          sha256sum Amazing3D_* amazing3d-web-* > SHA256SUMS-app.txt
+          {
+            sed 1,2d "notes-$v.txt"
+            echo
+            echo "## Download"
+            echo
+            echo "- Windows 10 and 11, 64-bit: \`Amazing3D_${v}_x64-setup.exe\`"
+            echo "- Linux, 64-bit: \`Amazing3D_${v}_amd64.AppImage\` or \`Amazing3D_${v}_amd64.deb\`"
+            echo "- Your own web server: \`amazing3d-web-${v}.tar.gz\` (Node.js 22 or newer; app/web/INSTALL.md)"
+            echo
+            echo "Every file has a \`.sig\` beside it, made with the Amazing3D app key; the app checks it before any update installs. SHA-256 of each file: \`SHA256SUMS-app.txt\`."
+            echo
+            echo "Windows may show SmartScreen on the first install while the app is not yet code-signed: choose More info, check the name, then Run anyway."
+          } > release-notes.md
+          gh release create "$tag" Amazing3D_* amazing3d-web-* "notes-$v.txt" "notes-$v.txt.sig" SHA256SUMS-app.txt \
+            --target "$GITHUB_SHA" --latest --title "Amazing3D app $v" --notes-file release-notes.md
+          # the feeds: one fixed address each, read by the apps; the apps check every signature in them
+          node -e '
+            const fs = require("fs"); const [v, base] = process.argv.slice(1);
+            const notes = fs.readFileSync(`notes-${v}.txt`, "utf8"); const notesSig = fs.readFileSync(`notes-${v}.txt.sig`, "utf8").trim();
+            const sig = (f) => fs.readFileSync(f + ".sig", "utf8").trim();
+            const platforms = {};
+            const add = (keys, f) => { if (fs.existsSync(f + ".sig")) for (const k of keys) platforms[k] = { url: base + "/" + f, signature: sig(f) }; };
+            add(["windows-x86_64", "windows-x86_64-nsis"], `Amazing3D_${v}_x64-setup.exe`);
+            add(["linux-x86_64", "linux-x86_64-appimage"], `Amazing3D_${v}_amd64.AppImage`);
+            add(["linux-x86_64-deb"], `Amazing3D_${v}_amd64.deb`);
+            const pub_date = new Date().toISOString();
+            fs.writeFileSync("latest.json", JSON.stringify({ version: v, notes, notes_sig: notesSig, pub_date, platforms }, null, 2));
+            const pkg = `amazing3d-web-${v}.tar.gz`;
+            fs.writeFileSync("web.json", JSON.stringify({ version: v, notes, notes_sig: notesSig, pub_date, package: pkg, size: fs.statSync(pkg).size, signature: sig(pkg) }, null, 2));
+          ' "$v" "$base"
+          if ! gh release view app-updater >/dev/null 2>&1; then
+            gh release create app-updater --prerelease --latest=false --target "$GITHUB_SHA" --title "Amazing3D app update feed" \
+              --notes "The apps' update feeds: latest.json (desktop) and web.json (web edition) name the newest version and carry its signatures. Not an installer: download from the latest release."
+          fi
+          gh release upload app-updater latest.json web.json --clobber

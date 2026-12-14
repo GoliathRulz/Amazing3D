@@ -1,0 +1,50 @@
+# The weekly security scan of what Amazing3D ships (Goliath, 2026-12-14: "Do security scans on a routine basis and
+# ensure that any core technology that could serve as a security vulnerability that is out of date is updated as a
+# requirement"). Every part in the release's component list is looked up on OSV.dev (GitHub Advisory Database, RustSec,
+# NVD and more); a finding opens (or adds to) one issue labelled security, so a fixed release goes out, and fails the run.
+# The installed apps run the same scan on their own every week. Generated: its source is kept with the rest of this
+# repository's sources; do not edit it here.
+name: app-security
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Scan
+        id: scan
+        run: |
+          set +e
+          node app/tools/scan.mjs --json scan.json
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" = 0 ] || [ "$code" = 3 ]
+      - name: Open or add to the security issue
+        if: steps.scan.outputs.code == '3'
+        run: |
+          set -euo pipefail
+          title="Security scan: a part Amazing3D ships has a known vulnerability"
+          body=$(node -e 'const s=require("./scan.json"); console.log("Weekly scan " + s.at + " (OSV.dev). A fixed release is required.\n\n" + s.findings.map(f => "- " + f.component + " " + f.version + " (" + f.in + "): [" + f.id + "](" + f.link + ")").join("\n") + "\n\nRun: '"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"'")')
+          n=$(gh api "repos/$GH_REPO/issues?state=open&labels=security&per_page=100" --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          gh api "repos/$GH_REPO/labels/security" >/dev/null 2>&1 || gh api "repos/$GH_REPO/labels" -f name=security -f color=d73a4a -f description="Security scan findings" >/dev/null
+          if [ -n "$n" ]; then gh api "repos/$GH_REPO/issues/$n/comments" -f body="$body" >/dev/null; else gh api "repos/$GH_REPO/issues" -f title="$title" -f body="$body" -f "labels[]=security" >/dev/null; fi
+          exit 1
