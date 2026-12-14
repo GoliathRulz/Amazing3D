@@ -2,7 +2,7 @@
 person checks it by eye, so a build can be judged with no one looking.
 
     python tools/layover.py -- <model.glb | model.blend> <out_dir> --art front=f.png side=s.png back=b.png
-        [--turn side=90] [--quarters q045=q045.png q315=q315.png] [--bar 0.96] [--tol 0.02] [--size 800]
+        [--turn side=90] [--quarters q045=q045.png q315=q315.png] [--bar 0.96] [--tol 0.02] [--size 800] [--hide REGEX]
 
 Runs in a Python with bpy. For each view the model is rendered from that view's angle (front 0, side 90, back 180,
 q045 45, q315 315 by default: degrees round the character, 90 its left; `--turn side=270` for a side painted facing the
@@ -20,7 +20,7 @@ and STRAY PAINT (a patch whose colour is in no part of the art near it: skin on 
 read on a grid of cells 1% of the figure's height after each picture's light is evened out, and a cell counts only when
 the art has nothing like it within `--tol` of it, so a model a little off the art is not flagged for being off. The
 biggest connected patch of each is reported as a share of the figure, and fails over `--ghost` (0.0015) on the head or
-`--stray` (0.004) anywhere. Each three-quarter's picture marks ghost cells yellow and stray cells magenta.
+`--stray` (0.004) anywhere. `--hide REGEX` leaves matching meshes out (a prop shown only in its acts, L1092). Each three-quarter's picture marks ghost cells yellow and stray cells magenta.
 
 Writes <out_dir>/layover.json ({views: {front: {layover, art_in, model_in, iou}, ...}, quarters: {q045: {ghost,
 stray, ...}}, fails: [...], pass}) and the pictures; prints one line a view. Exit 0 pass, 3 a bar missed, 2 bad input.
@@ -28,6 +28,7 @@ The bars were first set on one built character (12-09) and are the kit's to tune
 import os
 import sys
 import json
+import re
 import math
 import bpy
 from mathutils import Vector
@@ -41,7 +42,7 @@ TURNS = {'front': 0.0, 'side': 90.0, 'back': 180.0, 'q045': 45.0, 'q315': 315.0,
 def args():
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     if len(a) < 3 or '--art' not in a: print(__doc__); sys.exit(2)
-    o = {'model': a[0], 'out': a[1], 'art': {}, 'quarters': {}, 'turn': {}, 'bar': 0.96, 'tol': 0.02, 'size': 800, 'ghost': 0.0015, 'stray': 0.004}
+    o = {'model': a[0], 'out': a[1], 'art': {}, 'quarters': {}, 'turn': {}, 'bar': 0.96, 'tol': 0.02, 'size': 800, 'ghost': 0.0015, 'stray': 0.004, 'hide': None}
     key = None
     for t in a[2:]:
         if t.startswith('--'):
@@ -51,11 +52,12 @@ def args():
             k, v = t.split('=', 1); o[key][k] = float(v) if key == 'turn' else v
         elif key in ('bar', 'tol', 'ghost', 'stray'): o[key] = float(t)
         elif key == 'size': o[key] = int(t)
+        elif key == 'hide': o[key] = t
         else: print('layover: unknown argument --%s' % key); sys.exit(2)
     return o
 
 
-def load(path):
+def load(path, hide=None):
     if path.lower().endswith('.blend'):
         bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path))
     else:
@@ -64,6 +66,7 @@ def load(path):
     sc = bpy.context.scene
     for o in list(sc.objects):
         if o.type in ('CAMERA', 'LIGHT'): bpy.data.objects.remove(o, do_unlink=True)
+        elif hide and o.type == 'MESH' and re.search(hide, o.name): bpy.data.objects.remove(o, do_unlink=True)
 
 
 def render(turn, path, size):
@@ -184,7 +187,7 @@ def main():
     for v, f in {**o['art'], **o['quarters']}.items():
         if v not in TURNS and v not in o['turn']: print('layover: no turn known for view %s (give --turn %s=deg)' % (v, v)); sys.exit(2)
         if not os.path.exists(f): print('layover: not found: %s' % f); sys.exit(2)
-    load(o['model'])
+    load(o['model'], o['hide'])
     rep = {'model': os.path.basename(o['model']), 'bar': o['bar'], 'tol': o['tol'], 'views': {}, 'quarters': {}, 'fails': []}
     for group, views in (('views', o['art']), ('quarters', o['quarters'])):
         for v, f in views.items():

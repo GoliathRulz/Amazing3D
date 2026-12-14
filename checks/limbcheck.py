@@ -42,8 +42,19 @@ for o in sc.objects:
     for v in me.vertices:
         p = o.matrix_world @ v.co; lo = Vector(map(min, lo, p)); hi = Vector(map(max, hi, p))
     o.evaluated_get(dg).to_mesh_clear()
+HANDV = {'L': [], 'R': []}
+for o in sc.objects:
+    if o.type != 'MESH' or not o.vertex_groups: continue
+    gs = {}
+    for g in o.vertex_groups:
+        m_ = re.match(r'^(hand|palm|finger|thumb)\w*?\.?([LR])$', g.name)
+        if m_: gs[g.index] = m_.group(2)
+    if not gs: continue
+    for v in o.data.vertices:
+        for ge in v.groups:
+            if ge.group in gs and ge.weight >= 0.5: HANDV[gs[ge.group]].append(o.matrix_world @ v.co); break
 PX = 1200
-sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 1; sc.cycles.use_denoising = False
+sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16; sc.cycles.use_denoising = False
 wd = bpy.data.worlds.new('w'); sc.world = wd; wd.use_nodes = True; bg = wd.node_tree.nodes.get('Background'); bg.inputs[0].default_value = (1, 1, 1, 1); bg.inputs[1].default_value = 1.0
 sc.view_settings.view_transform = 'Standard'; sc.render.film_transparent = True; sc.render.resolution_x = sc.render.resolution_y = PX
 cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
@@ -134,6 +145,16 @@ for view in [v for v in ('front', 'side') if v in ART]:
             skipped.append('%s %s hand: its colour does not stand apart in this view (art %s, model %s)' % (view, sd, 'runs on' if ca else ('found' if la > 0 else 'not found'), 'runs on' if cm else ('found' if lm > 0 else 'not found'))); continue
         ln_len = (W_, (W_[0] + dvec[0] * la, W_[1] + dvec[1] * la)); cc = (W_[0] + dvec[0] * 0.5 * la, W_[1] + dvec[1] * 0.5 * la)
         ln_w = ((cc[0] + dvec[1] * wa / 2, cc[1] - dvec[0] * wa / 2), (cc[0] - dvec[1] * wa / 2, cc[1] + dvec[0] * wa / 2))
+        if view == 'side' and HANDV[sd]:
+            from scipy import ndimage
+            own = np.zeros(mm.shape, bool)
+            for p_ in HANDV[sd]:
+                u_, v_ = shot.to_px(*hv(p_, view)); u_, v_ = int(round(u_)), int(round(v_))
+                if 0 <= v_ < own.shape[0] and 0 <= u_ < own.shape[1]: own[v_, u_] = True
+            k_ = max(1, int(round(0.01 / shot.mpp))); own = ndimage.binary_fill_holes(ndimage.binary_dilation(own, iterations=k_))
+            pm_ = PIECES[-2]; off = float((pm_ & ~own).sum()) / max(1, int(pm_.sum()))
+            if off >= 0.15:
+                skipped.append('%s %s hand: it lies over same-coloured armour in this view (%.0f%% of its colour piece is off the hand itself)' % (view, sd, 100 * off)); continue
         HANDPX.setdefault(view, []).extend(PIECES[-2:])
         if view == 'side': wnm = 'thickness'
         else: wnm = 'width'
