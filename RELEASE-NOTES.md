@@ -2,6 +2,21 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.2.0 (2026-12-14)
+
+- The studio's **Rig** workspace (`amazing3d/studio/rig.js`), in eight steps: the piece's skeleton drawn over the model
+  and following every move, the left and right mirror check (a pair more than 3% of the height off is marked red),
+  bones added from a menu or from plain words (a fixed word list, no AI), the fingers, **Face points** (eyes, brows,
+  nose, mouth corners, ears picked on the model), **Skin weights** with a brush, and **Moves** with a size slider and
+  a timeline. Each step gives the Character Rig Kit command for your build machine; the picks copy out as the file the
+  Rig Kit's `tools/rigpicks.py` reads.
+- A **3MF** download (one object a part with its colour, in millimetres), a **part picker** in the inspector (pick a
+  part from the list or the view, show it alone, download it on its own as OBJ, STL or 3MF) and **Shape guide and
+  game-ready** (a Rig Kit guide file drawn over the piece and measured against it).
+- `amazing3d/STUDIO-GUIDE.md` and the help pack gain the Rig and Parts topics.
+- The Rig Kit commands the studio gives need Character Rig Kit at ef4830a or later. Rules and checks are unchanged from
+  1.1.0 (rig kit c58d714).
+
 ## 1.1.0 (2026-12-13)
 
 - Rules from Character Rig Kit commit c58d714: 1009 rules (from 974). New among them: an outline score never proves a
