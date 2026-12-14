@@ -63,4 +63,4 @@ jobs:
           v="${{ steps.v.outputs.version }}"
           awk -v v="$v" '$0 ~ "^## " { if (found) exit; if (index($0, v)) found=1 } found' RELEASE-NOTES.md > "$RUNNER_TEMP/notes.md"
           [ -s "$RUNNER_TEMP/notes.md" ] || echo "Amazing3D $v. See RELEASE-NOTES.md." > "$RUNNER_TEMP/notes.md"
-          gh release create "v$v" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/SHA256SUMS.sig" --target "$GITHUB_SHA" --title "Amazing3D $v" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$v" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/SHA256SUMS.sig" --target "$GITHUB_SHA" --title "Amazing3D $v" --notes-file "$RUNNER_TEMP/notes.md" --latest=false

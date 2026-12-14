@@ -1,0 +1,406 @@
+//! Updates and the weekly security scan for the desktop app. The same rules as the web edition (app/web/lib/updates.mjs):
+//!
+//! SOURCES ARE FIXED HERE: the app through Tauri's updater (endpoint in tauri.conf.json, the release tagged
+//! app-updater), the rules pack from the newest plain vX.Y.Z release of GoliathRulz/Amazing3D, the scan from
+//! api.osv.dev. Nothing the window sends can name another address.
+//! TRUST: the installer is checked by Tauri's updater against the built-in app key; the notes the window shows must be
+//! signed by the same key and name their version; a rules pack's SHA256SUMS must be signed by the rules key, and every
+//! amazing3d/ file must match it. Older or equal versions are never offered. A new major rules version never installs
+//! alone. REQUIRED: a scan finding in a part makes the update that carries it required ("remind me tomorrow").
+//! Works with: lib.rs (commands, the daily and weekly timer), serve.rs (reads the active rules folder).
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::PathBuf;
+
+pub const REPO: &str = "GoliathRulz/Amazing3D";
+pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+const MB: usize = 1024 * 1024;
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+pub fn iso(ms: u64) -> String {
+    // UTC, as YYYY-MM-DDTHH:MM:SSZ (the window shows it in local time)
+    let s = ms / 1000;
+    let (days, rem) = (s / 86400, s % 86400);
+    let (y, m, d) = civil(days as i64);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+fn civil(z: i64) -> (i64, u32, u32) {
+    // Howard Hinnant's days-to-civil
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+// ----- versions -----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u64, pub u64, pub u64);
+
+impl Version {
+    /// A plain X.Y.Z (or vX.Y.Z); anything else is not a version.
+    pub fn parse(t: &str) -> Option<Version> {
+        let t = t.trim();
+        let t = t.strip_prefix('v').unwrap_or(t);
+        let p: Vec<&str> = t.split('.').collect();
+        if p.len() != 3 { return None; }
+        let mut n = [0u64; 3];
+        for (i, s) in p.iter().enumerate() {
+            if s.is_empty() || s.len() > 9 || !s.bytes().all(|b| b.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0')) { return None; }
+            n[i] = s.parse().ok()?;
+        }
+        Some(Version(n[0], n[1], n[2]))
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{}.{}.{}", self.0, self.1, self.2) }
+}
+
+// ----- signatures -----
+
+/// A minisign key from its .pub text (plain two lines, or Tauri's base64 wrap of them).
+pub fn public_key(text: &str) -> Result<minisign_verify::PublicKey, String> {
+    minisign_verify::PublicKey::decode(&unwrap(text)?).map_err(|e| format!("not a minisign public key: {e}"))
+}
+
+fn unwrap(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    if t.starts_with("untrusted comment:") { return Ok(t.to_string()); }
+    let raw = b64(t).ok_or("not a minisign file")?;
+    let s = String::from_utf8(raw).map_err(|_| "not a minisign file")?;
+    if !s.trim_start().starts_with("untrusted comment:") { return Err("not a minisign file".into()); }
+    Ok(s.trim().to_string())
+}
+
+fn b64(s: &str) -> Option<Vec<u8>> {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new(); let mut buf = 0u32; let mut bits = 0;
+    for c in s.bytes().filter(|c| !c.is_ascii_whitespace()) {
+        if c == b'=' { break; }
+        let v = A.iter().position(|&x| x == c)? as u32;
+        buf = (buf << 6) | v; bits += 6;
+        if bits >= 8 { bits -= 8; out.push((buf >> bits) as u8); buf &= (1 << bits) - 1; }
+    }
+    Some(out)
+}
+
+/// True only when `sig` (a .sig file's text) is a valid prehashed minisign signature of `data` by `key`.
+pub fn verify(data: &[u8], sig: &str, key: &minisign_verify::PublicKey) -> Result<(), String> {
+    let s = minisign_verify::Signature::decode(&unwrap(sig)?).map_err(|e| format!("not a minisign signature: {e}"))?;
+    key.verify(data, &s, false).map_err(|e| format!("the signature does not match ({e})"))
+}
+
+/// Notes are trusted only when signed and when they name the version they describe first.
+pub fn check_notes(notes: &str, sig: &str, version: &str, key: &minisign_verify::PublicKey) -> Result<String, String> {
+    if !notes.starts_with(&format!("Amazing3D {version}\n")) { return Err(format!("the notes do not name version {version}")); }
+    verify(notes.as_bytes(), sig, key).map_err(|e| format!("the notes are not signed by the update key: {e}"))?;
+    Ok(notes.to_string())
+}
+
+/// A sha256sum file: path to hash. Refuses unsafe paths and repeats.
+pub fn parse_sums(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let (h, rest) = line.split_at(line.find(' ').ok_or("SHA256SUMS has a line with no path")?);
+        let p = rest.trim_start_matches(' ').trim_start_matches('*');
+        if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("SHA256SUMS has a line with no SHA-256".into()); }
+        if p.is_empty() || p.starts_with('/') || p.contains('\\') || p.split('/').any(|x| x.is_empty() || x == ".." || x == ".") { return Err("SHA256SUMS names an unsafe path".into()); }
+        if out.insert(p.to_string(), h.to_ascii_lowercase()).is_some() { return Err(format!("SHA256SUMS lists {p} twice")); }
+    }
+    if out.is_empty() { return Err("SHA256SUMS is empty".into()); }
+    Ok(out)
+}
+
+/// The files of a GitHub tag archive (.tar.gz) under `<top>/amazing3d/`, as amazing3d/... paths. Only plain files and
+/// folders; links or unsafe paths refuse the whole archive.
+pub fn archive_rules(gz: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(gz));
+    let mut out = Vec::new();
+    for e in ar.entries().map_err(|e| e.to_string())? {
+        let mut e = e.map_err(|e| e.to_string())?;
+        let kind = e.header().entry_type();
+        let p = e.path().map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+        if p.starts_with('/') || p.split('/').any(|x| x == "..") { return Err(format!("unsafe path in the archive: {p}")); }
+        if kind.is_dir() || kind.is_pax_global_extensions() || kind.is_pax_local_extensions() { continue; }
+        if !kind.is_file() { return Err(format!("the archive holds something other than files: {p}")); }
+        let rel = match p.split_once('/') { Some((_, r)) => r.to_string(), None => continue };
+        if !rel.starts_with("amazing3d/") { continue; }
+        let mut data = Vec::new();
+        e.by_ref().take(64 * MB as u64).read_to_end(&mut data).map_err(|e| e.to_string())?;
+        out.push((rel, data));
+    }
+    Ok(out)
+}
+
+pub fn sha256(b: &[u8]) -> String { hex::encode(Sha256::digest(b)) }
+
+// ----- the app's files -----
+
+pub struct Paths {
+    pub bundle: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Paths {
+    pub fn project(&self) -> PathBuf { self.data.join("project") }
+    fn file(&self, n: &str) -> PathBuf { self.data.join(n) }
+    pub fn read(&self, n: &str) -> Value {
+        std::fs::read(self.file(n)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    }
+    pub fn write(&self, n: &str, v: &Value) -> Result<(), String> {
+        std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
+        let tmp = self.file(&format!("{n}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, self.file(n)).map_err(|e| e.to_string())
+    }
+    pub fn settings(&self) -> Value { let s = self.read("settings.json"); if s.is_object() { s } else { json!({}) } }
+    pub fn info(&self) -> Value { serde_json::from_slice(&std::fs::read(self.bundle.join("VERSION.json")).unwrap_or_default()).unwrap_or(Value::Null) }
+    pub fn bundled_rules(&self) -> String { self.info()["rules"].as_str().unwrap_or("0.0.0").to_string() }
+
+    /// The rules folder in use: an installed newer pack of the same major version, else the one the app carries.
+    pub fn active_rules(&self) -> (String, PathBuf) {
+        let bundled = self.bundled_rules();
+        let b = Version::parse(&bundled);
+        if let Some(v) = self.settings()["rules"].as_str().and_then(Version::parse) {
+            let dir = self.data.join("rules").join(format!("v{v}")).join("amazing3d");
+            if let Some(b) = b {
+                if v > b && v.0 == b.0 && dir.join("rules.json").is_file() { return (v.to_string(), dir); }
+            }
+        }
+        (bundled, self.bundle.join("amazing3d"))
+    }
+
+    pub fn key(&self, which: &str) -> Result<minisign_verify::PublicKey, String> {
+        public_key(&std::fs::read_to_string(self.bundle.join("keys").join(format!("{which}.pub"))).map_err(|e| e.to_string())?)
+    }
+
+    /// The parts the scan looks up: the app's list, with three.js taken from the active rules pack.
+    pub fn inventory(&self) -> Vec<Value> {
+        let comp: Value = serde_json::from_slice(&std::fs::read(self.bundle.join("components.json")).unwrap_or_default()).unwrap_or(Value::Null);
+        let mut list: Vec<Value> = comp["components"].as_array().cloned().unwrap_or_default();
+        let (_, dir) = self.active_rules();
+        let src: Value = serde_json::from_slice(&std::fs::read(dir.join("source.json")).unwrap_or_default()).unwrap_or(Value::Null);
+        if let Some(v) = src["engine"]["upstream"].as_str().and_then(|s| s.strip_prefix("three ")).and_then(Version::parse) {
+            let row = json!({ "name": "three", "version": v.to_string(), "purl": format!("pkg:npm/three@{v}"), "in": "rules", "what": "the 3D engine inside the rules pack" });
+            match list.iter().position(|c| c["name"] == "three") { Some(i) => list[i] = row, None => list.push(row) }
+        }
+        list
+    }
+}
+
+// ----- checking -----
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Item {
+    pub id: String,
+    pub name: String,
+    pub installed: Option<String>,
+    pub latest: Option<String>,
+    pub newer: bool,
+    pub notes: Option<String>,
+    pub size: Option<u64>,
+    pub note: Option<String>,
+    pub error: Option<String>,
+    pub required: bool,
+    pub deferred: bool,
+}
+
+pub async fn get(url: &str, max: usize, ua: &str) -> Result<Vec<u8>, String> {
+    let res = reqwest::Client::builder().user_agent(ua).build().map_err(|e| e.to_string())?
+        .get(url).send().await.map_err(|e| format!("could not reach {url}: {e}"))?;
+    if !res.status().is_success() { return Err(format!("could not fetch {url} (HTTP {})", res.status().as_u16())); }
+    if res.content_length().unwrap_or(0) as usize > max { return Err(format!("{url} is larger than expected")); }
+    let b = res.bytes().await.map_err(|e| e.to_string())?;
+    if b.len() > max { return Err(format!("{url} is larger than expected")); }
+    Ok(b.to_vec())
+}
+
+/// The newest rules release and its notes, proven through the signed SHA256SUMS.
+pub async fn check_rules(paths: &Paths, ua: &str) -> Item {
+    let (installed, _) = paths.active_rules();
+    let mut it = Item { id: "rules".into(), name: "Amazing3D rules pack".into(), installed: Some(installed.clone()), ..Default::default() };
+    let r: Result<(), String> = async {
+        let list: Value = serde_json::from_slice(&get(&format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), 4 * MB, ua).await?).map_err(|e| e.to_string())?;
+        let latest = list.as_array().into_iter().flatten()
+            .filter(|r| !r["draft"].as_bool().unwrap_or(false))
+            .filter_map(|r| r["tag_name"].as_str().filter(|t| t.starts_with('v')).and_then(Version::parse)).max();
+        let (Some(l), Some(i)) = (latest, Version::parse(&installed)) else { return Ok(()) };
+        it.latest = Some(l.to_string());
+        if l <= i { return Ok(()); }
+        let bundled = Version::parse(&paths.bundled_rules()).unwrap_or(i);
+        if l.0 != bundled.0 { it.note = Some(format!("Rules {l} needs a newer Amazing3D app; it comes with the app update.")); return Ok(()); }
+        let sums = signed_sums(paths, &l.to_string(), ua).await?;
+        let notes = get(&format!("https://raw.githubusercontent.com/{REPO}/v{l}/RELEASE-NOTES.md"), MB, ua).await?;
+        if sums.get("RELEASE-NOTES.md") != Some(&sha256(&notes)) { return Err("the rules notes do not match the signed SHA256SUMS".into()); }
+        let text = String::from_utf8_lossy(&notes).to_string();
+        let part = text.find(&format!("## {l}")).map(|at| {
+            let s = &text[at..]; let body = s.split_once('\n').map(|x| x.1).unwrap_or("");
+            body.split("\n## ").next().unwrap_or("").trim().to_string()
+        }).unwrap_or_default();
+        it.notes = Some(format!("Amazing3D rules {l}\n\n{part}"));
+        it.newer = true;
+        Ok(())
+    }.await;
+    if let Err(e) = r { it.error = Some(e); }
+    it
+}
+
+async fn signed_sums(paths: &Paths, v: &str, ua: &str) -> Result<BTreeMap<String, String>, String> {
+    let text = get(&format!("https://github.com/{REPO}/releases/download/v{v}/SHA256SUMS"), 2 * MB, ua).await?;
+    let sig = get(&format!("https://github.com/{REPO}/releases/download/v{v}/SHA256SUMS.sig"), 64 * 1024, ua).await?;
+    verify(&text, &String::from_utf8_lossy(&sig), &paths.key("rules")?).map_err(|e| format!("the rules SHA256SUMS is not signed by the rules key: {e}"))?;
+    parse_sums(&String::from_utf8_lossy(&text))
+}
+
+/// Downloads, checks and installs a rules pack beside the app's own; it is used from the next page load.
+pub async fn install_rules(paths: &Paths, version: &str, ua: &str) -> Result<(), String> {
+    let it = check_rules(paths, ua).await;
+    if let Some(e) = it.error { return Err(e); }
+    if !it.newer || it.latest.as_deref() != Some(version) { return Err("that rules version is not the newest, or not newer than the one in use".into()); }
+    let sums = signed_sums(paths, version, ua).await?;
+    let gz = get(&format!("https://codeload.github.com/{REPO}/tar.gz/refs/tags/v{version}"), 200 * MB, ua).await?;
+    let files = archive_rules(&gz)?;
+    let want = sums.keys().filter(|p| p.starts_with("amazing3d/")).count();
+    if want == 0 || files.len() != want { return Err("the rules archive does not hold exactly the amazing3d/ files its signed SHA256SUMS lists: nothing was installed".into()); }
+    for (p, d) in &files {
+        if sums.get(p) != Some(&sha256(d)) { return Err(format!("{p} does not match the signed SHA256SUMS: nothing was installed")); }
+    }
+    let dest = paths.data.join("rules").join(format!("v{version}"));
+    let tmp = paths.data.join("rules").join(format!("v{version}.incoming"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    for (p, d) in &files {
+        let f = tmp.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, d).map_err(|e| e.to_string())?;
+    }
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    let mut s = paths.settings();
+    s["rules"] = json!(version);
+    paths.write("settings.json", &s)
+}
+
+/// Applies Later choices and the last scan's findings, and saves the list for the window.
+pub fn finish(paths: &Paths, mut items: Vec<Item>) -> Vec<Item> {
+    let s = paths.settings();
+    let scan = paths.read("scan.json");
+    let now = now_ms();
+    for it in items.iter_mut() {
+        it.required = it.newer && scan["findings"].as_array().map(|f| f.iter().any(|x| x["in"] == it.id.as_str())).unwrap_or(false);
+        let later = &s["later"][&it.id];
+        it.deferred = it.newer && if it.required {
+            later["until"].as_u64().map(|u| now < u).unwrap_or(false)
+        } else {
+            match (later["version"].as_str().and_then(Version::parse), it.latest.as_deref().and_then(Version::parse)) { (Some(a), Some(b)) => a >= b, _ => false }
+        };
+    }
+    let _ = paths.write("updates.json", &json!({ "at": iso(now), "items": items }));
+    let mut s = paths.settings();
+    s["lastCheck"] = json!(now);
+    let _ = paths.write("settings.json", &s);
+    items
+}
+
+/// Later: a required update returns tomorrow; any other stays quiet until a newer version comes out.
+pub fn later(paths: &Paths, id: &str, version: &str) -> Result<(), String> {
+    let cached = paths.read("updates.json");
+    let it = cached["items"].as_array().into_iter().flatten().find(|i| i["id"] == id && i["newer"] == true && i["latest"] == version)
+        .ok_or("nothing newer to put off")?.clone();
+    let mut s = paths.settings();
+    if !s["later"].is_object() { s["later"] = json!({}); }
+    s["later"][id] = if it["required"] == true { json!({ "version": version, "until": now_ms() + DAY_MS }) } else { json!({ "version": version }) };
+    paths.write("settings.json", &s)
+}
+
+// ----- the scan -----
+
+/// OSV.dev for every part with a package address. Only names and versions are sent. Saves and returns scan.json.
+pub async fn scan(paths: &Paths, ua: &str) -> Value {
+    let list: Vec<Value> = paths.inventory().into_iter().filter(|c| c["purl"].is_string()).collect();
+    let mut findings: Vec<Value> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let client = reqwest::Client::builder().user_agent(ua).build();
+    let r: Result<(), String> = async {
+        let client = client.map_err(|e| e.to_string())?;
+        let queries: Vec<Value> = list.iter().map(|c| json!({ "package": { "purl": c["purl"] } })).collect();
+        let res = client.post("https://api.osv.dev/v1/querybatch").json(&json!({ "queries": queries })).send().await.map_err(|e| e.to_string())?;
+        if !res.status().is_success() { return Err(format!("answered HTTP {}", res.status().as_u16())); }
+        let body: Value = res.json().await.map_err(|e| e.to_string())?;
+        for (i, r) in body["results"].as_array().into_iter().flatten().enumerate() {
+            let Some(c) = list.get(i) else { break };
+            for v in r["vulns"].as_array().into_iter().flatten().take(20) {
+                let id = v["id"].as_str().unwrap_or("").to_string();
+                if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.') { continue; }
+                let d: Value = match client.get(format!("https://api.osv.dev/v1/vulns/{id}")).send().await { Ok(x) => x.json().await.unwrap_or(Value::Null), Err(_) => Value::Null };
+                let summary: String = d["summary"].as_str().or(d["details"].as_str()).unwrap_or("").chars().take(300).collect();
+                let fixed = d["affected"].as_array().into_iter().flatten().flat_map(|a| a["ranges"].as_array().cloned().unwrap_or_default())
+                    .flat_map(|r| r["events"].as_array().cloned().unwrap_or_default()).filter_map(|e| e["fixed"].as_str().map(String::from)).last().unwrap_or_default();
+                findings.push(json!({ "in": c["in"], "component": c["name"], "version": c["version"], "id": id, "summary": summary, "fixed": fixed, "link": format!("https://osv.dev/vulnerability/{id}"), "source": "OSV.dev" }));
+            }
+        }
+        Ok(())
+    }.await;
+    if let Err(e) = r { errors.push(format!("OSV.dev: {e}")); }
+    let status = if !findings.is_empty() { "at-risk" } else if !errors.is_empty() { "unknown" } else { "ok" };
+    let out = json!({ "at": iso(now_ms()), "status": status, "findings": findings, "errors": errors, "components": paths.inventory() });
+    let _ = paths.write("scan.json", &out);
+    out
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_plain_and_ordered() {
+        assert!(Version::parse("1.2.3").unwrap() < Version::parse("v1.10.0").unwrap());
+        for bad in ["1.2", "1.2.3.4", "01.2.3", "1.2.3-beta", "app-v1.2.3", ""] { assert!(Version::parse(bad).is_none(), "{bad}"); }
+    }
+
+    #[test]
+    fn the_real_rules_signature_checks_out_and_a_change_does_not() {
+        let key = public_key(include_str!("../../../keys/rules.pub")).unwrap();
+        let data = include_bytes!("../../../web/test/fixtures/v1.0.1-SHA256SUMS");
+        let sig = include_str!("../../../web/test/fixtures/v1.0.1-SHA256SUMS.sig");
+        assert!(verify(data, sig, &key).is_ok());
+        let mut changed = data.to_vec(); changed.push(b'x');
+        assert!(verify(&changed, sig, &key).is_err());
+    }
+
+    #[test]
+    fn notes_must_name_their_version() {
+        let key = public_key(include_str!("../../../keys/rules.pub")).unwrap();
+        assert!(check_notes("Amazing3D 0.1.0\n\nx", "", "0.2.0", &key).unwrap_err().contains("do not name version 0.2.0"));
+    }
+
+    #[test]
+    fn sums_refuse_unsafe_paths_and_repeats() {
+        let h = "a".repeat(64);
+        assert!(parse_sums(&format!("{h}  ../x\n")).is_err());
+        assert!(parse_sums(&format!("{h}  /x\n")).is_err());
+        assert!(parse_sums(&format!("{h}  a\n{h}  a\n")).is_err());
+        assert_eq!(parse_sums(&format!("{h}  amazing3d/rules.json\n")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dates_are_utc_iso() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_797_034_174_000), "2026-12-12T00:09:34Z");
+    }
+}

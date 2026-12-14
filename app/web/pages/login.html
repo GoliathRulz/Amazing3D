@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- app/web/pages/login.html - the web edition's login page (app/web/lib/auth.mjs). -->
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Amazing3D: Sign in</title>
+<link rel="stylesheet" href="/app/shell/shell.css"><link rel="stylesheet" href="/app/pages/pages.css"></head>
+<body>
+<main class="card">
+<h1>AMAZING<b>3D</b></h1>
+<h2>Sign in</h2>
+<form id="f" data-kind="login"><label>User name <input type="text" name="user" autocomplete="username" required></label><label>Password <input type="password" name="password" autocomplete="current-password" required></label><label>Authenticator code, if you set one up <input inputmode="numeric" name="code" autocomplete="one-time-code" maxlength="6"></label><button type="submit" class="go">Sign in</button></form>
+<p class="msg" id="msg" role="status"></p>
+<p class="muted">Forgot the password? Stop the server, remove <code>data/owner.json</code>, start it again and use the new setup code it prints.</p>
+</main>
+<script src="/app/pages/pages.js"></script>
+</body>
+</html>

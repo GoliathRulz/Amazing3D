@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- app/shell/index.html - the frame around the Amazing3D studio in the desktop app and the web edition: the bar at the
+     top (Update, Security, Help, New window or Sign out) and the studio below it. Shared by both editions. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazing3D</title>
+<link rel="stylesheet" href="/app/shell/shell.css">
+</head>
+<body>
+<header class="bar">
+  <span class="word">AMAZING<b>3D</b></span>
+  <span class="ver" id="ver"></span>
+  <span class="grow"></span>
+  <button type="button" id="b-update">Updates</button>
+  <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
+  <button type="button" id="b-help">Help</button>
+  <button type="button" id="b-window" hidden>New window</button>
+  <button type="button" id="b-account" hidden>Account</button>
+</header>
+<iframe id="studio" title="Amazing3D studio" src="/amazing3d/"></iframe>
+
+<dialog id="d-update" aria-labelledby="u-title">
+  <h2 id="u-title">Updates</h2>
+  <p class="muted" id="u-when"></p>
+  <div id="u-list"></div>
+  <form id="u-confirm" class="confirm" hidden>
+    <p id="u-confirm-text"></p>
+    <label>Password <input type="password" id="u-pw" autocomplete="current-password"></label>
+    <label id="u-code-row" hidden>Authenticator code <input inputmode="numeric" id="u-code" autocomplete="one-time-code" maxlength="6"></label>
+    <div class="row"><button type="submit" class="go">Install</button><button type="button" id="u-cancel">Cancel</button></div>
+  </form>
+  <p class="msg" id="u-msg" role="status"></p>
+  <div class="row"><button type="button" id="u-check">Check now</button><button type="button" id="u-rollback" hidden>Roll back</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-security" aria-labelledby="s-title">
+  <h2 id="s-title">Security</h2>
+  <div class="status" id="s-status"></div>
+  <p class="muted" id="s-when"></p>
+  <div id="s-findings"></div>
+  <p class="msg" id="s-msg" role="status"></p>
+  <fieldset><legend>Automatic checks</legend>
+    <label class="check"><input type="checkbox" id="s-autoscan"> Scan for known vulnerabilities every week</label>
+    <label class="check"><input type="checkbox" id="s-autocheck"> Look for updates every day</label>
+  </fieldset>
+  <details><summary>What is checked, and where from</summary><div id="s-components"></div></details>
+  <div class="row"><button type="button" id="s-scan" class="go">Scan now</button><button type="button" id="s-help">How scans work</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-help" aria-labelledby="h-title">
+  <h2 id="h-title">Help: updates and security</h2>
+  <div class="help">
+    <h3>How an update reaches you</h3>
+    <p>Amazing3D only looks for updates in one place, the GoliathRulz/Amazing3D releases on GitHub. Nothing on this screen can change that address. When something newer is out, the Update button lights up at the top. It shows what the update changes before you decide.</p>
+    <p>Nothing installs until you press Install now. Every app update is signed with the Amazing3D app key, and every rules pack with the Amazing3D rules key. Both public keys are built into this app. An update that is not signed, has been changed, or is older than what you have is refused, and nothing changes. The words in the update window are signed too.</p>
+    <p>There are two kinds of update. The <b>app</b> is this program. The <b>rules pack</b> is the rules, the art audit, the studio and the 3D engine, released as plain vX.Y.Z versions. The web edition keeps the version you had, and Roll back returns to it.</p>
+    <h3>Security scans</h3>
+    <p>Every release carries a signed list of the open-source parts inside it, each with its exact version. Once a week (or when you press Scan now), Amazing3D sends only those names and versions to the sources below and shows what they report. Your models, files and settings are never sent. With no internet, the Security section shows the date of the last scan that worked.</p>
+    <p>A part with a known vulnerability makes the update that fixes it <b>Required</b>. It shows red here and in the update list, and Later becomes Remind me tomorrow. It still waits for your click. When no fixed release exists yet, the Security section says so. Our own weekly scan of the same list opens a report so that a fixed release goes out.</p>
+    <h3>Sources</h3>
+    <table>
+      <thead><tr><th>Source</th><th>What it covers here</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://osv.dev/" target="_blank" rel="noopener noreferrer">OSV.dev</a> (Open Source Vulnerabilities, a free, open database)</td><td>Known vulnerabilities for each part, matched by its package name and exact version: three.js (the 3D engine), Howler.js, ZzFX, three.quarks and quarks.core (sound and effects), and in the desktop app every Rust crate it is built from, Tauri included. OSV.dev brings together the GitHub Advisory Database, the RustSec Advisory Database (Rust crates), the National Vulnerability Database's CVEs for open source, and others. Its list of sources: <a href="https://google.github.io/osv.dev/data" target="_blank" rel="noopener noreferrer">google.github.io/osv.dev/data</a>.</td></tr>
+        <tr><td><a href="https://nodejs.org/dist/index.json" target="_blank" rel="noopener noreferrer">nodejs.org release list</a></td><td>Web edition only: whether a newer security release is out for the Node.js line the server runs, and whether that line is still in the list. Node runs on your server, so the update is yours to install. Amazing3D says which version to install.</td></tr>
+        <tr><td><a href="https://github.com/GoliathRulz/Amazing3D/releases" target="_blank" rel="noopener noreferrer">GoliathRulz/Amazing3D releases</a></td><td>New versions of the app and of the rules pack, with their signed notes.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">The desktop app's window engine (WebView2 on Windows, WebKitGTK on Linux) and your operating system update through their own updaters.</p>
+  </div>
+  <div class="row"><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-account" aria-labelledby="a-title">
+  <h2 id="a-title">Account</h2>
+  <p id="a-user"></p>
+  <div id="a-code"></div>
+  <p class="msg" id="a-msg" role="status"></p>
+  <details><summary>Recent sign-ins and changes</summary><ol id="a-audit" class="audit"></ol></details>
+  <div class="row"><button type="button" id="a-logout">Sign out</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+<script src="/app/shell/shell.js"></script>
+</body>
+</html>

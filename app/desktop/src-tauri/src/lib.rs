@@ -1,0 +1,283 @@
+//! Amazing3D desktop (Goliath, 2026-12-14: "downloaded and installed as a multi-screen support client ... locally run
+//! and can run completely offline ... updates available to it as the updates come out in a button at the top ... an
+//! update popup that explains what the update is and the confirmation of the user"; 10:49Z: check routinely for
+//! updates of every technology built in, scan weekly, and make an out-of-date vulnerable part a required update).
+//!
+//! Every window shows a3d://localhost/ (serve.rs): the bar (app/shell/) above the studio, all from files inside the
+//! app or the person's own project folder, so nothing needs a network. The network is used only to look for updates
+//! (daily, or on Check now) and for the security scan (weekly, or on Scan now), both switchable off, and only to the
+//! fixed addresses in updates.rs and tauri.conf.json. Nothing installs without the person's Install now.
+//! Works with: serve.rs, updates.rs, app/shell/shell.js (the commands below), capabilities/shell.json.
+
+mod serve;
+mod updates;
+
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::UpdaterExt;
+use updates::{Item, Paths};
+
+const HOUR_MS: u64 = 60 * 60 * 1000;
+const WEEK_MS: u64 = 7 * updates::DAY_MS;
+
+struct App {
+    paths: Paths,
+    next_window: AtomicU32,
+    /// One install at a time.
+    busy: AtomicBool,
+}
+
+/// Holds the install flag while an install runs and clears it however the install ends.
+struct Busy<'a>(&'a AtomicBool);
+impl<'a> Busy<'a> {
+    fn take(flag: &'a AtomicBool) -> Result<Self, String> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).map(|_| Busy(flag)).map_err(|_| "an install is already running".to_string())
+    }
+}
+impl Drop for Busy<'_> { fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); } }
+
+fn ua(app: &AppHandle) -> String { format!("Amazing3D-desktop/{}", app.package_info().version) }
+
+fn state_of(app: &AppHandle) -> Value {
+    let a = app.state::<App>();
+    let s = a.paths.settings();
+    json!({
+        "edition": "desktop",
+        "version": app.package_info().version.to_string(),
+        "rules": a.paths.active_rules().0,
+        "settings": { "autoCheck": s["autoCheck"] != false, "autoScan": s["autoScan"] != false, "lastCheck": s["lastCheck"] },
+        "updates": a.paths.read("updates.json"),
+        "scan": a.paths.read("scan.json"),
+        "rollback": null,
+    })
+}
+
+/// The app's own update, through Tauri's updater, with its notes checked against the app key.
+async fn check_app(app: &AppHandle) -> Item {
+    let installed = app.package_info().version.to_string();
+    let mut it = Item { id: "app".into(), name: "Amazing3D desktop app".into(), installed: Some(installed), ..Default::default() };
+    let r: Result<(), String> = async {
+        let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+        let Some(u) = found else { it.latest = it.installed.clone(); return Ok(()) };
+        let key = app.state::<App>().paths.key("update")?;
+        let notes = u.raw_json["notes"].as_str().unwrap_or("");
+        let sig = u.raw_json["notes_sig"].as_str().unwrap_or("");
+        it.notes = Some(updates::check_notes(notes, sig, &u.version, &key)?);
+        // the installer must come from that version's own release, so an old signed installer cannot pose as new
+        let want = format!("https://github.com/{}/releases/download/app-v{}/", updates::REPO, u.version);
+        if !u.download_url.as_str().starts_with(&want) { return Err("the update points somewhere other than its own release".into()); }
+        it.latest = Some(u.version.clone());
+        it.newer = true;
+        Ok(())
+    }.await;
+    if let Err(e) = r { it.error = Some(e); }
+    it
+}
+
+#[tauri::command]
+fn app_state(app: AppHandle) -> Value { state_of(&app) }
+
+#[tauri::command]
+async fn updates_check(app: AppHandle) -> Result<Value, String> {
+    let a = check_app(&app).await;
+    let r = updates::check_rules(&app.state::<App>().paths, &ua(&app)).await;
+    updates::finish(&app.state::<App>().paths, vec![a, r]);
+    Ok(state_of(&app))
+}
+
+#[tauri::command]
+fn updates_later(app: AppHandle, id: String, version: String) -> Result<Value, String> {
+    updates::later(&app.state::<App>().paths, &id, &version)?;
+    Ok(state_of(&app))
+}
+
+#[tauri::command]
+async fn updates_install(app: AppHandle, id: String, version: String) -> Result<Value, String> {
+    let a = app.state::<App>();
+    let _guard = Busy::take(&a.busy)?;
+    match id.as_str() {
+        "rules" => {
+            updates::install_rules(&a.paths, &version, &ua(&app)).await?;
+            Ok(json!({ "installed": version, "restart": false }))
+        }
+        "app" => {
+            // check again here: the version must still be the newest, signed, from its own release
+            let it = check_app(&app).await;
+            if let Some(e) = it.error { return Err(e); }
+            if !it.newer || it.latest.as_deref() != Some(version.as_str()) { return Err("that version is not the newest, or not newer than this one".into()); }
+            let u = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or("the update is no longer offered")?;
+            if u.version != version { return Err("the update changed while it was being installed: try again".into()); }
+            // Tauri checks the installer's signature against the built-in key before it runs anything
+            u.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("not installed: {e}"))?;
+            app.restart();
+        }
+        _ => Err("unknown update".into()),
+    }
+}
+
+#[tauri::command]
+async fn security_scan(app: AppHandle) -> Result<Value, String> {
+    updates::scan(&app.state::<App>().paths, &ua(&app)).await;
+    updates_check(app).await
+}
+
+#[tauri::command]
+fn settings_set(app: AppHandle, auto_check: bool, auto_scan: bool) -> Result<Value, String> {
+    let p = &app.state::<App>().paths;
+    let mut s = p.settings();
+    s["autoCheck"] = json!(auto_check);
+    s["autoScan"] = json!(auto_scan);
+    p.write("settings.json", &s)?;
+    Ok(state_of(&app))
+}
+
+fn shell_url() -> WebviewUrl {
+    // Windows serves custom protocols as http://<name>.localhost; the others as <name>://localhost
+    #[cfg(windows)]
+    let u = "http://a3d.localhost/";
+    #[cfg(not(windows))]
+    let u = "a3d://localhost/";
+    WebviewUrl::CustomProtocol(u.parse().expect("a fixed address"))
+}
+
+fn open_window(app: &AppHandle, label: &str) -> Result<(), String> {
+    WebviewWindowBuilder::new(app, label, shell_url())
+        .title("Amazing3D")
+        .inner_size(1360.0, 860.0)
+        .min_inner_size(900.0, 600.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The labels of the windows to open at start (the main one and any extra ones left open last time).
+fn remembered_windows(paths: &Paths) -> Vec<String> {
+    let mut out = vec!["main".to_string()];
+    for l in paths.read("windows.json")["open"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+        if l.starts_with("w-") && l[2..].bytes().all(|b| b.is_ascii_digit()) && !out.iter().any(|x| x == l) { out.push(l.to_string()); }
+    }
+    out
+}
+
+fn remember_windows(app: &AppHandle) {
+    let open: Vec<String> = app.webview_windows().keys().cloned().collect();
+    let _ = app.state::<App>().paths.write("windows.json", &json!({ "open": open }));
+}
+
+#[tauri::command]
+fn window_new(app: AppHandle) -> Result<(), String> {
+    let a = app.state::<App>();
+    let label = loop {
+        let n = a.next_window.fetch_add(1, Ordering::SeqCst);
+        let l = format!("w-{n}");
+        if app.get_webview_window(&l).is_none() { break l; }
+    };
+    open_window(&app, &label)?;
+    remember_windows(&app);
+    Ok(())
+}
+
+/// Opens a page in the person's browser: only the sources and the release pages named in the Help.
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    let ok = ["https://osv.dev/", "https://google.github.io/osv.dev/", "https://nodejs.org/", "https://github.com/GoliathRulz/Amazing3D"]
+        .iter().any(|p| url.starts_with(p)) && !url.contains('\\') && url.len() < 400;
+    if !ok { return Err("that link is not one Amazing3D opens".into()); }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Daily update check and weekly scan, while switched on (both are until the person turns them off).
+async fn timer(app: AppHandle) {
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    loop {
+        let (auto_scan, auto_check, last_check) = {
+            let s = app.state::<App>().paths.settings();
+            (s["autoScan"] != false, s["autoCheck"] != false, s["lastCheck"].as_u64().unwrap_or(0))
+        };
+        let now = updates::now_ms();
+        if auto_scan {
+            let last = app.state::<App>().paths.read("scan.json");
+            if scan_age(&last) >= WEEK_MS { updates::scan(&app.state::<App>().paths, &ua(&app)).await; }
+        }
+        if auto_check && now.saturating_sub(last_check) >= updates::DAY_MS { let _ = updates_check(app.clone()).await; }
+        tokio::time::sleep(std::time::Duration::from_millis(HOUR_MS)).await;
+    }
+}
+
+/// How old a scan is, from its saved time (written by updates::iso); one that cannot be read counts as old.
+fn scan_age(scan: &Value) -> u64 {
+    scan["at"].as_str().and_then(parse_iso).map(|t| updates::now_ms().saturating_sub(t)).unwrap_or(u64::MAX)
+}
+
+fn parse_iso(s: &str) -> Option<u64> {
+    // YYYY-MM-DDTHH:MM:SSZ
+    let b = s.as_bytes();
+    if b.len() != 20 { return None; }
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, m, d, hh, mm, ss) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(((days * 86400 + hh * 3600 + mm * 60 + ss) * 1000) as u64)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("a3d", |ctx, request| {
+            let a = ctx.app_handle().state::<App>();
+            let (_, rules) = a.paths.active_rules();
+            let path = request.uri().path().to_string();
+            serve::respond(request.method().as_str(), &path, &a.paths.bundle, &rules, &a.paths.project())
+        })
+        .setup(|app| {
+            let bundle = app.path().resource_dir()?.join("bundle");
+            let data = app.path().app_data_dir()?;
+            std::fs::create_dir_all(data.join("project").join("assets").join("models"))?;
+            let paths = Paths { bundle, data };
+            let windows = remembered_windows(&paths);
+            let next = windows.iter().filter_map(|l| l.strip_prefix("w-")?.parse::<u32>().ok()).max().map(|n| n + 1).unwrap_or(1);
+            app.manage(App { paths, next_window: AtomicU32::new(next), busy: AtomicBool::new(false) });
+            for l in &windows { open_window(app.handle(), l)?; }
+            tauri::async_runtime::spawn(timer(app.handle().clone()));
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            // a window closed while others stay open is forgotten; the last one keeps the set for next time
+            if let tauri::WindowEvent::Destroyed = e {
+                let app = w.app_handle();
+                if !app.webview_windows().is_empty() { remember_windows(app); }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![app_state, updates_check, updates_later, updates_install, security_scan, settings_set, window_new, open_link])
+        .run(tauri::generate_context!())
+        .expect("Amazing3D could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_dates_read_back() {
+        let t = 1_797_034_174_000;
+        assert_eq!(parse_iso(&updates::iso(t)), Some(t));
+        assert_eq!(parse_iso("not a date"), None);
+    }
+
+    #[test]
+    fn remembered_windows_keep_only_our_labels() {
+        let dir = std::env::temp_dir().join(format!("a3d-win-{}", std::process::id()));
+        let p = Paths { bundle: dir.clone(), data: dir.clone() };
+        p.write("windows.json", &json!({ "open": ["main", "w-2", "evil", "w-x", "w-2"] })).unwrap();
+        assert_eq!(remembered_windows(&p), vec!["main".to_string(), "w-2".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

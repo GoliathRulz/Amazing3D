@@ -1,0 +1,5 @@
+/* app/web/pages/pages.css - the sign-in and setup pages. */
+body { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+.card { background: var(--panel); border: 1px solid #2c3456; border-radius: 10px; padding: 24px; width: min(420px, 100%); }
+h1 { margin: 0; font-size: 26px; } h1 b { color: var(--cob); }
+form button { margin-top: 12px; }
