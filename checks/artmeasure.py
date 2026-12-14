@@ -275,11 +275,11 @@ def main(argv):
         r_ = (' %d%%' % round(100 * e['model'] / e['art'])) if isinstance(e, dict) and isinstance(e.get('art'), (int, float)) and e['art'] > 0 and isinstance(e.get('model'), (int, float)) else ''
         print('artmeasure: %s / %s %s %s%s' % (view, part, field, json.dumps(e), r_))
     if o.max_off is not None:
-        off_ = [(part, e) for part, field, e in res if field in ('dims', 'widths') and part in ('arms', 'legs and feet', 'hands', 'legs')
+        off_ = [(part, e) for part, field, e in res if field in ('dims', 'widths') and part in ('arms', 'legs and feet', 'hands', 'legs', 'head')
                 and isinstance(e, dict) and isinstance(e.get('art'), (int, float)) and e['art'] > 0 and abs(e['model'] / e['art'] - 1) > o.max_off]
         for part, e in off_: print('artmeasure: FAIL %s / %s %s: model %.3f against the art %.3f m (%d%%, --max-off %d%%)' % (view, part, e.get('at', ''), e['model'], e['art'], round(100 * e['model'] / e['art']), round(100 * o.max_off)))
         if off_: sys.exit(1)
-        print('artmeasure: %s limb widths within %d%% of the art' % (view, round(100 * o.max_off)))
+        print('artmeasure: %s limb and head widths within %d%% of the art' % (view, round(100 * o.max_off)))
     if o.audit:
         from_side = ['head shape', 'face', 'face profile', 'ears', 'arms', 'expression and look'] if view == 'side' else ()
         write_audit(o.audit, view, res, ov if view == 'side' else None, from_side, sc_)
