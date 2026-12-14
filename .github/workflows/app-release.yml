@@ -77,6 +77,8 @@ jobs:
     permissions:
       contents: read
     steps:
+      # the files must reach the build byte for byte as SHA256SUMS lists them: no CRLF conversion on Windows
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
         with:
           persist-credentials: false
