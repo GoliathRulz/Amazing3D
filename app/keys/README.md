@@ -2,7 +2,7 @@
 
 | File | What it checks | Key id |
 |---|---|---|
-| `update.pub` | Every app release: the desktop installers (through Tauri's updater), the web edition package, and the signed notes both show. Its private half is the repository secret `AMAZING3D_APP_SIGNING_KEY` (password `AMAZING3D_APP_SIGNING_KEY_PASSWORD`). | set when the owner makes the key |
+| `update.pub` | Every app release: the desktop installers (through Tauri's updater), the web edition package, and the signed notes both show. Its private half is the repository secret `AMAZING3D_APP_SIGNING_KEY` (password `AMAZING3D_APP_SIGNING_KEY_PASSWORD`). | 064931189AB24471 |
 | `rules.pub` | Every rules release (`vX.Y.Z`): its `SHA256SUMS`, through `SHA256SUMS.sig`. Its private half is the repository secret `TAURI_SIGNING_PRIVATE_KEY`. | 0DD73B131FEE3564 |
 
 Both are minisign public keys in the plain two-line form that `tauri signer generate` writes to its `.pub` file

@@ -16,4 +16,4 @@ The first Amazing3D app, in two editions.
 - Security: a weekly scan (or Scan now) checks every open-source part against OSV.dev, and the web edition checks its
   server's Node.js against nodejs.org. The Security button shows the result and the date of the last scan. A part with
   a known vulnerability makes the update that fixes it Required.
-- Rules pack 1.0.1 inside (three.js 0.186.1).
+- Rules pack 1.2.0 inside (three.js 0.186.1), with the Rig workspace.
