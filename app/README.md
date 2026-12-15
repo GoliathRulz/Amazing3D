@@ -58,7 +58,7 @@ You need Node.js 22 or newer; for the desktop app also Rust (stable) and
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-# web edition tests (signatures, archive safety, sign-in, install, roll back)
+# web edition tests (signatures, archive safety, sign-in, install, roll back, models and the Bin)
 node --test app/web/test/web.test.mjs
 
 # web edition package (a release build stops while keys/update.pub is not set)

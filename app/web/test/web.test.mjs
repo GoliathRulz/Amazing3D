@@ -195,6 +195,16 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     assert.equal(r1.status, 200, r1.text);
     assert.match((await call('GET', '/amazing3d/studio/help.js')).text, new RegExp('v' + rulesV.replace(/\./g, '\\.')), 'the studio now reads the new rules pack');
 
+    // the rules pack can go back to the one before, with the password; the newer one is offered again
+    const bundledV = bundled.join('.');
+    st = (await call('GET', '/app/api/state')).json;
+    assert.equal(st.rules, rulesV); assert.equal(st.rulesRollback, bundledV);
+    assert.equal((await call('POST', '/app/api/rules/rollback', { password: 'nope' })).status, 403);
+    const back = await call('POST', '/app/api/rules/rollback', { password: 'a long password 1' });
+    assert.equal(back.status, 200, back.text); assert.equal(back.json.rules, bundledV); assert.equal(back.json.rulesRollback, rulesV);
+    assert.doesNotMatch((await call('GET', '/amazing3d/studio/help.js')).text, /rules pack v/, 'the studio reads the bundled pack again');
+    assert.equal((await call('POST', '/app/api/rules/rollback', { password: 'a long password 1' })).json.rules, rulesV, 'and forward again');
+
     // a package signed by another key installs nothing
     pkgSig = otherKey.sign(pkg011);
     const bad = await call('POST', '/app/api/updates/install', { id: 'app', version: '0.1.1', password: 'a long password 1' });
@@ -219,7 +229,7 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     assert.equal((await call('POST', '/app/api/login', { user: 'owner', password: 'a long password 1' })).status, 429);
 
     const audit = fs.readFileSync(path.join(install, 'data', 'audit.jsonl'), 'utf8');
-    for (const e of ['setup', 'security-scan', 'rules-installed', 'update-installed', 'confirm-refused']) assert.match(audit, new RegExp('"event":"' + e + '"'));
+    for (const e of ['setup', 'security-scan', 'rules-installed', 'rules-rolled-back', 'update-installed', 'confirm-refused']) assert.match(audit, new RegExp('"event":"' + e + '"'));
   } finally { server.close(); }
 
   // the updated version starts and can roll back to the kept one
@@ -311,6 +321,78 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
   } finally {
     server.close();
   }
+});
+
+test('models: add your own, put in the Bin, restore, emptied after 30 days; the free shelf is empty', async () => {
+  const install = path.join(TMP, 'install-models');
+  extract(pack('0.1.0'), path.join(TMP, 'models'));
+  fs.renameSync(path.join(TMP, 'models', 'amazing3d-web'), install);
+  const { createApp } = await import(path.join(install, 'versions', '0.1.0', 'web', 'server.mjs') + '?models');
+  let printed = '';
+  const app = createApp({ install, env: { A3D_DATA: path.join(install, 'data') }, fetch: async () => new Response('no', { status: 404 }), log: (m) => { printed += m; }, onRestart: () => {} });
+  const server = http.createServer((q, r) => { app.handle(q, r).catch(() => r.destroy()); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  let cookie = ''; let csrf = '';
+  const call = async (method, p, body, extra = {}) => {
+    const raw = Buffer.isBuffer(body);
+    const res = await fetch(base + p, { method, headers: Object.assign({ cookie }, body ? { 'content-type': raw ? 'application/octet-stream' : 'application/json' } : {}, csrf ? { 'x-a3d-csrf': csrf } : {}, extra), body: body ? (raw ? body : JSON.stringify(body)) : undefined });
+    const sc = res.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    const text = await res.text(); let j = null; try { j = JSON.parse(text); } catch (e) { /* not JSON */ }
+    return { status: res.status, json: j, text };
+  };
+  // a .glb whose one mesh draws n triangles (the JSON only: enough for the server's checks)
+  const glb = (n) => {
+    let j = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ count: n * 3 }] }));
+    j = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 0x20)]);
+    const h = Buffer.alloc(20); h.write('glTF', 0, 'latin1'); h.writeUInt32LE(2, 4); h.writeUInt32LE(20 + j.length, 8); h.writeUInt32LE(j.length, 12); h.write('JSON', 16, 'latin1');
+    return Buffer.concat([h, j]);
+  };
+  try {
+    const code = /setup code: ([A-Z0-9]{12})/.exec(printed)[1];
+    assert.equal((await call('POST', '/app/api/setup', { code, user: 'owner', password: 'a long password 1' })).status, 200);
+    let st = (await call('GET', '/app/api/state')).json; csrf = st.csrf;
+    assert.equal(st.models.count, 0); assert.ok(st.models.categories.some((c) => c.id === 'characters'));
+    assert.deepEqual((await call('GET', '/amazing3d/polyhaven.json')).json, { version: 1, items: [] });
+
+    // only real .glb files, sent as raw bytes with the CSRF token
+    assert.equal((await call('POST', '/app/api/models/upload?slot=original', Buffer.from('not a model file, really'))).status, 400);
+    const cut = glb(64); cut.writeUInt32LE(cut.length + 4, 8);
+    assert.equal((await call('POST', '/app/api/models/upload?slot=original', cut)).status, 400);
+    assert.equal((await call('POST', '/app/api/models/upload?slot=../x', glb(64))).status, 400);
+    const saved = csrf; csrf = '';
+    assert.equal((await call('POST', '/app/api/models/upload?slot=original', glb(64))).status, 403);
+    csrf = saved;
+    assert.equal((await call('POST', '/app/api/models/add', { name: 'Goose', category: 'characters' })).status, 400, 'no Original yet');
+    assert.equal((await call('POST', '/app/api/models/upload?slot=original', glb(64))).status, 200);
+    assert.equal((await call('POST', '/app/api/models/upload?slot=phone', glb(32))).status, 200);
+    assert.match((await call('POST', '/app/api/models/add', { name: 'Goose', category: 'characters', slots: ['original', 'pc', 'phone'] })).json.error, /PC version/, 'all three versions');
+    assert.equal((await call('POST', '/app/api/models/upload?slot=pc', glb(48))).status, 200);
+    assert.equal((await call('POST', '/app/api/models/add', { name: 'Goose', category: 'nope' })).status, 400);
+    assert.equal((await call('POST', '/app/api/models/add', { name: '<script>', category: 'characters' })).status, 400);
+    const added = await call('POST', '/app/api/models/add', { name: 'Goose', category: 'characters', kind: 'bird', slots: ['original', 'pc', 'phone'] });
+    assert.equal(added.status, 200, added.text); assert.equal(added.json.added.id, 'goose'); assert.equal(added.json.models.count, 1);
+    const lib = (await call('GET', '/amazing3d/library.json')).json;
+    assert.deepEqual(lib.items[0].versions, { original: 'goose.glb', pc: 'goose.pc.glb', phone: 'goose.phone.glb', tris: { original: 64, pc: 48, phone: 32 } });
+    assert.equal((await call('GET', '/assets/models/goose/goose.phone.glb')).status, 200);
+
+    // the studio's Bin: a session token first, then bearer calls; another site or no token is refused
+    assert.equal((await call('POST', '/api/admin/amazing3d/bin/session', {}, { origin: 'https://evil.example' })).status, 403);
+    const token = (await call('POST', '/api/admin/amazing3d/bin/session', {})).json.accessToken;
+    assert.equal((await call('POST', '/api/admin/amazing3d/bin/delete', { id: 'goose' })).status, 401);
+    const auth = { authorization: 'Bearer ' + token };
+    assert.equal((await call('POST', '/api/admin/amazing3d/bin/delete', { id: 'nobody' }, auth)).status, 404);
+    assert.deepEqual((await call('POST', '/api/admin/amazing3d/bin/delete', { id: 'goose' }, auth)).json.bin, [{ id: 'goose', left: 30, emptied: false }]);
+    assert.deepEqual((await call('POST', '/api/admin/amazing3d/bin/restore', { id: 'goose' }, auth)).json.bin, []);
+    await call('POST', '/api/admin/amazing3d/bin/delete', { id: 'goose' }, auth);
+  } finally { server.close(); }
+
+  // 31 days on, the next start empties it: entry and folder go
+  const binFile = path.join(install, 'data', 'project', 'bin.json');
+  const bin = JSON.parse(fs.readFileSync(binFile, 'utf8')); bin.goose.at -= 31 * 24 * 60 * 60 * 1000; fs.writeFileSync(binFile, JSON.stringify(bin));
+  createApp({ install, env: { A3D_DATA: path.join(install, 'data') }, fetch: async () => new Response('no', { status: 404 }), log: () => {}, onRestart: () => {} });
+  assert.equal(fs.existsSync(path.join(install, 'data', 'project', 'assets', 'models', 'goose')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(install, 'data', 'project', 'assets', 'models', 'library.json'), 'utf8')).items.length, 0);
 });
 
 test('a public address without https is refused', async () => {

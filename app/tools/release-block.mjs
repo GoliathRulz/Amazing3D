@@ -32,8 +32,9 @@ export function render() {
     ['3D engine', 'three.js ' + part('three').version + ', as amazing3d.js'],
     ['Sound and effects', 'Howler.js ' + part('howler').version + ', ZzFX ' + part('zzfx').version + ', three.quarks ' + part('three.quarks').version],
     ['Help chat', 'Avalon ' + part('avalon-kit').version + ' (no network, no key)'],
-    ['Updates', 'The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key.'],
-    ['Security', 'A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server\'s Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required.'],
+    ['Your models', 'Models (top right) adds your own model to the library: its Original, PC and Phone versions as .glb files, each checked before it is kept. The studio\'s Bin puts a model aside and restores it for 30 days. The desktop app opens its project folder for you.'],
+    ['Updates', 'The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key. A rules pack can be rolled back to the one before it; the web edition can also roll the app back.'],
+    ['Security', 'A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server\'s Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required. To report a weakness: [SECURITY.md](./.github/SECURITY.md).'],
   ];
   return [
     START,

@@ -1,0 +1,21 @@
+# Dependabot: a weekly look for newer versions of what the app is built from (the desktop app's Rust crates and its
+# Tauri command line tool, and the actions the workflows use). Each one comes as a pull request that app-check tests;
+# it is merged by hand, with SHA256SUMS made again, never on its own. Security fixes come the same way.
+# Generated: its source is kept with the rest of this repository's sources; do not edit it here.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /app/desktop/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /app/desktop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3

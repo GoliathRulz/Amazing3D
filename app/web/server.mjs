@@ -15,7 +15,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from './lib/auth.mjs';
-import { STUDIO_CSP, TYPES, cookies, ext, json, readJson, send } from './lib/http.mjs';
+import { STUDIO_CSP, TYPES, cookies, ext, json, readBody, readJson, send } from './lib/http.mjs';
+import { createProject, uploadKey, MAX_MODEL } from './lib/project.mjs';
 import { createStore } from './lib/store.mjs';
 import { createUpdates } from './lib/updates.mjs';
 import { studioFile, modelFile, EMPTY_LIBRARY } from './lib/studio.mjs';
@@ -37,6 +38,8 @@ export function createApp(opts = {}) {
   const auth = createAuth(store, opts.log || console.log);
   const updates = createUpdates({ install, version: VERSION_DIR, data }, store, { fetch: opts.fetch, now: opts.now });
   const project = path.join(data, 'project');
+  const proj = createProject(project, store);
+  proj.cleanUp();
   const onRestart = opts.onRestart || (() => setTimeout(() => process.exit(75), 300));
 
   // behind the owner's own proxy, the address that proxy saw is the LAST one in X-Forwarded-For: earlier ones are
@@ -66,6 +69,8 @@ export function createApp(opts = {}) {
     return {
       edition: 'web', user: sess.user, csrf: sess.csrf, version: updates.info.version, rules: updates.activeRules().version,
       hasCode: auth.hasCode(), settings: settingsView(), updates: updates.lastCheck(), scan: updates.lastScan(), rollback: updates.rollbackTarget(),
+      rulesRollback: updates.rulesRollbackTarget(),
+      models: { folder: proj.models, categories: proj.library().categories.map((c) => ({ id: c.id, name: c.name })), count: proj.library().items.length },
     };
   }
 
@@ -78,6 +83,13 @@ export function createApp(opts = {}) {
     if (req.method === 'GET' && p === '/app/api/audit') return json(res, ctx, 200, { audit: store.auditTail(100) });
     if (req.method !== 'POST') return json(res, ctx, 405, { error: 'method not allowed' });
     if (req.headers['x-a3d-csrf'] !== sess.csrf) return json(res, ctx, 403, { error: 'refresh the page and try again' });
+    // a model file: the raw bytes, up to 200 MB, checked to be a real .glb before it is kept
+    if (p === '/app/api/models/upload') {
+      if (String(req.headers['content-type'] || '') !== 'application/octet-stream') return json(res, ctx, 415, { error: 'send the file as application/octet-stream' });
+      const slot = new URL(req.url, 'http://x').searchParams.get('slot') || '';
+      const buf = await readBody(req, MAX_MODEL);
+      return json(res, ctx, 200, proj.upload(uploadKey(ctx.sid), slot, buf));
+    }
     const b = await readJson(req);
     switch (p) {
       case '/app/api/logout': auth.logout(ctx.sid); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie('', 0) });
@@ -106,9 +118,26 @@ export function createApp(opts = {}) {
       case '/app/api/code/start': await auth.confirm(b, ip); return json(res, ctx, 200, { secret: auth.startCode(sess) });
       case '/app/api/code/set': auth.setCode(sess, String(b.code)); return json(res, ctx, 200, state(sess));
       case '/app/api/code/clear': await auth.confirm(b, ip); auth.clearCode(); return json(res, ctx, 200, state(sess));
+      case '/app/api/models/add': { const it = proj.add(uploadKey(ctx.sid), b); return json(res, ctx, 200, Object.assign(state(sess), { added: { id: it.id, name: it.name } })); }
+      case '/app/api/rules/rollback': { await auth.confirm(b, ip); updates.rollbackRules(); return json(res, ctx, 200, state(sess)); }
       case '/app/api/password': await auth.changePassword(b, ip, ctx.sid); return json(res, ctx, 200, state(sess));
       default: return json(res, ctx, 404, { error: 'not found' });
     }
+  }
+
+  /** The studio's Bin, as the Harness Kit's Admin answers it: the session call hands back this session's CSRF token,
+   * and every other call must carry it as its bearer token (and come from this site, checked above). */
+  async function bin(req, res, ctx, p, sess) {
+    if (req.method !== 'POST') return json(res, ctx, 405, { message: 'method not allowed' });
+    if (!sess) return json(res, ctx, 401, { message: 'sign in first' });
+    if (p === '/api/admin/amazing3d/bin/session') return json(res, ctx, 200, { accessToken: sess.csrf });
+    if (String(req.headers.authorization || '') !== 'Bearer ' + sess.csrf) return json(res, ctx, 401, { message: 'refresh the page' });
+    const b = await readJson(req);
+    const id = String(b.id || '');
+    if (p === '/api/admin/amazing3d/bin/delete') proj.binPut(id);
+    else if (p === '/api/admin/amazing3d/bin/restore') proj.binRestore(id);
+    else if (p !== '/api/admin/amazing3d/bin') return json(res, ctx, 404, { message: 'not found' });
+    return json(res, ctx, 200, { bin: proj.binRows() });
   }
 
   async function handle(req, res) {
@@ -123,6 +152,7 @@ export function createApp(opts = {}) {
       if (p.includes('\0')) return send(res, ctx, 400, TYPES.txt, 'Bad request');
       if (req.method === 'POST' && !originOk(req)) return json(res, ctx, 403, { error: 'wrong origin' });
       if (p.startsWith('/app/api/')) return await api(req, res, ctx, p, sess);
+      if (p.startsWith('/api/admin/amazing3d/bin')) return await bin(req, res, ctx, p, sess);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, ctx, 405, TYPES.txt, 'Method not allowed');
       // the sign-in pages and their own files are open; everything else needs the owner signed in
       const page = /^\/app\/pages\/([a-z-]+\.(?:html|js|css))$/.exec(p);
@@ -137,6 +167,8 @@ export function createApp(opts = {}) {
       const shell = /^\/app\/shell\/([a-z-]+\.(?:js|css|svg))$/.exec(p);
       if (shell) return await file(res, ctx, path.join(VERSION_DIR, 'shell', shell[1]));
       if (p === '/amazing3d') { res.writeHead(302, { Location: '/amazing3d/' }); return res.end(); }
+      // the free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0
+      if (p === '/amazing3d/polyhaven.json') return send(res, ctx, 200, TYPES.json, JSON.stringify({ version: 1, items: [] }), { 'Cache-Control': 'no-store', 'Content-Security-Policy': STUDIO_CSP, 'X-Frame-Options': 'SAMEORIGIN' });
       if (p === '/amazing3d/library.json') {
         let body;
         try { body = await fsp.readFile(path.join(project, 'assets', 'models', 'library.json')); } catch (err) { body = Buffer.from(JSON.stringify(EMPTY_LIBRARY)); }
@@ -187,7 +219,7 @@ if (isMain) {
   const server = http.createServer((req, res) => {
     app.handle(req, res).catch((err) => { console.error('[amazing3d-web]', err && err.stack || err); try { res.destroy(); } catch (e) { /* gone */ } });
   });
-  server.headersTimeout = 20000; server.requestTimeout = 60000;
+  server.headersTimeout = 20000; server.requestTimeout = 5 * 60000; // a 200 MB model upload on a slow line
   server.listen(port, host, () => console.log('Amazing3D web edition ' + app.updates.info.version + ' on http://' + host + ':' + port + ' (data ' + app.data + ')'));
   setTimeout(() => app.tick(), 60 * 1000);
   setInterval(() => app.tick(), HOUR).unref();

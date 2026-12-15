@@ -5,6 +5,7 @@
   "windows": ["main", "w-*"],
   "permissions": [
     "allow-app-state", "allow-updates-check", "allow-updates-later", "allow-updates-install", "allow-security-scan",
-    "allow-settings-set", "allow-window-new", "allow-open-link"
+    "allow-settings-set", "allow-window-new", "allow-open-link", "allow-models-upload", "allow-models-add",
+    "allow-project-open", "allow-rules-rollback"
   ]
 }

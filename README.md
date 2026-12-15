@@ -21,15 +21,16 @@ anyone else. Go to the game to see the results and try it out for yourself:
 
 | Part | In this release |
 |---|---|
-| App version | 0.1.0 (`app-v0.1.0`) |
-| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_0.1.0_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_0.1.0_amd64.AppImage` or `Amazing3D_0.1.0_amd64.deb`. Works with no internet. |
-| Web edition | `amazing3d-web-0.1.0.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
-| Rules pack | 1.2.0 (1009 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| App version | 1.0.0 (`app-v1.0.0`) |
+| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.0.0_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.0.0_amd64.AppImage` or `Amazing3D_1.0.0_amd64.deb`. Works with no internet. |
+| Web edition | `amazing3d-web-1.0.0.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
+| Rules pack | 1.3.0 (1022 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
 | Help chat | Avalon 1.0.3 (no network, no key) |
-| Updates | The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key. |
-| Security | A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server's Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required. |
+| Your models | Models (top right) adds your own model to the library: its Original, PC and Phone versions as .glb files, each checked before it is kept. The studio's Bin puts a model aside and restores it for 30 days. The desktop app opens its project folder for you. |
+| Updates | The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key. A rules pack can be rolled back to the one before it; the web edition can also roll the app back. |
+| Security | A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server's Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required. To report a weakness: [SECURITY.md](./.github/SECURITY.md). |
 
 What changed in each app version: [`app/RELEASE-NOTES.md`](./app/RELEASE-NOTES.md). Building it yourself: [`app/README.md`](./app/README.md).
 <!-- /app-release -->

@@ -3,6 +3,20 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.0.0 (2026-12-15)
+
+The first full release of the Amazing3D app.
+
+- Your own models: Models (top right) adds a model to your library from its three .glb files (Original, PC and Phone
+  versions). Each file is checked before it is kept, and the library entry is written for you. The desktop app has
+  Open project folder.
+- The studio's Bin works in both editions: put a model aside, restore it within 30 days; after that its files are
+  removed when Amazing3D next starts.
+- Roll back rules: after a rules pack update, the update window can return to the rules pack you had before.
+- Every pull request to Amazing3D is now tested (the web edition end to end and the desktop app), and there is a
+  SECURITY.md that says how to report a weakness privately.
+- Rules pack 1.3.0 inside.
+
 ## 0.1.0 (2026-12-14)
 
 The first Amazing3D app, in two editions.

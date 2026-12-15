@@ -16,6 +16,10 @@
     scan: () => tauri.invoke('security_scan'),
     settings: (s) => tauri.invoke('settings_set', { autoCheck: s.autoCheck, autoScan: s.autoScan }),
     newWindow: () => tauri.invoke('window_new'),
+    upload: (slot, bytes) => tauri.invoke('models_upload', bytes, { headers: { 'a3d-slot': slot } }),
+    addModel: (body) => tauri.invoke('models_add', { name: body.name, category: body.category, kind: body.kind, slots: body.slots }),
+    openProject: () => tauri.invoke('project_open'),
+    rulesBack: () => tauri.invoke('rules_rollback'),
     openLink: (url) => tauri.invoke('open_link', { url }),
   } : {
     state: () => web('GET', '/app/api/state'),
@@ -27,6 +31,14 @@
     settings: (s) => web('POST', '/app/api/settings', s),
     logout: () => web('POST', '/app/api/logout', {}),
     audit: () => web('GET', '/app/api/audit'),
+    upload: async (slot, bytes) => {
+      const res = await fetch('/app/api/models/upload?slot=' + encodeURIComponent(slot), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-A3D-CSRF': (state && state.csrf) || '' }, body: bytes });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
+      return out;
+    },
+    addModel: (body) => web('POST', '/app/api/models/add', body),
+    rulesBack: (confirm) => web('POST', '/app/api/rules/rollback', confirm),
     codeStart: (confirm) => web('POST', '/app/api/code/start', confirm),
     codeSet: (code) => web('POST', '/app/api/code/set', { code }),
     password: (body) => web('POST', '/app/api/password', body),
@@ -62,6 +74,8 @@
     $('b-window').hidden = !tauri;
     $('b-account').hidden = !!tauri;
     if (state.edition === 'web' && state.rollback) $('u-rollback').hidden = false;
+    $('u-rules-back').hidden = !state.rulesRollback;
+    if (state.rulesRollback) $('u-rules-back').textContent = 'Roll back rules to ' + state.rulesRollback;
   }
 
   async function refresh() { state = await api.state(); paint(); }
@@ -117,6 +131,7 @@
     ev.preventDefault();
     const it = confirming; confirming = null; $('u-confirm').hidden = true;
     const confirm = { password: $('u-pw').value, code: $('u-code').value };
+    if (it && it.rulesBack) { try { state = await api.rulesBack(confirm); paint(); paintUpdates(); $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.'; $('studio').contentWindow.location.reload(); } catch (e) { $('u-msg').textContent = err(e); } return; }
     if (it && it.rollback) { try { await api.rollback(confirm); $('u-msg').textContent = 'Going back. Restarting...'; setTimeout(() => location.reload(), 4000); } catch (e) { $('u-msg').textContent = err(e); } return; }
     if (it) doInstall(it, confirm);
   };
@@ -125,6 +140,13 @@
   $('u-rollback').onclick = () => {
     confirming = { rollback: true };
     $('u-confirm-text').textContent = 'Go back to version ' + state.rollback + '? Enter your password to confirm. The server restarts.';
+    $('u-code-row').hidden = !state.hasCode; $('u-confirm').hidden = false; $('u-pw').value = ''; $('u-code').value = ''; $('u-pw').focus();
+  };
+  $('u-rules-back').onclick = async () => {
+    $('u-msg').textContent = '';
+    if (tauri) { try { state = await api.rulesBack(); paint(); paintUpdates(); $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.'; $('studio').contentWindow.location.reload(); } catch (e) { $('u-msg').textContent = err(e); } return; }
+    confirming = { rulesBack: true };
+    $('u-confirm-text').textContent = 'Go back to rules pack ' + state.rulesRollback + '? Enter your password to confirm.';
     $('u-code-row').hidden = !state.hasCode; $('u-confirm').hidden = false; $('u-pw').value = ''; $('u-code').value = ''; $('u-pw').focus();
   };
   $('b-update').onclick = () => { paintUpdates(); $('d-update').showModal(); };
@@ -201,6 +223,40 @@
     if (body.newPassword !== $('p-again').value) { $('a-msg').textContent = 'The two new passwords are not the same.'; return; }
     try { state = await api.password(body); for (const id of ['p-old', 'p-code', 'p-new', 'p-again']) $(id).value = ''; $('a-msg').textContent = 'Password changed. Every other sign-in has been signed out.'; } catch (e) { $('a-msg').textContent = err(e); }
   };
+  // ----- Models: add one to the library -----
+  function paintModels() {
+    const m = state.models || { categories: [], count: 0 };
+    $('m-where').textContent = 'Your library has ' + m.count + (m.count === 1 ? ' model' : ' models') + '. ' + (tauri ? 'Its files are in your project folder.' : 'Its files are on the server in ' + m.folder + '.');
+    const sel = $('m-cat'); sel.replaceChildren();
+    for (const c of m.categories) { const o = el('option', null, c.name); o.value = c.id; sel.append(o); }
+    $('m-open').hidden = !tauri;
+  }
+  $('b-models').onclick = () => { $('m-msg').textContent = ''; paintModels(); $('d-models').showModal(); };
+  $('m-open').onclick = async () => { try { await api.openProject(); } catch (e) { $('m-msg').textContent = err(e); } };
+  $('m-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('m-add'); btn.disabled = true;
+    const slots = [];
+    try {
+      for (const slot of ['original', 'pc', 'phone']) {
+        const f = $('m-' + slot).files[0];
+        if (!f) continue;
+        slots.push(slot);
+        if (f.size > 200 * 1024 * 1024) throw new Error(f.name + ' is over 200 MB');
+        $('m-msg').textContent = 'Sending ' + f.name + '...';
+        await api.upload(slot, new Uint8Array(await f.arrayBuffer()));
+      }
+      $('m-msg').textContent = 'Adding to the library...';
+      const r = await api.addModel({ name: $('m-name').value, category: $('m-cat').value, kind: $('m-kind').value, slots });
+      state = Object.assign(state, r.models ? { models: r.models } : {});
+      await refresh(); paintModels();
+      $('m-form').reset();
+      $('m-msg').textContent = 'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
+      $('studio').contentWindow.location.reload();
+    } catch (e) { $('m-msg').textContent = 'Not added: ' + err(e); }
+    finally { btn.disabled = false; }
+  };
+
   $('a-logout').onclick = async () => { try { await api.logout(); } finally { location.href = '/'; } };
 
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
