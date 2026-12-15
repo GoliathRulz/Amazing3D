@@ -248,9 +248,31 @@ export function createUpdates(paths, store, opts = {}) {
     for (const f of files) { const p = path.join(tmp, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.data); }
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);
-    const s = store.read('settings.json', {}); const from = activeRules().version; s.rules = version; store.write('settings.json', s);
+    const s = store.read('settings.json', {}); const from = activeRules().version; s.rules = version; s.rulesPrevious = from; store.write('settings.json', s);
     store.audit('rules-installed', { from, to: version });
     return { installed: version, restart: false };
+  }
+
+  /** The rules version Roll back would return to (the one in use before the last rules install), or null. */
+  function rulesRollbackTarget() {
+    const s = store.read('settings.json', {});
+    const prev = s.rulesPrevious;
+    if (!prev || !parse(prev) || activeRules().version === prev) return null;
+    if (prev === info.rules || fs.existsSync(path.join(rulesRoot, 'v' + prev, 'amazing3d', 'rules.json'))) return prev;
+    return null;
+  }
+
+  /** Goes back to the rules pack in use before the last install; the newer one stays on disk and is offered again. */
+  function rollbackRules() {
+    const to = rulesRollbackTarget();
+    if (!to) throw Object.assign(new Error('there is no earlier rules pack to go back to'), { status: 409 });
+    const s = store.read('settings.json', {}); const from = activeRules().version;
+    if (to === info.rules) delete s.rules; else s.rules = to;
+    s.rulesPrevious = from;
+    if (s.later) delete s.later.rules;
+    store.write('settings.json', s);
+    store.audit('rules-rolled-back', { from, to });
+    return { installed: to, restart: false };
   }
 
   /** The weekly scan: OSV.dev for every component, nodejs.org for the server's own Node. Saves and returns scan.json. */
@@ -292,5 +314,5 @@ export function createUpdates(paths, store, opts = {}) {
     return result;
   }
 
-  return { info, activeRules, inventory, check, later, installApp: oneAtATime(installApp), installRules: oneAtATime(installRules), rollback, rollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck: () => store.read('updates.json', null) };
+  return { info, activeRules, inventory, check, later, installApp: oneAtATime(installApp), installRules: oneAtATime(installRules), rollback, rollbackTarget, rollbackRules, rulesRollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck: () => store.read('updates.json', null) };
 }

@@ -9,6 +9,7 @@
 //! fixed addresses in updates.rs and tauri.conf.json. Nothing installs without the person's Install now.
 //! Works with: serve.rs, updates.rs, app/shell/shell.js (the commands below), capabilities/shell.json.
 
+mod project;
 mod serve;
 mod updates;
 
@@ -27,6 +28,8 @@ struct App {
     next_window: AtomicU32,
     /// One install at a time.
     busy: AtomicBool,
+    /// The studio's Bin calls carry this as their bearer token (made at start, never saved).
+    bin_token: String,
 }
 
 /// Holds the install flag while an install runs and clears it however the install ends.
@@ -43,6 +46,7 @@ fn ua(app: &AppHandle) -> String { format!("Amazing3D-desktop/{}", app.package_i
 fn state_of(app: &AppHandle) -> Value {
     let a = app.state::<App>();
     let s = a.paths.settings();
+    let lib = project::Project::new(a.paths.project()).library();
     json!({
         "edition": "desktop",
         "version": app.package_info().version.to_string(),
@@ -51,6 +55,12 @@ fn state_of(app: &AppHandle) -> Value {
         "updates": a.paths.read("updates.json"),
         "scan": a.paths.read("scan.json"),
         "rollback": null,
+        "rulesRollback": updates::rules_rollback_target(&a.paths),
+        "models": {
+            "folder": a.paths.project().to_string_lossy(),
+            "categories": lib["categories"].as_array().into_iter().flatten().map(|c| json!({ "id": c["id"], "name": c["name"] })).collect::<Vec<_>>(),
+            "count": lib["items"].as_array().map(|i| i.len()).unwrap_or(0),
+        },
     })
 }
 
@@ -131,6 +141,70 @@ fn settings_set(app: AppHandle, auto_check: bool, auto_scan: bool) -> Result<Val
     s["autoScan"] = json!(auto_scan);
     p.write("settings.json", &s)?;
     Ok(state_of(&app))
+}
+
+/// One model file for the Add model form, sent as raw bytes with its slot (original, pc or phone) in a header.
+#[tauri::command]
+fn models_upload(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("send the model file as bytes".into()) };
+    let slot = request.headers().get("a3d-slot").and_then(|v| v.to_str().ok()).unwrap_or("");
+    project::Project::new(app.state::<App>().paths.project()).upload(slot, bytes).map_err(|e| e.1)
+}
+
+#[tauri::command]
+fn models_add(app: AppHandle, name: String, category: String, kind: String, slots: Vec<String>) -> Result<Value, String> {
+    let today = updates::iso(updates::now_ms())[..10].to_string();
+    let it = project::Project::new(app.state::<App>().paths.project()).add(&name, &category, &kind, &slots, &today).map_err(|e| e.1)?;
+    let mut st = state_of(&app);
+    st["added"] = json!({ "id": it["id"], "name": it["name"] });
+    Ok(st)
+}
+
+/// Opens the project folder (the models and library.json) in the system's file manager.
+#[tauri::command]
+fn project_open(app: AppHandle) -> Result<(), String> {
+    let dir = app.state::<App>().paths.project();
+    app.opener().open_path(dir.to_string_lossy().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rules_rollback(app: AppHandle) -> Result<Value, String> {
+    let a = app.state::<App>();
+    let _guard = Busy::take(&a.busy)?;
+    updates::rollback_rules(&a.paths)?;
+    Ok(state_of(&app))
+}
+
+/// The studio's Bin, as the Harness Kit's Admin answers it: the session call hands back the app's Bin token, and every
+/// other call must carry it as its bearer token.
+fn bin(a: &App, path: &str, auth: &str, body: &[u8]) -> tauri::http::Response<Vec<u8>> {
+    let p = project::Project::new(a.paths.project());
+    if path == "/api/admin/amazing3d/bin/session" { return serve::json_answer(200, &json!({ "accessToken": a.bin_token })); }
+    if auth != format!("Bearer {}", a.bin_token) { return serve::json_answer(401, &json!({ "message": "refresh the page" })); }
+    let id = serde_json::from_slice::<Value>(body).ok().and_then(|b| b["id"].as_str().map(str::to_string)).unwrap_or_default();
+    let now = updates::now_ms();
+    let r = match path {
+        "/api/admin/amazing3d/bin" => Ok(()),
+        "/api/admin/amazing3d/bin/delete" => p.bin_put(&id, now),
+        "/api/admin/amazing3d/bin/restore" => p.bin_restore(&id, now),
+        _ => return serve::json_answer(404, &json!({ "message": "not found" })),
+    };
+    match r.and_then(|_| p.bin_rows(now)) {
+        Ok(rows) => serve::json_answer(200, &json!({ "bin": rows })),
+        Err(project::Fail(code, msg)) => serve::json_answer(code, &json!({ "message": msg })),
+    }
+}
+
+/// A token nobody can guess, from the process's own random hash seeds.
+fn fresh_token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::new();
+    for i in 0..4u64 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(updates::now_ms() ^ i);
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    updates::sha256(out.as_bytes())
 }
 
 fn shell_url() -> WebviewUrl {
@@ -249,6 +323,11 @@ pub fn run() {
             let a = ctx.app_handle().state::<App>();
             let (_, rules) = a.paths.active_rules();
             let path = request.uri().path().to_string();
+            if path.starts_with("/api/admin/amazing3d/bin") {
+                if request.method() != "POST" { return serve::json_answer(405, &json!({ "message": "method not allowed" })); }
+                let auth = request.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                return bin(&a, &path, auth, request.body());
+            }
             serve::respond(request.method().as_str(), &path, &a.paths.bundle, &rules, &a.paths.project())
         })
         .setup(|app| {
@@ -256,9 +335,10 @@ pub fn run() {
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(data.join("project").join("assets").join("models"))?;
             let paths = Paths { bundle, data };
+            if let Err(e) = project::Project::new(paths.project()).clean_up(updates::now_ms()) { eprintln!("Amazing3D: the Bin could not be emptied: {}", e.1); }
             let windows = remembered_windows(&paths);
             let next = windows.iter().filter_map(|l| l.strip_prefix("w-")?.parse::<u32>().ok()).max().map(|n| n + 1).unwrap_or(1);
-            app.manage(App { paths, next_window: AtomicU32::new(next), busy: AtomicBool::new(false) });
+            app.manage(App { paths, next_window: AtomicU32::new(next), busy: AtomicBool::new(false), bin_token: fresh_token() });
             for l in &windows { open_window(app.handle(), l)?; }
             tauri::async_runtime::spawn(timer(app.handle().clone()));
             Ok(())
@@ -270,7 +350,7 @@ pub fn run() {
                 if !app.webview_windows().is_empty() { remember_windows(app); }
             }
         })
-        .invoke_handler(tauri::generate_handler![app_state, updates_check, updates_later, updates_install, security_scan, settings_set, window_new, open_link])
+        .invoke_handler(tauri::generate_handler![app_state, updates_check, updates_later, updates_install, security_scan, settings_set, window_new, open_link, models_upload, models_add, project_open, rules_rollback])
         .run(tauri::generate_context!())
         .expect("Amazing3D could not start");
 }

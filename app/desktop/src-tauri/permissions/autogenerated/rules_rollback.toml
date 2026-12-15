@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rules-rollback"
+description = "Enables the rules_rollback command without any pre-configured scope."
+commands.allow = ["rules_rollback"]
+
+[[permission]]
+identifier = "deny-rules-rollback"
+description = "Denies the rules_rollback command without any pre-configured scope."
+commands.deny = ["rules_rollback"]

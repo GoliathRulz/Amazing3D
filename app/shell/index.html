@@ -13,6 +13,7 @@
   <span class="word">AMAZING<b>3D</b></span>
   <span class="ver" id="ver"></span>
   <span class="grow"></span>
+  <button type="button" id="b-models">Models</button>
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
@@ -32,7 +33,24 @@
     <div class="row"><button type="submit" class="go">Install</button><button type="button" id="u-cancel">Cancel</button></div>
   </form>
   <p class="msg" id="u-msg" role="status"></p>
-  <div class="row"><button type="button" id="u-check">Check now</button><button type="button" id="u-rollback" hidden>Roll back</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+  <div class="row"><button type="button" id="u-check">Check now</button><button type="button" id="u-rollback" hidden>Roll back</button><button type="button" id="u-rules-back" hidden>Roll back rules</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-models" aria-labelledby="m-title">
+  <h2 id="m-title">Models</h2>
+  <p class="muted" id="m-where"></p>
+  <form id="m-form">
+    <label>Name <input type="text" id="m-name" maxlength="60" required></label>
+    <label>Category <select id="m-cat"></select></label>
+    <label>Kind (optional, such as bird or house) <input type="text" id="m-kind" maxlength="30"></label>
+    <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
+    <label>PC version (.glb, required) <input type="file" id="m-pc" accept=".glb,model/gltf-binary" required></label>
+    <label>Phone version (.glb, required) <input type="file" id="m-phone" accept=".glb,model/gltf-binary" required></label>
+    <p class="muted">Every model has three versions: the detailed Original, a PC game version and a Phone game version (the library's three-versions rule). Each file is checked to be a real glTF 2.0 model, up to 200 MB. The studio's library checks then say what the new entry still needs.</p>
+    <div class="row"><button type="submit" class="go" id="m-add">Add to the library</button></div>
+  </form>
+  <p class="msg" id="m-msg" role="status"></p>
+  <div class="row"><button type="button" id="m-open" hidden>Open project folder</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
 <dialog id="d-security" aria-labelledby="s-title">
@@ -50,12 +68,15 @@
 </dialog>
 
 <dialog id="d-help" aria-labelledby="h-title">
-  <h2 id="h-title">Help: updates and security</h2>
+  <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
+    <h3>Your own models</h3>
+    <p>Models (top right) adds a model to your library. Every model has three versions, each a glTF 2.0 binary file (.glb): the detailed <b>Original</b>, a <b>PC</b> game version and a <b>Phone</b> game version, each no heavier than the one before it. Each file is checked to be a real .glb of at most 200 MB before it is kept. Give it a name and a category; the library entry is written for you, and the studio shows the model straight away. In the desktop app, Open project folder shows where the files are kept.</p>
+    <p>In the studio, a model you open has <b>Delete</b>. It does not go at once: it waits in the studio's <b>Bin</b> shelf for 30 days, where <b>Restore</b> brings it back. After 30 days its files are removed the next time Amazing3D starts. The free shelf of outside models is not part of Amazing3D, so it stays empty here.</p>
     <h3>How an update reaches you</h3>
     <p>Amazing3D only looks for updates in one place, the GoliathRulz/Amazing3D releases on GitHub. Nothing on this screen can change that address. When something newer is out, the Update button lights up at the top. It shows what the update changes before you decide.</p>
     <p>Nothing installs until you press Install now. Every app update is signed with the Amazing3D app key, and every rules pack with the Amazing3D rules key. Both public keys are built into this app. An update that is not signed, has been changed, or is older than what you have is refused, and nothing changes. The words in the update window are signed too.</p>
-    <p>There are two kinds of update. The <b>app</b> is this program. The <b>rules pack</b> is the rules, the art audit, the studio and the 3D engine, released as plain vX.Y.Z versions. The web edition keeps the version you had, and Roll back returns to it.</p>
+    <p>There are two kinds of update. The <b>app</b> is this program. The <b>rules pack</b> is the rules, the art audit, the studio and the 3D engine, released as plain vX.Y.Z versions. The web edition keeps the version you had, and Roll back returns to it. After a rules pack update, <b>Roll back rules</b> in the update window returns to the rules pack you had before; the newer one is offered again later.</p>
     <h3>Security scans</h3>
     <p>Every release carries a signed list of the open-source parts inside it, each with its exact version. Once a week (or when you press Scan now), Amazing3D sends only those names and versions to the sources below and shows what they report. Your models, files and settings are never sent. With no internet, the Security section shows the date of the last scan that worked.</p>
     <p>A part with a known vulnerability makes the update that fixes it <b>Required</b>. It shows red here and in the update list, and Later becomes Remind me tomorrow. It still waits for your click. When no fixed release exists yet, the Security section says so. Our own weekly scan of the same list opens a report so that a fixed release goes out.</p>

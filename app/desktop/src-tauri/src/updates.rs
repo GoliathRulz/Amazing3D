@@ -291,8 +291,30 @@ pub async fn install_rules(paths: &Paths, version: &str, ua: &str) -> Result<(),
     let _ = std::fs::remove_dir_all(&dest);
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
     let mut s = paths.settings();
+    s["rulesPrevious"] = json!(paths.active_rules().0);
     s["rules"] = json!(version);
     paths.write("settings.json", &s)
+}
+
+/// The rules version Roll back would return to (the one in use before the last rules install), or None.
+pub fn rules_rollback_target(paths: &Paths) -> Option<String> {
+    let prev = paths.settings()["rulesPrevious"].as_str().map(str::to_string)?;
+    Version::parse(&prev)?;
+    if paths.active_rules().0 == prev { return None; }
+    let kept = paths.data.join("rules").join(format!("v{prev}")).join("amazing3d").join("rules.json").is_file();
+    (prev == paths.bundled_rules() || kept).then_some(prev)
+}
+
+/// Goes back to the rules pack in use before the last install; the newer one stays on disk and is offered again.
+pub fn rollback_rules(paths: &Paths) -> Result<String, String> {
+    let to = rules_rollback_target(paths).ok_or("there is no earlier rules pack to go back to")?;
+    let from = paths.active_rules().0;
+    let mut s = paths.settings();
+    if to == paths.bundled_rules() { if let Some(o) = s.as_object_mut() { o.remove("rules"); } } else { s["rules"] = json!(to); }
+    s["rulesPrevious"] = json!(from);
+    if let Some(l) = s.get_mut("later").and_then(|l| l.as_object_mut()) { l.remove("rules"); }
+    paths.write("settings.json", &s)?;
+    Ok(to)
 }
 
 /// Applies Later choices and the last scan's findings, and saves the list for the window.

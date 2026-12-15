@@ -38,6 +38,8 @@ pub enum Target {
     Shell(PathBuf),
     Studio(PathBuf),
     Library,
+    /// The free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0.
+    Shelf,
     Model(PathBuf),
 }
 
@@ -53,6 +55,9 @@ pub fn route(path: &str, bundle: &Path, rules: &Path, project: &Path) -> Option<
     }
     if path == "/amazing3d/library.json" {
         return Some(Target::Library);
+    }
+    if path == "/amazing3d/polyhaven.json" {
+        return Some(Target::Shelf);
     }
     if path == "/amazing3d/" {
         return Some(Target::Studio(rules.join("studio").join("index.html")));
@@ -123,7 +128,12 @@ fn answer(status: StatusCode, mime: &str, csp: &str, body: Vec<u8>) -> Response<
         .expect("a response from fixed parts")
 }
 
-/// Answers one a3d:// request (GET only).
+/// A JSON answer to the studio (the Bin's calls).
+pub fn json_answer(status: u16, body: &serde_json::Value) -> Response<Vec<u8>> {
+    answer(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), "application/json; charset=utf-8", STUDIO_CSP, body.to_string().into_bytes())
+}
+
+/// Answers one a3d:// request (GET only; the Bin's POST calls are answered in lib.rs).
 pub fn respond(method: &str, path: &str, bundle: &Path, rules: &Path, project: &Path) -> Response<Vec<u8>> {
     let missing = || answer(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", SHELL_CSP, b"Not found".to_vec());
     if method != "GET" && method != "HEAD" {
@@ -135,6 +145,7 @@ pub fn respond(method: &str, path: &str, bundle: &Path, rules: &Path, project: &
             let body = std::fs::read(project.join("assets").join("models").join("library.json")).unwrap_or_else(|_| EMPTY_LIBRARY.as_bytes().to_vec());
             answer(StatusCode::OK, "application/json; charset=utf-8", STUDIO_CSP, body)
         }
+        Some(Target::Shelf) => answer(StatusCode::OK, "application/json; charset=utf-8", STUDIO_CSP, br#"{"version":1,"items":[]}"#.to_vec()),
         Some(Target::Shell(f)) => match std::fs::read(&f) {
             Ok(b) => answer(StatusCode::OK, mime(&f.to_string_lossy()), SHELL_CSP, b),
             Err(_) => missing(),
@@ -154,6 +165,7 @@ mod tests {
         match route(p, Path::new("/b"), Path::new("/r"), Path::new("/p"))? {
             Target::Shell(f) | Target::Studio(f) | Target::Model(f) => Some(f),
             Target::Library => Some(PathBuf::from("LIBRARY")),
+            Target::Shelf => Some(PathBuf::from("SHELF")),
         }
     }
 
@@ -165,6 +177,7 @@ mod tests {
         assert_eq!(r("/amazing3d/studio/studio.js"), Some(PathBuf::from("/r/studio/studio.js")));
         assert_eq!(r("/amazing3d/glb-bitmaps.js"), Some(PathBuf::from("/r/glb-bitmaps.js")));
         assert_eq!(r("/amazing3d/library.json"), Some(PathBuf::from("LIBRARY")));
+        assert_eq!(r("/amazing3d/polyhaven.json"), Some(PathBuf::from("SHELF")));
         assert_eq!(r("/assets/models/goose/goose.glb"), Some(PathBuf::from("/p/assets/models/goose/goose.glb")));
         assert_eq!(r("/assets/models/goose/pc/goose.glb"), Some(PathBuf::from("/p/assets/models/goose/pc/goose.glb")));
     }

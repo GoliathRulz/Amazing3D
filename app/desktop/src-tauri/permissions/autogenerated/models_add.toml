@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-models-add"
+description = "Enables the models_add command without any pre-configured scope."
+commands.allow = ["models_add"]
+
+[[permission]]
+identifier = "deny-models-add"
+description = "Denies the models_add command without any pre-configured scope."
+commands.deny = ["models_add"]

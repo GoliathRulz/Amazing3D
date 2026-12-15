@@ -1,0 +1,54 @@
+# Checks every pull request (and every push to main) before anything is merged: the files match SHA256SUMS, the
+# README's Download section is current, the web edition's end-to-end tests pass and the desktop app's Rust tests pass.
+# It builds nothing for release and uses no secrets. Standard runners on a public repository are free.
+# Generated: its source is kept with the rest of this repository's sources; do not edit it here.
+name: app-check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: app-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  files-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Every file matches SHA256SUMS (a change to any file needs SHA256SUMS made again)
+        run: sha256sum -c --strict --quiet SHA256SUMS
+      - name: The README's Download section describes this version
+        run: node app/tools/release-block.mjs --check
+      - name: Web edition tests
+        run: node --test app/web/test/web.test.mjs
+
+  desktop:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - name: Tauri's Linux build needs
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: node app/tools/stage-desktop.mjs
+      - name: Desktop app tests
+        run: cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --locked

@@ -76,7 +76,12 @@ A Caddy example: `3d.example.com { reverse_proxy 127.0.0.1:8380 }`.
   shows the signed notes. **Install now** asks for your password (and code). The server downloads the package,
   checks its signature against the key built in, checks every file against the package's own list, installs it beside
   the running version and restarts. Then you sign in again.
-- **Roll back** (in the update window) returns to the version you had before, also after your password.
+- **Roll back** (in the update window) returns to the version you had before, also after your password. **Roll back
+  rules** does the same for the rules pack.
+- **Models** (top right) adds a model to the library: its Original, PC and Phone versions as .glb files (each up to
+  200 MB, so a proxy in front must allow bodies that large on `/app/api/models/upload`, for example nginx's
+  `client_max_body_size 200m;`). The files go into `data/project/assets/models/`. The studio's **Delete** puts a model
+  in its Bin for 30 days; after that its files are removed at the next start.
 - **Security** shows the weekly scan: every open-source part checked on OSV.dev and your server's Node.js on nodejs.org,
   with the date of the last scan. A known vulnerability makes the update that fixes it Required. Node is yours to
   update on the server; the panel says which version.

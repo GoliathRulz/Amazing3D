@@ -8,7 +8,7 @@ body { display: flex; flex-direction: column; }
 .ver { color: var(--mut); font-size: 13px; }
 .grow { flex: 1; }
 button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid #2c3456; border-radius: 6px; padding: 6px 12px; min-height: 32px; cursor: pointer; }
-button:hover { border-color: var(--cob); } button:focus-visible, input:focus-visible { outline: 2px solid var(--cob); outline-offset: 2px; }
+button:hover { border-color: var(--cob); } button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--cob); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: default; }
 button.go { background: var(--cob); border-color: var(--cob); color: #fff; }
 button.update { background: var(--amber); border-color: var(--amber); color: #111; font-weight: 600; }
@@ -31,10 +31,11 @@ h2 { margin: 0 0 6px; font-size: 20px; } h3 { margin: 16px 0 4px; font-size: 15p
 .finding { border-left: 3px solid var(--red); padding: 6px 10px; margin: 8px 0; background: #0d1220; border-radius: 4px; }
 .msg { min-height: 1.4em; color: var(--amber); }
 .confirm { border: 1px solid var(--cob); border-radius: 8px; padding: 12px; margin-top: 10px; }
-label { display: block; margin: 6px 0; } input[type=password], input[inputmode], input[type=text] { font: inherit; font-size: 16px; width: 100%; max-width: 320px; padding: 6px 8px; background: #0d1220; color: var(--ink); border: 1px solid #2c3456; border-radius: 6px; }
+label { display: block; margin: 6px 0; } input[type=password], input[inputmode], input[type=text], select { font: inherit; font-size: 16px; width: 100%; max-width: 320px; padding: 6px 8px; background: #0d1220; color: var(--ink); border: 1px solid #2c3456; border-radius: 6px; }
 label.check { display: flex; gap: 8px; align-items: center; } fieldset { border: 1px solid #2c3456; border-radius: 8px; margin: 12px 0; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; } td, th { text-align: left; vertical-align: top; padding: 6px; border-bottom: 1px solid #2c3456; }
 a { color: #8aa6ff; } .help p { margin: 6px 0; } .audit { font-size: 12px; color: var(--mut); padding-left: 18px; }
 code { font-size: 13px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 details input { display: block; margin: 6px 0; } details input[hidden] { display: none; }
+input[type=file] { display: block; font: inherit; margin-top: 4px; max-width: 100%; }

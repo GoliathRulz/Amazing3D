@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-models-upload"
+description = "Enables the models_upload command without any pre-configured scope."
+commands.allow = ["models_upload"]
+
+[[permission]]
+identifier = "deny-models-upload"
+description = "Denies the models_upload command without any pre-configured scope."
+commands.deny = ["models_upload"]
