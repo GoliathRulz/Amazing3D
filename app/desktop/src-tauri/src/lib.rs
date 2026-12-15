@@ -52,7 +52,7 @@ fn state_of(app: &AppHandle) -> Value {
         "version": app.package_info().version.to_string(),
         "rules": a.paths.active_rules().0,
         "settings": { "autoCheck": s["autoCheck"] != false, "autoScan": s["autoScan"] != false, "lastCheck": s["lastCheck"] },
-        "updates": a.paths.read("updates.json"),
+        "updates": current_check(a.paths.read("updates.json"), &app.package_info().version.to_string(), &a.paths.active_rules().0),
         "scan": a.paths.read("scan.json"),
         "rollback": null,
         "rulesRollback": updates::rules_rollback_target(&a.paths),
@@ -62,6 +62,16 @@ fn state_of(app: &AppHandle) -> Value {
             "count": lib["items"].as_array().map(|i| i.len()).unwrap_or(0),
         },
     })
+}
+
+/// The last check, without what it found for a version no longer installed (after an update, the old list would offer
+/// the version now running).
+fn current_check(mut u: Value, app_version: &str, rules: &str) -> Value {
+    if let Some(items) = u.get_mut("items").and_then(|i| i.as_array_mut()) {
+        // an item that failed has no installed version: it stays, with its error
+        items.retain(|i| i["installed"].is_null() || match i["id"].as_str() { Some("app") => i["installed"] == app_version, Some("rules") => i["installed"] == rules, _ => true });
+    }
+    u
 }
 
 /// The app's own update, through Tauri's updater, with its notes checked against the app key.
@@ -358,6 +368,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_check_does_not_offer_what_is_running() {
+        let u = json!({ "at": "x", "items": [
+            { "id": "app", "installed": "0.1.0", "latest": "1.0.0", "newer": true },
+            { "id": "rules", "installed": "1.3.0", "latest": "1.4.0", "newer": true },
+        ] });
+        let c = current_check(u, "1.0.0", "1.3.0");
+        assert_eq!(c["items"].as_array().unwrap().len(), 1);
+        assert_eq!(c["items"][0]["id"], "rules");
+        assert_eq!(current_check(Value::Null, "1.0.0", "1.3.0"), Value::Null);
+    }
 
     #[test]
     fn links() {

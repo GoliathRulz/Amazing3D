@@ -236,6 +236,7 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
   const { createApp: createApp2 } = await import(path.join(install, 'versions', '0.1.1', 'web', 'server.mjs'));
   const app2 = createApp2({ install, env: { A3D_DATA: path.join(install, 'data') }, fetch: fetchFake, log: () => {}, onRestart: () => { restarts++; } });
   assert.equal(app2.updates.info.version, '0.1.1');
+  assert.ok(!app2.updates.lastCheck().items.some((i) => i.id === 'app'), 'after the update, the old check does not offer the version now running');
   assert.equal(app2.updates.rollbackTarget(), '0.1.0');
   app2.updates.rollback();
   assert.equal(JSON.parse(fs.readFileSync(path.join(install, 'current.json'), 'utf8')).version, '0.1.0');

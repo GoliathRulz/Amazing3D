@@ -253,6 +253,15 @@ export function createUpdates(paths, store, opts = {}) {
     return { installed: version, restart: false };
   }
 
+  /** The last check, without what it found for a version no longer installed (after an update or a roll back, the
+   * old list would offer the version now running). */
+  function lastCheck() {
+    const u = store.read('updates.json', null);
+    if (!u || !Array.isArray(u.items)) return u;
+    const running = { app: info.version, rules: activeRules().version };
+    return Object.assign({}, u, { items: u.items.filter((i) => !Object.hasOwn(running, i.id) || i.installed == null || i.installed === running[i.id]) });
+  }
+
   /** The rules version Roll back would return to (the one in use before the last rules install), or null. */
   function rulesRollbackTarget() {
     const s = store.read('settings.json', {});
@@ -314,5 +323,5 @@ export function createUpdates(paths, store, opts = {}) {
     return result;
   }
 
-  return { info, activeRules, inventory, check, later, installApp: oneAtATime(installApp), installRules: oneAtATime(installRules), rollback, rollbackTarget, rollbackRules, rulesRollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck: () => store.read('updates.json', null) };
+  return { info, activeRules, inventory, check, later, installApp: oneAtATime(installApp), installRules: oneAtATime(installRules), rollback, rollbackTarget, rollbackRules, rulesRollbackTarget, scan, lastScan: () => store.read('scan.json', null), lastCheck };
 }
