@@ -93,7 +93,8 @@
       if (it.error) { box.append(el('p', 'muted', 'Could not check: ' + it.error)); list.append(box); continue; }
       if (!it.newer) { box.append(el('p', 'muted', 'Up to date (' + it.installed + ').' + (it.note ? ' ' + it.note : ''))); list.append(box); continue; }
       box.append(el('p', null, 'You have ' + it.installed + '. Version ' + it.latest + ' is ready' + (it.size ? ' (' + Math.ceil(it.size / 1048576) + ' MB)' : '') + '.'));
-      if (it.notes) box.append(el('div', 'notes', it.notes));
+      // the notes are wrapped as written in the release notes: a line that goes on (two spaces in) joins the one before
+      if (it.notes) box.append(el('div', 'notes', it.notes.replace(/\n {2}(?=\S)/g, ' ')));
       if (it.deferred) box.append(el('p', 'muted', it.required ? 'You asked to be reminded tomorrow.' : 'You chose Later for this version.'));
       const row = el('div', 'row');
       const go = el('button', 'go', 'Install now'); go.type = 'button';

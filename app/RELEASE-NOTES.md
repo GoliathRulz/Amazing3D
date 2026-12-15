@@ -3,6 +3,12 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.0.1 (2026-12-15)
+
+- After an update, the update window no longer offers the version you are already running. The list from the last
+  check before the update is shown without it.
+- Update notes read as whole lines in the update window.
+
 ## 1.0.0 (2026-12-15)
 
 The first full release of the Amazing3D app.
