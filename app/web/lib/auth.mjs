@@ -3,9 +3,9 @@
 // FIRST RUN. With no owner yet, the server prints a one-time setup code on its own console. The setup page needs that
 // code, so a stranger who finds a fresh install first cannot claim it; the code changes on every start and is gone once
 // used. Passwords: at least 12 characters, kept as scrypt (N 2^15, r 8, p 1) with a random salt.
-// SIGN-IN. A session is a random id in an HttpOnly, SameSite=Strict cookie (Secure behind HTTPS), 12 hours at most, held
-// in memory (a restart signs everyone out). Every POST needs the session's CSRF token in X-A3D-CSRF and, when the browser
-// sends one, an Origin of this site. Five wrong tries from one address lock it out for 15 minutes.
+// SIGN-IN. A session is a random id in an HttpOnly, SameSite=Strict cookie (Secure behind HTTPS), 12 hours at most,
+// held in memory (a restart signs everyone out). Every POST needs the session's CSRF token in X-A3D-CSRF and, when the
+// browser sends one, an Origin of this site. Five wrong tries from one address lock it out for 15 minutes.
 // SENSITIVE STEPS (install an update, roll back, change the authenticator or the password) ask for the password again,
 // and the authenticator code when one is set. A code is never accepted twice. A new password signs out every other
 // session.

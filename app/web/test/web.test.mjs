@@ -103,7 +103,8 @@ function require_gzip(b) {
 }
 
 test('totp: RFC 6238 test vector (SHA-1, 59 s)', () => {
-  // RFC 6238 appendix B: secret "12345678901234567890" -> base32 GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, T=59 -> 94287082 (8 digits; 6 = 287082)
+  // RFC 6238 appendix B: secret "12345678901234567890" -> base32 GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ, T=59 -> 94287082 (8
+  // digits; 6 = 287082)
   assert.equal(totp.code('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59000), '287082');
 });
 

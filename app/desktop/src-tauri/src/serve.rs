@@ -56,7 +56,8 @@ pub enum Target {
     Shell(PathBuf),
     Studio(PathBuf),
     Library,
-    /// The free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0.
+    /// The free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio
+    /// says 0.
     Shelf,
     Model(PathBuf),
 }

@@ -1,6 +1,6 @@
 // app/shell/shell.js - the bar above the studio, for both editions. The desktop app answers through its own commands
-// (window.__TAURI__), the web edition through /app/api/. Everything shown from a release, a scan or the server is set as
-// text, never as markup. Works with: app/desktop/src-tauri/src/lib.rs (commands), app/web/server.mjs (routes).
+// (window.__TAURI__), the web edition through /app/api/. Everything shown from a release, a scan or the server is set
+// as text, never as markup. Works with: app/desktop/src-tauri/src/lib.rs (commands), app/web/server.mjs (routes).
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);

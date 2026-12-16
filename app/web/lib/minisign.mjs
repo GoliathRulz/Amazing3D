@@ -1,6 +1,7 @@
-// app/web/lib/minisign.mjs - checks a minisign signature (the format `tauri signer sign` writes) with Node's own crypto.
-// No packages: Ed25519 and BLAKE2b-512 are both in Node 22's OpenSSL. A release is trusted only when its signature was
-// made by the one public key built into this edition (app/keys/update.pub); there is no way to pass another key in.
+// app/web/lib/minisign.mjs - checks a minisign signature (the format `tauri signer sign` writes) with Node's own
+// crypto. No packages: Ed25519 and BLAKE2b-512 are both in Node 22's OpenSSL. A release is trusted only when its
+// signature was made by the one public key built into this edition (app/keys/update.pub); there is no way to pass
+// another key in.
 //
 // Formats (minisign, https://jedisct1.github.io/minisign/):
 //   public key file: "untrusted comment: ..." then base64("Ed" + key id (8 bytes) + Ed25519 key (32 bytes))

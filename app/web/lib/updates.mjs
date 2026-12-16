@@ -1,12 +1,15 @@
-// app/web/lib/updates.mjs - what can be newer, the weekly security scan, and installing a signed update on the web edition.
+// app/web/lib/updates.mjs - what can be newer, the weekly security scan, and installing a signed update on the web
+// edition.
 //
 // SOURCES ARE FIXED HERE. Nothing on the screen or in a request can point the server anywhere else:
 //   the app        https://github.com/GoliathRulz/Amazing3D/releases/download/app-updater/web.json (the feed), then
 //                  .../releases/download/app-v<version>/amazing3d-web-<version>.tar.gz and its .sig
 //   the rules      the newest plain vX.Y.Z release of GoliathRulz/Amazing3D: its SHA256SUMS and SHA256SUMS.sig assets,
 //                  RELEASE-NOTES.md at the tag, and the tag's archive from codeload.github.com
-//   the scan       https://api.osv.dev/v1/querybatch (OSV.dev: GitHub Advisory Database, RustSec, NVD and more) for every
-//                  component this install carries, and https://nodejs.org/dist/index.json for the Node running the server
+//   the scan       https://api.osv.dev/v1/querybatch (OSV.dev: GitHub Advisory Database, RustSec, NVD and more) for
+//                  every
+//                  component this install carries, and https://nodejs.org/dist/index.json for the Node running the
+//                  server
 // TRUST. The app package and its notes must carry a minisign signature from the app key (keys/update.pub); a rules
 // release's SHA256SUMS must carry one from the rules key (keys/rules.pub). The notes a popup shows are signed too, and
 // name their version, so old notes cannot be passed off as new ones. A version older than or equal to the one installed
@@ -393,7 +396,8 @@ export function createUpdates(paths, store, opts = {}) {
     return { installed: to, restart: false };
   }
 
-  /** The weekly scan: OSV.dev for every component, nodejs.org for the server's own Node. Saves and returns scan.json. */
+  /** The weekly scan: OSV.dev for every component, nodejs.org for the server's own Node. Saves and returns
+   *  scan.json. */
   async function scan() {
     const list = inventory().filter((c) => c.purl);
     const findings = [];

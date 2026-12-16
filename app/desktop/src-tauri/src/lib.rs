@@ -1,7 +1,4 @@
-//! Amazing3D desktop (Goliath, 2026-12-14: "downloaded and installed as a multi-screen support client ... locally run
-//! and can run completely offline ... updates available to it as the updates come out in a button at the top ... an
-//! update popup that explains what the update is and the confirmation of the user"; 10:49Z: check routinely for
-//! updates of every technology built in, scan weekly, and make an out-of-date vulnerable part a required update).
+//! Amazing3D desktop.
 //!
 //! Every window shows a3d://localhost/ (serve.rs): the bar (app/shell/) above the studio, all from files inside the
 //! app or the person's own project folder, so nothing needs a network. The network is used only to look for updates

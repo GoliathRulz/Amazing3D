@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // app/tools/release-block.mjs - the README's Download section: a link to the newest release and what that release
-// includes (Goliath, 2026-12-14: "The README in the repository should always point to the latest installation package
-// and document what the release includes.").
+// includes.
 //
-//   node app/tools/release-block.mjs --write    rewrites the block between <!-- app-release --> and <!-- /app-release -->
+//   node app/tools/release-block.mjs --write    rewrites the block between <!-- app-release --> and <!-- /app-release
+//                                               -->
 //   node app/tools/release-block.mjs --check    exit 1 when the block is not what this tree would release
 //
 // The link is releases/latest: app releases are published as the repository's latest release and rules releases are

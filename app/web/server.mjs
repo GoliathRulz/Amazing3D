@@ -1,6 +1,6 @@
 // app/web/server.mjs - the Amazing3D web edition: the studio on your own server, for one owner, with signed updates,
-// a weekly security scan and a roll back. Node 22 or newer, no packages. Started by ../../start.mjs (the launcher, which
-// restarts it after an update); see app/web/INSTALL.md.
+// a weekly security scan and a roll back. Node 22 or newer, no packages. Started by ../../start.mjs (the launcher,
+// which restarts it after an update); see app/web/INSTALL.md.
 //
 // Settings (environment):
 //   A3D_HOST        where to listen (default 127.0.0.1). Anything but loopback needs A3D_PUBLIC_URL on https.
@@ -243,7 +243,8 @@ export function createApp(opts = {}) {
         res.writeHead(302, { Location: '/amazing3d/' });
         return res.end();
       }
-      // the free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0
+      // the free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio
+      // says 0
       if (p === '/amazing3d/polyhaven.json')
         return send(res, ctx, 200, TYPES.json, JSON.stringify({ version: 1, items: [] }), {
           'Cache-Control': 'no-store',

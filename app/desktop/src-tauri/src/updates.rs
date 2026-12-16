@@ -1,4 +1,5 @@
-//! Updates and the weekly security scan for the desktop app. The same rules as the web edition (app/web/lib/updates.mjs):
+//! Updates and the weekly security scan for the desktop app. The same rules as the web edition
+//! (app/web/lib/updates.mjs):
 //!
 //! SOURCES ARE FIXED HERE: the app through Tauri's updater (endpoint in tauri.conf.json, the release tagged
 //! app-updater), the rules pack from the newest plain vX.Y.Z release of GoliathRulz/Amazing3D, the scan from

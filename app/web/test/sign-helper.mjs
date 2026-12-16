@@ -1,4 +1,5 @@
-// Test only: makes minisign keys and prehashed signatures the way `tauri signer` does, so tests never need the real key.
+// Test only: makes minisign keys and prehashed signatures the way `tauri signer` does, so tests never need the real
+// key.
 import crypto from 'node:crypto';
 
 export function makeKey() {
