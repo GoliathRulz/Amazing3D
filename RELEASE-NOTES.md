@@ -2,6 +2,17 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.4.0 (2026-12-16)
+
+- **Core rule: base bodies wear swimwear (L1172).** Every art request for a base body (the clothes-off view set) asks
+  for a plain, modest sporty bikini on a female character and plain swim trunks on a male character. The studio's
+  7-view prompt (`amazing3d/studio/viewset.js`), the help pack and `amazing3d/STUDIO-GUIDE.md` say so.
+- Rules from Character Rig Kit commit 3eee044: 1035 rules (from 1022). New among them: L1172 above; a base body fitted
+  to the art's proportions before its clothes (L1180); worn pieces and the skin under them (L1166 to L1168, L1181,
+  L1183, L1184); a fitted limb keeps its direction and helper bones (L1182); a hole a pose shows is capped in the
+  finished file (L1171); a thinned face keeps its eye sockets and the Phone cut spends its budget where players look
+  (L1169, L1170); a base body's saved slider value is the value it shows (L1165).
+
 ## 1.3.0 (2026-12-14)
 
 - Rules from Character Rig Kit commit ba8bc3b: 1022 rules (from 1009). New among them: a model goes out as one checked
