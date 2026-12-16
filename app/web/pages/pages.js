@@ -20,7 +20,7 @@
         return;
       }
       location.href = '/';
-    } catch (err) {
+    } catch {
       msg.textContent = 'The server could not be reached.';
     }
   });

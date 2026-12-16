@@ -28,6 +28,7 @@ export function safePath(name) {
     p.split('/').some((x) => x === '..' || x === '.' || x === '')
   )
     throw new Error('unsafe path in the archive: ' + JSON.stringify(name));
+  // eslint-disable-next-line no-control-regex -- the guard is for control characters: an archive path may hold none
   if (/[\u0000-\u001f]/.test(p)) throw new Error('control character in an archive path');
   return p;
 }

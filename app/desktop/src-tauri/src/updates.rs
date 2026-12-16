@@ -596,7 +596,7 @@ pub async fn scan(paths: &Paths, ua: &str) -> Value {
                 let d: Value = match client.get(format!("https://api.osv.dev/v1/vulns/{id}")).send().await { Ok(x) => x.json().await.unwrap_or(Value::Null), Err(_) => Value::Null };
                 let summary: String = d["summary"].as_str().or(d["details"].as_str()).unwrap_or("").chars().take(300).collect();
                 let fixed = d["affected"].as_array().into_iter().flatten().flat_map(|a| a["ranges"].as_array().cloned().unwrap_or_default())
-                    .flat_map(|r| r["events"].as_array().cloned().unwrap_or_default()).filter_map(|e| e["fixed"].as_str().map(String::from)).last().unwrap_or_default();
+                    .flat_map(|r| r["events"].as_array().cloned().unwrap_or_default()).filter_map(|e| e["fixed"].as_str().map(String::from)).next_back().unwrap_or_default();
                 findings.push(json!({ "in": c["in"], "component": c["name"], "version": c["version"], "id": id, "summary": summary, "fixed": fixed, "link": format!("https://osv.dev/vulnerability/{id}"), "source": "OSV.dev" }));
             }
         }

@@ -123,7 +123,7 @@ export function createUpdates(paths, store, opts = {}) {
         if (i >= 0) list[i] = row;
         else list.push(row);
       }
-    } catch (err) {
+    } catch {
       /* no source.json: keep the app's own list */
     }
     return list;
@@ -302,7 +302,7 @@ export function createUpdates(paths, store, opts = {}) {
         fs.existsSync(path.join(paths.install, 'versions', c.previous, 'VERSION.json'))
       )
         return c.previous;
-    } catch (err) {
+    } catch {
       /* none */
     }
     return null;
@@ -418,7 +418,7 @@ export function createUpdates(paths, store, opts = {}) {
             summary = String(d.summary || d.details || '').slice(0, 300);
             for (const a of d.affected || [])
               for (const r of a.ranges || []) for (const e of r.events || []) if (e.fixed) fixed = String(e.fixed);
-          } catch (err) {
+          } catch {
             /* the id and link still show */
           }
           findings.push({

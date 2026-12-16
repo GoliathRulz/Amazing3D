@@ -240,7 +240,7 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     let j = null;
     try {
       j = JSON.parse(text);
-    } catch (e) {
+    } catch {
       /* not JSON */
     }
     return { status: res.status, json: j, text, headers: res.headers };
@@ -490,7 +490,7 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
       let js = null;
       try {
         js = JSON.parse(text);
-      } catch (e) {
+      } catch {
         /* not JSON */
       }
       return { status: res.status, json: js, text };
@@ -690,7 +690,7 @@ test('models: add your own, put in the Bin, restore, emptied after 30 days; the 
     let j = null;
     try {
       j = JSON.parse(text);
-    } catch (e) {
+    } catch {
       /* not JSON */
     }
     return { status: res.status, json: j, text };

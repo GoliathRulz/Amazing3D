@@ -55,7 +55,7 @@ export function glbTris(buf) {
     if (sc && Array.isArray(sc.nodes)) for (const i of sc.nodes) walk(i, 0);
     else total = meshes.reduce((n, m) => n + meshTris(m), 0);
     return total;
-  } catch (err) {
+  } catch {
     return 0;
   }
 }
@@ -112,6 +112,7 @@ export function createProject(project, store) {
     const name = String(body.name || '')
       .trim()
       .replace(/\s+/g, ' ');
+    // eslint-disable-next-line no-control-regex -- the guard is for control characters: a name may hold none
     if (name.length < 1 || name.length > 60 || /[\u0000-\u001f<>]/.test(name))
       throw Object.assign(new Error('a name is 1 to 60 characters, with no < or >'), { status: 400 });
     const lib = library();

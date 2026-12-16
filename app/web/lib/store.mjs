@@ -29,7 +29,7 @@ export function createStore(dir) {
       try {
         if (fs.statSync(file('audit.jsonl')).size > 5 * 1024 * 1024)
           fs.renameSync(file('audit.jsonl'), file('audit.1.jsonl'));
-      } catch (err) {
+      } catch {
         /* none yet */
       }
       fs.appendFileSync(
@@ -46,7 +46,7 @@ export function createStore(dir) {
           .split('\n')
           .slice(-n)
           .map((l) => JSON.parse(l));
-      } catch (err) {
+      } catch {
         return [];
       }
     },

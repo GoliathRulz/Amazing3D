@@ -29,7 +29,7 @@ export function rulesFiles() {
       .trim()
       .split('\n')
       .map((l) => {
-        const m = /^([0-9a-f]{64})  (.+)$/.exec(l);
+        const m = /^([0-9a-f]{64}) {2}(.+)$/.exec(l);
         return [m[2], m[1]];
       }),
   );

@@ -190,7 +190,7 @@ impl Project {
     pub fn add(&self, name: &str, category: &str, kind: &str, slots: &[String], today: &str) -> Result<Value, Fail> {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let n = name.chars().count();
-        if n < 1 || n > 60 || name.chars().any(|c| (c as u32) < 0x20 || c == '<' || c == '>') {
+        if !(1..=60).contains(&n) || name.chars().any(|c| (c as u32) < 0x20 || c == '<' || c == '>') {
             return fail(400, "a name is 1 to 60 characters, with no < or >");
         }
         let mut lib = self.library();

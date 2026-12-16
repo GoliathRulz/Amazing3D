@@ -63,7 +63,7 @@ export function createApp(opts = {}) {
     let body;
     try {
       body = await fsp.readFile(f);
-    } catch (err) {
+    } catch {
       return send(res, ctx, 404, TYPES.txt, 'Not found');
     }
     send(res, ctx, 200, TYPES[ext(f)] || 'application/octet-stream', body, extra);
@@ -212,7 +212,7 @@ export function createApp(opts = {}) {
     let p;
     try {
       p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    } catch (err) {
+    } catch {
       return send(res, ctx, 400, TYPES.txt, 'Bad request');
     }
     const sid = cookies(req).a3d_sid;
@@ -254,7 +254,7 @@ export function createApp(opts = {}) {
         let body;
         try {
           body = await fsp.readFile(path.join(project, 'assets', 'models', 'library.json'));
-        } catch (err) {
+        } catch {
           body = Buffer.from(JSON.stringify(EMPTY_LIBRARY));
         }
         return send(res, ctx, 200, TYPES.json, body, {
@@ -270,7 +270,7 @@ export function createApp(opts = {}) {
         try {
           if (!fs.realpathSync(f).startsWith(fs.realpathSync(path.join(project, 'assets', 'models')) + path.sep))
             return send(res, ctx, 404, TYPES.txt, 'Not found');
-        } catch (err) {
+        } catch {
           return send(res, ctx, 404, TYPES.txt, 'Not found');
         }
         return await file(res, ctx, f, {
@@ -338,7 +338,7 @@ if (isMain) {
       console.error('[amazing3d-web]', (err && err.stack) || err);
       try {
         res.destroy();
-      } catch (e) {
+      } catch {
         /* gone */
       }
     });

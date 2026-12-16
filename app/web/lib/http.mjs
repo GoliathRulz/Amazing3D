@@ -106,7 +106,7 @@ export async function readJson(req, max = 16 * 1024) {
     const v = JSON.parse(b.toString('utf8') || '{}');
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error();
     return v;
-  } catch (err) {
+  } catch {
     throw Object.assign(new Error('bad JSON'), { status: 400 });
   }
 }

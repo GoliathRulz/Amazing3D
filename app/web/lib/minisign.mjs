@@ -43,7 +43,7 @@ export function verify(data, sigText, pub) {
     lines = unwrap(sigText)
       .split('\n')
       .map((l) => l.replace(/\r$/, ''));
-  } catch (err) {
+  } catch {
     return { ok: false, reason: 'the signature is not a minisign file' };
   }
   if (lines.length < 4 || !lines[2].startsWith('trusted comment: '))

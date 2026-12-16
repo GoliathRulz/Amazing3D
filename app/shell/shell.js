@@ -494,7 +494,7 @@
         ol.append(
           el('li', null, when(x.at) + ': ' + x.event + (x.to ? ' ' + x.to : '') + (x.ip ? ' from ' + x.ip : '')),
         );
-    } catch (e) {
+    } catch {
       /* the list is optional */
     }
   }
