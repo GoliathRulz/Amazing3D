@@ -1,6 +1,8 @@
 // app/shell/shell.js - the bar above the studio, for both editions. The desktop app answers through its own commands
 // (window.__TAURI__), the web edition through /app/api/. Everything shown from a release, a scan or the server is set
 // as text, never as markup. Works with: app/desktop/src-tauri/src/lib.rs (commands), app/web/server.mjs (routes).
+// Flow: on load it reads the state (state()), paints the bar, and opens the Update, Security, Models, Bin and Account
+// dialogs on a press; each action calls api, which goes to Tauri commands or the web routes.
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -54,6 +56,7 @@
         codeClear: (confirm) => web('POST', '/app/api/code/clear', confirm),
       };
 
+  // Calls one web edition route with the session's CSRF token and returns its JSON, or throws its error message.
   async function web(method, url, body) {
     const res = await fetch(url, {
       method,
@@ -84,13 +87,16 @@
   };
   const err = (e) => (e && e.message) || String(e);
 
+  // Returns the update items of the last check, or none.
   function items() {
     return (state && state.updates && state.updates.items) || [];
   }
+  // Returns the update items that are newer than what is installed.
   function pending() {
     return items().filter((i) => i.newer);
   }
 
+  // Paints the bar: the versions, the Update button with its count and the Security button's state.
   function paint() {
     $('ver').textContent = 'app ' + state.version + ' · rules ' + state.rules;
     const p = pending();
@@ -115,6 +121,7 @@
     if (state.rulesRollback) $('u-rules-back').textContent = 'Roll back rules to ' + state.rulesRollback;
   }
 
+  // Reads the state again from the app or the server and repaints the bar.
   async function refresh() {
     state = await api.state();
     paint();
@@ -122,6 +129,7 @@
 
   // ----- Updates -----
   let confirming = null;
+  // Fills the Update dialog: when it last looked and one row for each update with its notes and buttons.
   function paintUpdates() {
     $('u-when').textContent = 'Last looked: ' + when(state.updates && state.updates.at);
     const list = $('u-list');
@@ -182,6 +190,7 @@
     if (!items().length) list.append(el('p', 'muted', 'Press Check now to look for updates.'));
   }
 
+  // Starts installing one update: the desktop app asks Tauri, the web edition asks to confirm first.
   async function startInstall(it) {
     $('u-msg').textContent = '';
     if (tauri) {
@@ -202,6 +211,7 @@
     $('u-pw').focus();
   }
 
+  // Installs one update with the buttons held, then shows the result and refreshes the bar.
   async function doInstall(it, confirm) {
     $('u-msg').textContent = 'Downloading and checking the signature...';
     for (const b of document.querySelectorAll('#d-update button')) b.disabled = true;
@@ -312,6 +322,7 @@
     'at-risk': 'At risk: a part has a known vulnerability',
     unknown: 'Not checked: the sources could not be reached',
   };
+  // Fills the Security dialog with the last scan's date, its findings and the switches.
   function paintSecurity() {
     const s = state.scan;
     const st = $('s-status');
@@ -411,6 +422,7 @@
     });
 
   // ----- Web: account -----
+  // Fills the Account dialog (web edition): who is signed in and whether an authenticator is set.
   async function paintAccount() {
     $('a-user').textContent = 'Signed in as ' + state.user + '.';
     $('p-code').hidden = !state.hasCode;

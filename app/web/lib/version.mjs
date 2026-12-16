@@ -1,4 +1,6 @@
 // app/web/lib/version.mjs - plain X.Y.Z versions only; anything else is not a version here.
+// Flow: parse() reads a version into its three numbers or null; compare() orders two versions.
+// Works with: updates.mjs, server.mjs.
 export function parse(v) {
   const m = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.exec(String(v || '').trim());
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;

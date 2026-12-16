@@ -5,6 +5,9 @@
 //
 //   node app/tools/scan.mjs [--json <file>]     exit 0 when nothing is known, 3 when a part has a known vulnerability,
 //                                               1 when OSV.dev could not be asked
+// Flow: list the components with a package address, ask OSV.dev in one batch, print what it finds (or write it with
+// --json) and exit with the verdict.
+// Works with: lib.mjs (the component list), the app-security workflow.
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP, cargoCrates, components } from './lib.mjs';

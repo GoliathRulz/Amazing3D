@@ -1,5 +1,10 @@
 // app/web/lib/http.mjs - small HTTP helpers for the web edition: bodies with a size cap, JSON answers, cookies and the
 // security headers every answer carries.
+// Flow: server.mjs calls these for every answer: send() and json() write a body with headers(), readBody() and
+// readJson() read a request with a size cap, cookies() parses the Cookie header.
+// Works with: server.mjs.
+// The bar's Content-Security-Policy: only this site's own files, no inline script or style, never framed by another
+// site.
 export const SHELL_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
   "frame-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -8,6 +13,7 @@ export const STUDIO_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +
   "connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
 
+// The Content-Type answered for each file extension the server serves.
 export const TYPES = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
@@ -30,6 +36,7 @@ export const TYPES = {
 };
 export const ext = (f) => String((/\.([a-z0-9]+)$/i.exec(f) || [])[1] || '').toLowerCase();
 
+// Returns the security headers every answer carries, with HSTS behind HTTPS and any extra headers added.
 export function headers(secure, extra) {
   const h = {
     'X-Content-Type-Options': 'nosniff',
@@ -42,6 +49,7 @@ export function headers(secure, extra) {
   return Object.assign(h, extra || {});
 }
 
+// Writes one answer: status, type, length and the security headers, then the body (none for a HEAD request).
 export function send(res, ctx, status, type, body, extra) {
   const b = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   res.writeHead(
@@ -63,6 +71,7 @@ export function send(res, ctx, status, type, body, extra) {
   res.end(ctx.method === 'HEAD' ? undefined : b);
 }
 
+// Writes one JSON answer that is never cached.
 export function json(res, ctx, status, payload, extra) {
   send(
     res,
@@ -74,6 +83,7 @@ export function json(res, ctx, status, payload, extra) {
   );
 }
 
+// Reads a request body into a Buffer, refusing with 413 once it passes max bytes.
 export function readBody(req, max) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -98,6 +108,7 @@ export function readBody(req, max) {
   });
 }
 
+// Reads a JSON request body (application/json only, 16 KB by default) and returns the parsed object.
 export async function readJson(req, max = 16 * 1024) {
   const type = String(req.headers['content-type'] || '');
   if (!type.startsWith('application/json')) throw Object.assign(new Error('send JSON'), { status: 415 });
@@ -111,6 +122,7 @@ export async function readJson(req, max = 16 * 1024) {
   }
 }
 
+// Parses the request's Cookie header into an object of names and values.
 export function cookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {

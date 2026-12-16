@@ -1,10 +1,15 @@
-//! Amazing3D desktop.
+//! Amazing3D desktop: the studio as an app installed for one person, which runs with no internet. Updates to the app
+//! and the rules pack are shown with their notes and installed only on the person's Install now; a weekly security
+//! scan makes an update that fixes a known vulnerability a required one.
 //!
 //! Every window shows a3d://localhost/ (serve.rs): the bar (app/shell/) above the studio, all from files inside the
 //! app or the person's own project folder, so nothing needs a network. The network is used only to look for updates
 //! (daily, or on Check now) and for the security scan (weekly, or on Scan now), both switchable off, and only to the
 //! fixed addresses in updates.rs and tauri.conf.json. Nothing installs without the person's Install now.
 //! Works with: serve.rs, updates.rs, app/shell/shell.js (the commands below), capabilities/shell.json.
+//! Flow: run() starts Tauri: setup() makes the data folders, empties the Bin of expired models, reopens the remembered
+//! windows and starts the timer; the bar's commands below answer through state_of(); the timer runs the daily check and
+//! weekly scan when switched on.
 
 mod project;
 mod serve;
@@ -17,6 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 use updates::{Item, Paths};
 
+/// How often the timer wakes, and how often the weekly scan runs.
 const HOUR_MS: u64 = 60 * 60 * 1000;
 const WEEK_MS: u64 = 7 * updates::DAY_MS;
 
@@ -32,6 +38,7 @@ struct App {
 /// Holds the install flag while an install runs and clears it however the install ends.
 struct Busy<'a>(&'a AtomicBool);
 impl<'a> Busy<'a> {
+    /// Takes the install flag, or refuses when another install is already running.
     fn take(flag: &'a AtomicBool) -> Result<Self, String> {
         flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map(|_| Busy(flag))
@@ -39,15 +46,19 @@ impl<'a> Busy<'a> {
     }
 }
 impl Drop for Busy<'_> {
+    /// Clears the install flag when the guard goes out of scope, however the install ended.
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
     }
 }
 
+/// The User-Agent every outside request carries: the app's name and version.
 fn ua(app: &AppHandle) -> String {
     format!("Amazing3D-desktop/{}", app.package_info().version)
 }
 
+/// Returns everything the bar shows: versions, the last check's updates, the last scan, the switches, the Bin and the
+/// library.
 fn state_of(app: &AppHandle) -> Value {
     let a = app.state::<App>();
     let s = a.paths.settings();
@@ -130,11 +141,13 @@ async fn check_app(app: &AppHandle) -> Item {
     it
 }
 
+/// The bar's first call on load: the app's whole state.
 #[tauri::command]
 fn app_state(app: AppHandle) -> Value {
     state_of(&app)
 }
 
+/// Check now: looks for a newer app and rules pack, keeps the answers and returns the new state.
 #[tauri::command]
 async fn updates_check(app: AppHandle) -> Result<Value, String> {
     let a = check_app(&app).await;
@@ -143,12 +156,15 @@ async fn updates_check(app: AppHandle) -> Result<Value, String> {
     Ok(state_of(&app))
 }
 
+/// Later: puts the offer of one version aside until tomorrow and returns the new state.
 #[tauri::command]
 fn updates_later(app: AppHandle, id: String, version: String) -> Result<Value, String> {
     updates::later(&app.state::<App>().paths, &id, &version)?;
     Ok(state_of(&app))
 }
 
+/// Install now, for one update the person confirmed: the rules pack is checked and swapped in place; the app is checked
+/// again, then downloaded, its signature checked by Tauri, installed and restarted.
 #[tauri::command]
 async fn updates_install(app: AppHandle, id: String, version: String) -> Result<Value, String> {
     let a = app.state::<App>();
@@ -187,12 +203,14 @@ async fn updates_install(app: AppHandle, id: String, version: String) -> Result<
     }
 }
 
+/// Scan now: runs the security scan, then the update check, so a required update shows at once.
 #[tauri::command]
 async fn security_scan(app: AppHandle) -> Result<Value, String> {
     updates::scan(&app.state::<App>().paths, &ua(&app)).await;
     updates_check(app).await
 }
 
+/// Saves the daily check and weekly scan switches and returns the new state.
 #[tauri::command]
 fn settings_set(app: AppHandle, auto_check: bool, auto_scan: bool) -> Result<Value, String> {
     let p = &app.state::<App>().paths;
@@ -219,6 +237,8 @@ fn models_upload(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Val
         .map_err(|e| e.1)
 }
 
+/// Adds the model whose versions were uploaded to the library, with the given name, category and kind, and returns the
+/// state with the new model named.
 #[tauri::command]
 fn models_add(
     app: AppHandle,
@@ -245,6 +265,7 @@ fn project_open(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Goes back to the rules pack used before the last rules update, one install at a time.
 #[tauri::command]
 fn rules_rollback(app: AppHandle) -> Result<Value, String> {
     let a = app.state::<App>();
@@ -292,6 +313,7 @@ fn fresh_token() -> String {
     updates::sha256(out.as_bytes())
 }
 
+/// The address every window opens: the app's own protocol, spelled as each system serves it.
 fn shell_url() -> WebviewUrl {
     // Windows serves custom protocols as http://<name>.localhost; the others as <name>://localhost
     #[cfg(windows)]
@@ -301,6 +323,7 @@ fn shell_url() -> WebviewUrl {
     WebviewUrl::CustomProtocol(u.parse().expect("a fixed address"))
 }
 
+/// Opens one Amazing3D window with the given label at the app's own address.
 fn open_window(app: &AppHandle, label: &str) -> Result<(), String> {
     WebviewWindowBuilder::new(app, label, shell_url())
         .title("Amazing3D")
@@ -327,11 +350,13 @@ fn remembered_windows(paths: &Paths) -> Vec<String> {
     out
 }
 
+/// Saves the labels of the open windows, so the next start opens the same set.
 fn remember_windows(app: &AppHandle) {
     let open: Vec<String> = app.webview_windows().keys().cloned().collect();
     let _ = app.state::<App>().paths.write("windows.json", &json!({ "open": open }));
 }
 
+/// New window: opens another window with the first free label and remembers the set.
 #[tauri::command]
 fn window_new(app: AppHandle) -> Result<(), String> {
     let a = app.state::<App>();
@@ -413,6 +438,7 @@ fn scan_age(scan: &Value) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+/// Reads a YYYY-MM-DDTHH:MM:SSZ time into milliseconds since 1970, or None for any other shape.
 fn parse_iso(s: &str) -> Option<u64> {
     // YYYY-MM-DDTHH:MM:SSZ
     let b = s.as_bytes();
@@ -430,6 +456,7 @@ fn parse_iso(s: &str) -> Option<u64> {
     Some(((days * 86400 + hh * 3600 + mm * 60 + ss) * 1000) as u64)
 }
 
+/// Starts the desktop app: its plugins, the a3d protocol, the setup, the window events and the bar's commands.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())

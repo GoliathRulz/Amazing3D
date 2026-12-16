@@ -9,6 +9,11 @@
 //   A3D_TRUST_PROXY 1 to take the client address from X-Forwarded-For (only behind your own proxy)
 //   A3D_DATA        the data folder (default <install>/data): owner, settings, audit log, scans, rules packs, project
 // The project (your library and models) is <data>/project/assets/models/library.json and the files beside it.
+// Flow: createApp() builds the stores, sign-in, updates and project for one install and returns its request handler;
+// handle() answers files and pages, api() the /app/api/ routes, and tick() runs the daily check and weekly scan when
+// due; started directly, it listens on the configured address.
+// Works with: lib/auth.mjs, lib/http.mjs, lib/project.mjs, lib/store.mjs, lib/updates.mjs, lib/studio.mjs,
+// launcher/start.mjs (restarts it), ../shell/ (the bar it serves).
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -21,12 +26,16 @@ import { createStore } from './lib/store.mjs';
 import { createUpdates } from './lib/updates.mjs';
 import { studioFile, modelFile, EMPTY_LIBRARY } from './lib/studio.mjs';
 
+// This version's own folder, the time units for the check and scan timers, and the addresses that count as this machine
+// (no HTTPS needed there).
 const VERSION_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
+// Builds the web edition for one install from opts (env, install folder, fetch and clock for the tests) and returns {
+// handle, close } and its parts.
 export function createApp(opts = {}) {
   const env = opts.env || process.env;
   const install = opts.install || path.resolve(VERSION_DIR, '..', '..');
@@ -52,6 +61,7 @@ export function createApp(opts = {}) {
   const sidCookie = (sid, maxAge) =>
     'a3d_sid=' + sid + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (secure ? '; Secure' : '');
 
+  // True when a request has no Origin or an Origin of this site, the second guard on every POST after the CSRF token.
   function originOk(req) {
     const o = req.headers.origin;
     if (!o) return true;
@@ -59,6 +69,7 @@ export function createApp(opts = {}) {
     return o === 'http://' + req.headers.host || o === 'https://' + req.headers.host;
   }
 
+  // Answers one file from disk with its type and the security headers, or 404 when it is missing.
   async function file(res, ctx, f, extra) {
     let body;
     try {
@@ -69,11 +80,13 @@ export function createApp(opts = {}) {
     send(res, ctx, 200, TYPES[ext(f)] || 'application/octet-stream', body, extra);
   }
 
+  // Returns the owner's switches for the daily check and weekly scan and when the last check ran.
   function settingsView() {
     const s = store.read('settings.json', {});
     return { autoCheck: s.autoCheck !== false, autoScan: s.autoScan !== false, lastCheck: s.lastCheck || null };
   }
 
+  // Returns everything the bar shows for a signed-in owner: versions, updates, the last scan, the Bin and the switches.
   function state(sess) {
     return {
       edition: 'web',
@@ -95,6 +108,8 @@ export function createApp(opts = {}) {
     };
   }
 
+  // Answers one /app/api/ route: setup and sign-in open to all, the rest only with a session, its CSRF token and this
+  // site's Origin.
   async function api(req, res, ctx, p, sess) {
     const ip = ipOf(req);
     if (req.method === 'POST' && p === '/app/api/setup') {
@@ -206,6 +221,7 @@ export function createApp(opts = {}) {
     return json(res, ctx, 200, { bin: proj.binRows() });
   }
 
+  // Answers one request: the API, the sign-in pages, the bar and the studio's files, each with the security headers.
   async function handle(req, res) {
     const ctx = { secure, method: req.method };
     // a malformed address (a bad %-escape) is answered, never thrown: an unanswered throw here would stop the server

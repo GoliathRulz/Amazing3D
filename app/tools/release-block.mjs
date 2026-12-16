@@ -11,14 +11,20 @@
 // SOURCE.json, amazing3d/source.json, app/components.pins.json), and the app's release workflow runs --check before it
 // builds, so the README cannot describe a release other than the one it ships. The repository's publish tool keeps the
 // block as it is.
+// Flow: main() reads README.md, renders the block from the tree with render(), then writes it (--write) or compares it
+// (--check) and exits 1 when they differ.
+// Works with: lib.mjs (the versions and components), README.md, the app-check and app-release workflows (which run
+// --check).
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP, ROOT, components, readJson } from './lib.mjs';
 
+// The markers around the README's Download section, and the releases page its link opens.
 const START = '<!-- app-release -->';
 const END = '<!-- /app-release -->';
 const REL = 'https://github.com/GoliathRulz/Amazing3D/releases';
 
+// Returns the Download section for this tree: the latest release link and the table of what the release includes.
 export function render() {
   const c = components();
   const v = c.app;
@@ -91,6 +97,7 @@ export function render() {
   ].join('\n');
 }
 
+// Writes or checks the README's Download section, by the command line's --write or --check.
 function main() {
   const file = path.join(ROOT, 'README.md');
   const text = fs.readFileSync(file, 'utf8');

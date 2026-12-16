@@ -6,11 +6,18 @@
 // three-versions rule, kit S46: the studio refuses a library entry without all three).
 // Each is checked to be a real GLB (its header and its own length) and at most 200 MB before it is kept. The entry in
 // library.json is written by the server, never sent by the page: only the name, category and kind come from the owner.
+// Flow: the server calls createProject(project, store); upload() takes each version's file, add() checks them and adds
+// the model to the library, binPut and binRestore move a model in and out of the Bin, and cleanUp() removes what has
+// been in the Bin past its days.
+// Works with: studio.mjs (the library the studio reads), store.mjs, server.mjs (the routes),
+// desktop/src-tauri/src/project.rs (the same rules on the desktop).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EMPTY_LIBRARY } from './studio.mjs';
 
+// The largest model file accepted, the three versions a model keeps (Original, PC and Phone), and how long the Bin
+// keeps a model.
 export const MAX_MODEL = 200 * 1024 * 1024;
 export const SLOTS = ['original', 'pc', 'phone'];
 const BIN_DAYS = 30;
@@ -73,6 +80,7 @@ export function slug(name) {
   );
 }
 
+// Builds the owner's model library over one project folder: adding models, the Bin and its clean-up.
 export function createProject(project, store) {
   const models = path.join(project, 'assets', 'models');
   const incoming = path.join(project, 'incoming');
@@ -199,6 +207,7 @@ export function createProject(project, store) {
     return item;
   }
 
+  // Returns the Bin's models with the days each has left before it goes.
   function binRows() {
     const bin = readJson(binFile, {});
     const t = Date.now();
@@ -207,6 +216,7 @@ export function createProject(project, store) {
       return { id, left: Math.max(0, BIN_DAYS - days), emptied: days >= BIN_DAYS };
     });
   }
+  // Puts one model aside in the Bin by id, refusing an id the library does not have.
   function binPut(id) {
     if (!library().items.some((it) => it.id === id))
       throw Object.assign(new Error('there is no model with that id'), { status: 404 });
@@ -217,6 +227,7 @@ export function createProject(project, store) {
       if (store) store.audit('model-binned', { id });
     }
   }
+  // Brings one model back from the Bin to the library, refusing one that is not in it.
   function binRestore(id) {
     const bin = readJson(binFile, {});
     const r = Object.hasOwn(bin, id) ? bin[id] : null;

@@ -1,9 +1,13 @@
 // app/web/lib/store.mjs - the web edition's own files, kept in its data folder (never inside a version folder, so an
 // update or a roll back never touches them): the owner (owner.json), settings (settings.json) and the audit log
 // (audit.jsonl, one line per sign-in, update, roll back). Writes go to a temporary file and are renamed into place.
+// Flow: createStore(dir) returns read(), write() and audit(); every other part of the server keeps its files through
+// it.
+// Works with: server.mjs, auth.mjs, updates.mjs, project.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Opens the data folder (made private to this user) and returns its JSON read and write and the audit log.
 export function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = (n) => path.join(dir, n);

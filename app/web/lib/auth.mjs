@@ -11,15 +11,21 @@
 // session.
 // LOAD. Password checks run off the main thread (async scrypt), two at a time; a crowd of sign-in tries waits its turn
 // or is turned away (503), so it cannot stall the server. A wrong user name costs the same time as a wrong password.
+// Flow: the server calls createAuth(store); setup() makes the owner with the console's one-time code, login() checks
+// the password and the authenticator code and returns a session, session() reads the cookie on every request.
+// Works with: store.mjs (owner.json), totp.mjs (authenticator codes), server.mjs (the sign-in and account routes).
 import crypto from 'node:crypto';
 import * as totp from './totp.mjs';
 
+// How long a session lasts, how long five wrong tries lock an address out, the scrypt cost, and the shape a user name
+// must have.
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 const MAX_FAILS = 5;
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const USER = /^[A-Za-z0-9._-]{3,40}$/;
 
+// At most two password checks run at once and twenty wait, so a crowd of sign-in tries cannot stall the server.
 const MAX_RUNNING = 2;
 const MAX_WAITING = 20;
 let running = 0;
@@ -44,13 +50,18 @@ const hashPassword = async (pw, salt = crypto.randomBytes(16)) => ({
   salt: salt.toString('base64'),
   hash: (await scrypt(pw, salt)).toString('base64'),
 });
+// A record a wrong user name is checked against, so it costs the same time as a wrong password.
 const DUMMY = { salt: Buffer.alloc(16).toString('base64'), hash: Buffer.alloc(32).toString('base64') };
+// True when the password matches the record's scrypt hash, compared in constant time; with no record it still spends
+// the time and answers false.
 async function samePassword(pw, rec) {
   const r = rec || DUMMY;
   const k = await scrypt(String(pw), Buffer.from(r.salt, 'base64'));
   return !!rec && crypto.timingSafeEqual(k, Buffer.from(r.hash, 'base64'));
 }
 
+// Builds the owner's sign-in for one store: first-run setup, sign in and out, sessions with their CSRF tokens, and the
+// password and authenticator changes.
 export function createAuth(store, log = console.log) {
   const sessions = new Map();
   const fails = new Map();
@@ -75,10 +86,12 @@ export function createAuth(store, log = console.log) {
   }
   setInterval(prune, 10 * 60 * 1000).unref();
 
+  // True while an address has failed five times within the lock-out window.
   function throttled(ip) {
     const f = fails.get(ip);
     return f && f.count >= MAX_FAILS && Date.now() - f.at < LOCK_MS;
   }
+  // Counts one failed try for an address, starting the count again once the lock-out window has passed.
   function fail(ip) {
     const f = fails.get(ip) || { count: 0, at: 0 };
     if (Date.now() - f.at > LOCK_MS) f.count = 0;
@@ -98,6 +111,7 @@ export function createAuth(store, log = console.log) {
     return true;
   }
 
+  // Starts a session for the user with a random id and its own CSRF token, and returns the id for the cookie.
   function newSession(user) {
     const sid = crypto.randomBytes(32).toString('base64url');
     sessions.set(sid, { user, at: Date.now(), csrf: crypto.randomBytes(24).toString('base64url') });

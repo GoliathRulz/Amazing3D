@@ -1,15 +1,20 @@
 // app/tools/lib.mjs - shared by the app's build tools: the repository's file list checked against SHA256SUMS, the
 // component list a release carries, and the release notes section of a version.
+// Flow: the build tools import these: info() reads the versions, rulesFiles() the checked amazing3d/ files,
+// components() and cargoCrates() the parts a release carries, notesFor() and signedNotesText() a version's notes.
+// Works with: pack-web.mjs, stage-desktop.mjs, scan.mjs, release-block.mjs.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The app folder and the repository root, and the small helpers every tool uses (a SHA-256 and a JSON read).
 export const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ROOT = path.resolve(APP, '..');
 export const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 export const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 
+// Lists every file under dir as sorted paths relative to base, refusing a symbolic link anywhere in a release.
 export function walk(dir, base = dir) {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -45,6 +50,7 @@ export function rulesFiles() {
   return files;
 }
 
+// Returns the app, rules, three.js and Avalon versions this tree carries, checking that each is named.
 export function info() {
   const app = readJson(path.join(APP, 'version.json')).version;
   const rules = readJson(path.join(ROOT, 'SOURCE.json')).version;
@@ -113,6 +119,7 @@ export function signedNotesText(version) {
   return 'Amazing3D ' + version + '\n\n' + notesFor(version) + '\n';
 }
 
+// Returns the app's update public key, or stops a release build when app/keys/update.pub holds none yet.
 export function publicKeyOrStop() {
   const t = fs.readFileSync(path.join(APP, 'keys', 'update.pub'), 'utf8');
   if (!t.startsWith('untrusted comment:'))

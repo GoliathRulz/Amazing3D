@@ -1,8 +1,13 @@
 // app/web/lib/totp.mjs - authenticator codes (RFC 6238: SHA-1, 30 seconds, 6 digits), the kind every authenticator app
 // reads. The secret is shown once as text for the owner to type into their app.
+// Flow: auth.mjs calls newSecret() when the owner turns codes on, then check() and step() on every sign-in; code()
+// makes the code for a time.
+// Works with: auth.mjs, the web edition tests.
 import crypto from 'node:crypto';
 
+// The base32 alphabet authenticator apps read secrets in (RFC 4648).
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+// Makes a new random 160-bit secret, written in base32 for the owner to type into their app.
 export function newSecret() {
   const b = crypto.randomBytes(20);
   let bits = '';
@@ -11,6 +16,7 @@ export function newSecret() {
   for (let i = 0; i + 5 <= bits.length; i += 5) s += B32[parseInt(bits.slice(i, i + 5), 2)];
   return s;
 }
+// Turns a base32 secret back into its bytes, refusing any character outside the alphabet.
 function decode(s) {
   let bits = '';
   for (const c of s.replace(/=+$/, '').toUpperCase()) {
@@ -22,6 +28,7 @@ function decode(s) {
   for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
   return Buffer.from(out);
 }
+// Returns the six-digit code for the secret at time t (HMAC-SHA1 over the 30 second step, RFC 6238).
 export function code(secret, t = Date.now()) {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(Math.floor(t / 30000)));

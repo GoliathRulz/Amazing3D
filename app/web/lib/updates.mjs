@@ -7,15 +7,18 @@
 //   the rules      the newest plain vX.Y.Z release of GoliathRulz/Amazing3D: its SHA256SUMS and SHA256SUMS.sig assets,
 //                  RELEASE-NOTES.md at the tag, and the tag's archive from codeload.github.com
 //   the scan       https://api.osv.dev/v1/querybatch (OSV.dev: GitHub Advisory Database, RustSec, NVD and more) for
-//                  every
-//                  component this install carries, and https://nodejs.org/dist/index.json for the Node running the
-//                  server
+//                  every component this install carries, and https://nodejs.org/dist/index.json for the Node running
+//                  the server
 // TRUST. The app package and its notes must carry a minisign signature from the app key (keys/update.pub); a rules
 // release's SHA256SUMS must carry one from the rules key (keys/rules.pub). The notes a popup shows are signed too, and
 // name their version, so old notes cannot be passed off as new ones. A version older than or equal to the one installed
 // is never offered. A package whose VERSION.json does not name the version the feed promised is refused.
 // REQUIRED. When the scan finds a known vulnerability in a component, the update that carries the part is marked
 // required: the owner still approves it, but Later becomes "remind me tomorrow".
+// Flow: the server calls createUpdates(); check() reads the feed and the rules releases, scan() asks OSV.dev and
+// nodejs.org, install and rollback fetch, verify and unpack a signed version, then record it in the store.
+// Works with: minisign.mjs (signatures), tar.mjs (archives), version.mjs (comparing versions), store.mjs (the cached
+// results), server.mjs (the routes).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +26,8 @@ import { readPublicKey, verify } from './minisign.mjs';
 import { readTarGz } from './tar.mjs';
 import { compare, parse } from './version.mjs';
 
+// The one repository every update comes from, and every address the server may fetch: nothing on the screen or in a
+// request can add another.
 export const REPO = 'GoliathRulz/Amazing3D';
 export const URLS = {
   feed: `https://github.com/${REPO}/releases/download/app-updater/web.json`,
@@ -36,6 +41,7 @@ export const URLS = {
   osvPage: (id) => `https://osv.dev/vulnerability/${encodeURIComponent(id)}`,
   node: 'https://nodejs.org/dist/index.json',
 };
+// Size and time units for the download caps and the check and scan intervals.
 const MB = 1024 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -81,6 +87,8 @@ export function createUpdates(paths, store, opts = {}) {
   const components = JSON.parse(fs.readFileSync(path.join(paths.version, 'components.json'), 'utf8'));
   const rulesRoot = path.join(paths.data, 'rules');
 
+  // Fetches one fixed address with this app's User-Agent and returns its body as JSON, text or bytes; refuses a body
+  // over max bytes or a failed answer.
   async function get(url, max, type) {
     const res = await fetchFn(url, {
       redirect: 'follow',
@@ -132,6 +140,8 @@ export function createUpdates(paths, store, opts = {}) {
     return list;
   }
 
+  // Reads the signed app feed and returns the app's update item: the newest version, whether it is newer, its notes and
+  // whether a scan made it required.
   async function checkApp() {
     const feed = await get(URLS.feed, MB, 'json');
     const latest = String(feed.version || '');
@@ -152,6 +162,7 @@ export function createUpdates(paths, store, opts = {}) {
     return item;
   }
 
+  // Finds the newest plain vX.Y.Z rules release and returns its update item, with its notes read from the tag.
   async function checkRules() {
     const list = await get(URLS.releases, 4 * MB, 'json');
     const tags = (Array.isArray(list) ? list : [])
@@ -187,6 +198,8 @@ export function createUpdates(paths, store, opts = {}) {
     return 'Amazing3D rules ' + v + '\n\n' + part.replace(/^## [^\n]*\n/, '').trim();
   }
 
+  // Downloads a rules release's SHA256SUMS and its signature, checks the signature with the rules key and returns the
+  // parsed sums.
   async function signedSums(v) {
     const text = await get(URLS.rulesAsset(v, 'SHA256SUMS'), 2 * MB, 'buf');
     const sig = await get(URLS.rulesAsset(v, 'SHA256SUMS.sig'), 64 * 1024, 'text');
@@ -226,6 +239,7 @@ export function createUpdates(paths, store, opts = {}) {
     return items;
   }
 
+  // Puts the offer of one version aside until tomorrow (Later), only for the version the last check offered.
   function later(id, version) {
     const s = store.read('settings.json', {});
     s.later = s.later || {};
@@ -251,6 +265,8 @@ export function createUpdates(paths, store, opts = {}) {
       }
     };
 
+  // Installs the newest app version: downloads the package and its signature, checks both, unpacks it beside the
+  // current one and makes it current for the launcher's restart.
   async function installApp(version) {
     const item = await checkApp();
     if (!item.newer || item.latest !== version)
@@ -289,6 +305,7 @@ export function createUpdates(paths, store, opts = {}) {
     return { installed: version, restart: true };
   }
 
+  // Writes current.json (the version the launcher starts, and the one before it) in one atomic rename.
   function setCurrent(version, previous) {
     const file = path.join(paths.install, 'current.json');
     const t = file + '.' + process.pid + '.tmp';
@@ -296,6 +313,7 @@ export function createUpdates(paths, store, opts = {}) {
     fs.renameSync(t, file);
   }
 
+  // Returns the earlier app version still kept on disk that a roll back would start, or null when there is none.
   function rollbackTarget() {
     try {
       const c = JSON.parse(fs.readFileSync(path.join(paths.install, 'current.json'), 'utf8'));
@@ -311,6 +329,7 @@ export function createUpdates(paths, store, opts = {}) {
     return null;
   }
 
+  // Makes the kept earlier version current again and records the roll back in the audit log.
   function rollback() {
     const to = rollbackTarget();
     if (!to) throw Object.assign(new Error('there is no earlier version kept to go back to'), { status: 409 });
@@ -319,6 +338,8 @@ export function createUpdates(paths, store, opts = {}) {
     return { installed: to, restart: true };
   }
 
+  // Installs the newest rules release: checks its signed sums, unpacks the tag's archive, checks every file against the
+  // sums, then swaps the rules folder, keeping the old one for a roll back.
   async function installRules(version) {
     const item = await checkRules();
     if (!item.newer || item.latest !== version)

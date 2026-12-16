@@ -1,16 +1,22 @@
 // app/web/lib/tar.mjs - the web edition's package format: a gzipped ustar archive of plain files, read and written with
 // Node's own zlib. Only regular files and folders are accepted; a link, a device, an absolute path, a ".." part, a
 // backslash or a name listed twice refuses the whole archive, so an update can never write outside its own folder.
+// Flow: readTarGz() unzips and walks the archive's 512-byte headers, checking every name with safePath(), and returns
+// the files; writeTarGz() makes one from a file list.
+// Works with: updates.mjs (installs), tools/pack-web.mjs (builds the package), the web edition tests.
 import zlib from 'node:zlib';
 
+// The most files and bytes one archive may unpack to, so a hostile archive cannot fill the disk.
 const MAX_FILES = 5000;
 const MAX_BYTES = 512 * 1024 * 1024;
 
+// Reads a header field as text, up to its first zero byte.
 function field(buf, off, len) {
   const s = buf.subarray(off, off + len);
   const z = s.indexOf(0);
   return s.subarray(0, z < 0 ? len : z).toString('utf8');
 }
+// Reads a header field as an octal number, refusing anything that is not one.
 function octal(buf, off, len) {
   const t = field(buf, off, len).trim();
   if (!/^[0-7]*$/.test(t)) throw new Error('bad number in the archive');

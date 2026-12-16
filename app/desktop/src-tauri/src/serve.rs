@@ -3,6 +3,8 @@
 //! (`/amazing3d/library.json`, `/assets/models/`, from the project folder in the app's data). The path rules match the
 //! Harness Kit's Admin and the web edition (app/web/lib/studio.mjs): a fixed set of folders, plain file names, no "..".
 //! Works with: lib.rs (registers the protocol), updates.rs (which rules pack is active).
+//! Flow: lib.rs hands every a3d:// request to respond(), which finds the file with route() (or refuses), reads it and
+//! answers with its type and the page's Content-Security-Policy.
 
 use std::path::{Path, PathBuf};
 use tauri::http::{Response, StatusCode};
@@ -12,8 +14,10 @@ const SHELL_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'
 /// The studio's policy (as the Harness Kit's), framed by the bar.
 const STUDIO_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
+/// The library answered when the project has none yet: the categories and no items, so the studio shows an empty shelf.
 pub const EMPTY_LIBRARY: &str = r#"{"version":1,"categories":[{"id":"characters","name":"Characters","line":"People, creatures, birds and beasts."},{"id":"buildings","name":"Buildings","line":"Houses, shops, towers, walls and gates."},{"id":"devices","name":"Devices and machines","line":"Machines, carts, tools and contraptions."},{"id":"landscaping","name":"Landscaping","line":"Trees, bushes, rocks, grass and ground cover."},{"id":"props","name":"Props and gear","line":"Weapons, armour, furniture, signs and barrels."},{"id":"scenery","name":"Scenery sets","line":"Boards, rooms, paths and fence lines."}],"items":[]}"#;
 
+/// The file types the studio may load from the rules pack, and the only top-level files it may load there.
 const STUDIO_CODE: [&str; 9] = ["html", "js", "mjs", "css", "json", "txt", "png", "jpg", "webp"];
 const STUDIO_TOP: [&str; 5] = [
     "project.mjs",
@@ -22,10 +26,12 @@ const STUDIO_TOP: [&str; 5] = [
     "cues.js",
     "cues-data.js",
 ];
+/// The file types a model's folder may serve.
 const MODEL_TYPES: [&str; 12] = [
     "json", "glb", "gltf", "bin", "png", "jpg", "jpeg", "webp", "ogg", "mp3", "wav", "txt",
 ];
 
+/// Returns a file name's extension in lower case, or an empty string.
 fn ext(name: &str) -> String {
     name.rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -118,6 +124,7 @@ pub fn route(path: &str, bundle: &Path, rules: &Path, project: &Path) -> Option<
     None
 }
 
+/// Returns the Content-Type for a file by its extension.
 fn mime(name: &str) -> &'static str {
     match ext(name).as_str() {
         "html" => "text/html; charset=utf-8",
@@ -138,6 +145,7 @@ fn mime(name: &str) -> &'static str {
     }
 }
 
+/// Builds one answer with its status, type, Content-Security-Policy and the headers every page carries.
 fn answer(status: StatusCode, mime: &str, csp: &str, body: Vec<u8>) -> Response<Vec<u8>> {
     Response::builder()
         .status(status)

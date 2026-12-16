@@ -1,5 +1,7 @@
 // Test only: makes minisign keys and prehashed signatures the way `tauri signer` does, so tests never need the real
 // key.
+// Flow: makeKey() returns a key pair and a sign(data, comment) that writes a signature file as tauri signer does.
+// Works with: web.test.mjs, ../lib/minisign.mjs (which reads what it writes).
 import crypto from 'node:crypto';
 
 export function makeKey() {

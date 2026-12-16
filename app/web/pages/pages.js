@@ -1,4 +1,7 @@
 // app/web/pages/pages.js - sends the sign-in or setup form as JSON and goes to the studio when it is accepted.
+// Flow: on submit it posts the form's fields as JSON to the route the form names, shows an error in place, or opens the
+// studio.
+// Works with: pages/login.html and pages/setup.html, server.mjs (the setup and login routes).
 (function () {
   'use strict';
   const f = document.getElementById('f');

@@ -8,8 +8,12 @@
 //   signature file:  "untrusted comment: ..." then base64("ED" + key id + signature (64)) of BLAKE2b-512(file),
 //                    "trusted comment: ..." then base64(global signature (64)) over signature + trusted comment
 // Tauri wraps both files in one more base64 layer; read() takes either form.
+// Flow: readPublicKey() reads a key file; verify(data, sig, key) unwraps the signature, checks its key id, its Ed25519
+// signature over the file's BLAKE2b-512 and the trusted comment's, and returns { ok: true, trusted } or { ok: false,
+// reason }. Works with: updates.mjs (every download), the web edition tests, app/keys/ (the keys it is given).
 import crypto from 'node:crypto';
 
+// The DER prefix that turns a raw 32-byte Ed25519 key into the SPKI form Node's crypto reads.
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 
 /** The text of a minisign file, whether given plain or wrapped in Tauri's base64. */

@@ -1,7 +1,12 @@
 // app/web/lib/studio.mjs - which file a studio path names, by the same rules the Harness Kit's Admin uses: studio code
 // from the active rules pack's amazing3d/ folder, models only under the project's assets/models/. Pure path checks.
+// Flow: server.mjs passes each studio request path to studioFile() or modelFile(), which return the file on disk it may
+// serve or null; EMPTY_LIBRARY is the catalogue answered for the free shelf.
+// Works with: server.mjs (the studio routes), project.mjs (the library it reads).
 import path from 'node:path';
 
+// The file types and top-level files the studio may load from the rules pack, the shape of a safe file name, and the
+// model paths and types it may load from the project.
 const CODE = new Set(['html', 'js', 'mjs', 'css', 'json', 'txt', 'png', 'jpg', 'webp']);
 const TOP = new Set(['project.mjs', 'artaudit.mjs', 'glb-bitmaps.js', 'cues.js', 'cues-data.js']);
 const NAME = /^[a-z0-9][a-z0-9._-]{0,80}$/i;
@@ -9,6 +14,7 @@ const MODEL = /^\/assets\/models\/([a-z0-9-]+)\/(?:([a-z0-9-]+)\/)?([a-z0-9][a-z
 const MODEL_TYPES = new Set(['json', 'glb', 'gltf', 'bin', 'png', 'jpg', 'jpeg', 'webp', 'ogg', 'mp3', 'wav', 'txt']);
 const ext = (f) => String((/\.([a-z0-9]+)$/i.exec(f) || [])[1] || '').toLowerCase();
 
+// The free shelf of outside models is not part of Amazing3D: an empty catalogue, so the studio shows none.
 export const EMPTY_LIBRARY = {
   version: 1,
   categories: [

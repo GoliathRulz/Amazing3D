@@ -9,6 +9,9 @@
 // amazing3d/ is copied only after each file matches the tree's SHA256SUMS. --pubkey is for tests: a release uses
 // app/keys/update.pub, and stops when that holds no key. --rules-pubkey and --as-version are for tests too (an
 // update to a newer version, signed by a test key); the release workflow passes none of the three.
+// Flow: read the versions and the key, gather versions/<version>/ (with its SHA256SUMS) and the launcher, and write the
+// archive with writeTarGz().
+// Works with: lib.mjs, ../web/lib/tar.mjs, web/launcher/start.mjs, the app-release workflow and the web edition tests.
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP, components, info, publicKeyOrStop, rulesFiles, sha, walk } from './lib.mjs';

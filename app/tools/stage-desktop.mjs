@@ -9,12 +9,17 @@
 //
 // bundle/: shell/ (the bar), amazing3d/ (each file checked against the tree's SHA256SUMS), keys/, VERSION.json and
 // components.json (the rules pack's parts plus every crates.io crate in Cargo.lock, for the security scan).
+// Flow: read the versions, copy the bar, the checked rules files and the keys into bundle/, write VERSION.json and
+// components.json, then write tauri.stage.json.
+// Works with: lib.mjs, desktop/src-tauri/tauri.conf.json (the config the stage file extends), the app-check and
+// app-release workflows.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP, cargoCrates, components, info, rulesFiles, walk } from './lib.mjs';
 
 const dev = process.argv.includes('--dev');
+// The desktop app's folder and the bundle/ folder this tool fills.
 const DESK = path.join(APP, 'desktop');
 const OUT = path.join(DESK, 'bundle');
 const i = info();

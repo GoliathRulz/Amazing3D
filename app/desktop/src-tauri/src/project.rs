@@ -7,10 +7,15 @@
 //! Each is checked to be a real GLB (its header and its own length) and at most 200 MB before it is kept. The entry in
 //! library.json is written here, never sent by the page: only the name, category and kind come from the person.
 //! Works with: lib.rs (the models_* commands, the Bin routes), serve.rs (EMPTY_LIBRARY), app/shell/shell.js.
+//! Flow: lib.rs makes a Project over the project folder; upload() keeps each version's file under incoming/, add()
+//! checks the three and writes the library entry, bin_put, bin_restore and bin_rows run the Bin, and clean_up() at
+//! start removes what has passed its days.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+/// The largest model file kept, the three versions a model needs, how long the Bin keeps a model, and a day in
+/// milliseconds.
 pub const MAX_MODEL: usize = 200 * 1024 * 1024;
 pub const SLOTS: [&str; 3] = ["original", "pc", "phone"];
 const BIN_DAYS: u64 = 30;
@@ -20,9 +25,11 @@ const KEY: &str = "desktop";
 
 /// Errors carry an HTTP-like status so the Bin routes can answer with it.
 pub struct Fail(pub u16, pub String);
+/// Returns a refusal with its HTTP status and the words the person sees.
 fn fail<T>(status: u16, msg: &str) -> Result<T, Fail> {
     Err(Fail(status, msg.to_string()))
 }
+/// Turns a file error into a refusal with status 500.
 fn io(e: std::io::Error) -> Fail {
     Fail(500, e.to_string())
 }
@@ -130,22 +137,28 @@ pub struct Project {
 }
 
 impl Project {
+    /// Makes a Project over the given project folder; nothing is read until asked.
     pub fn new(root: PathBuf) -> Project {
         Project { root }
     }
+    /// The folder every model lives in: assets/models/ in the project.
     pub fn models(&self) -> PathBuf {
         self.root.join("assets").join("models")
     }
+    /// The folder uploaded files wait in until the model is added.
     fn incoming(&self) -> PathBuf {
         self.root.join("incoming")
     }
+    /// The library file the studio reads: library.json in the models folder.
     fn lib_file(&self) -> PathBuf {
         self.models().join("library.json")
     }
+    /// The file that lists the Bin's models and when each went in.
     fn bin_file(&self) -> PathBuf {
         self.root.join("bin.json")
     }
 
+    /// Reads a JSON file: None when it is missing, a refusal when it is not JSON.
     fn read(f: &Path) -> Result<Option<Value>, Fail> {
         match std::fs::read(f) {
             Ok(b) => serde_json::from_slice(&b)
@@ -155,6 +168,7 @@ impl Project {
             Err(e) => Err(io(e)),
         }
     }
+    /// Writes a JSON file through a temporary file renamed into place, so a crash never leaves half a file.
     fn write(f: &Path, v: &Value) -> Result<(), Fail> {
         let tmp = f.with_extension(format!("{}.tmp", std::process::id()));
         let mut text = serde_json::to_string_pretty(v).map_err(|e| Fail(500, e.to_string()))?;
@@ -163,12 +177,14 @@ impl Project {
         std::fs::rename(&tmp, f).map_err(io)
     }
 
+    /// Returns the library, or the built-in empty one when the file is missing or has no items.
     pub fn library(&self) -> Value {
         match Self::read(&self.lib_file()) {
             Ok(Some(l)) if l["items"].is_array() => l,
             _ => serde_json::from_str(crate::serve::EMPTY_LIBRARY).expect("the built-in empty library"),
         }
     }
+    /// Returns the Bin's list of model ids and when each went in.
     fn bin(&self) -> Result<serde_json::Map<String, Value>, Fail> {
         Ok(Self::read(&self.bin_file())?
             .and_then(|v| v.as_object().cloned())
@@ -303,6 +319,7 @@ impl Project {
         Ok(item)
     }
 
+    /// Returns the Bin's models with the days each has left, for the studio's Bin.
     pub fn bin_rows(&self, now: u64) -> Result<Value, Fail> {
         let rows: Vec<Value> = self
             .bin()?
@@ -314,6 +331,7 @@ impl Project {
             .collect();
         Ok(Value::Array(rows))
     }
+    /// Puts one model of the library in the Bin, refusing an id the library does not have.
     pub fn bin_put(&self, id: &str, now: u64) -> Result<(), Fail> {
         if !self.library()["items"]
             .as_array()
@@ -330,6 +348,7 @@ impl Project {
         }
         Ok(())
     }
+    /// Takes one model out of the Bin back into the library, refusing one that is not in it.
     pub fn bin_restore(&self, id: &str, now: u64) -> Result<(), Fail> {
         let mut bin = self.bin()?;
         let Some(r) = bin.get(id) else {

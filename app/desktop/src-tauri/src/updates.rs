@@ -9,6 +9,8 @@
 //! amazing3d/ file must match it. Older or equal versions are never offered. A new major rules version never installs
 //! alone. REQUIRED: a scan finding in a part makes the update that carries it required ("remind me tomorrow").
 //! Works with: lib.rs (commands, the daily and weekly timer), serve.rs (reads the active rules folder).
+//! Flow: lib.rs calls check_app (through Tauri's updater) and check_rules, then finish() keeps the answers; scan() asks
+//! OSV.dev; install_rules and rollback_rules swap the rules pack; Paths reads and writes the app's own files.
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -17,10 +19,13 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::PathBuf;
 
+/// The one repository every rules update comes from, a day in milliseconds, and the megabyte the download caps count
+/// in.
 pub const REPO: &str = "GoliathRulz/Amazing3D";
 pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const MB: usize = 1024 * 1024;
 
+/// The time now in milliseconds since 1970.
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -28,6 +33,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Writes a time as YYYY-MM-DDTHH:MM:SSZ, in UTC.
 pub fn iso(ms: u64) -> String {
     // UTC, as YYYY-MM-DDTHH:MM:SSZ (the window shows it in local time)
     let s = ms / 1000;
@@ -41,6 +47,7 @@ pub fn iso(ms: u64) -> String {
     )
 }
 
+/// Turns a count of days since 1970 into its year, month and day.
 fn civil(z: i64) -> (i64, u32, u32) {
     // Howard Hinnant's days-to-civil
     let z = z + 719468;
@@ -85,6 +92,7 @@ impl Version {
 }
 
 impl std::fmt::Display for Version {
+    /// Writes a version as X.Y.Z.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}.{}.{}", self.0, self.1, self.2)
     }
@@ -97,6 +105,7 @@ pub fn public_key(text: &str) -> Result<minisign_verify::PublicKey, String> {
     minisign_verify::PublicKey::decode(&unwrap(text)?).map_err(|e| format!("not a minisign public key: {e}"))
 }
 
+/// Returns a minisign file's text, taking off Tauri's extra base64 layer when there is one.
 fn unwrap(text: &str) -> Result<String, String> {
     let t = text.trim();
     if t.starts_with("untrusted comment:") {
@@ -110,6 +119,7 @@ fn unwrap(text: &str) -> Result<String, String> {
     Ok(s.trim().to_string())
 }
 
+/// Decodes standard base64 (with or without padding), or None on any other character.
 fn b64(s: &str) -> Option<Vec<u8>> {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::new();
@@ -212,6 +222,7 @@ pub fn archive_rules(gz: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
+/// Returns the SHA-256 of the bytes as lower-case hex.
 pub fn sha256(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
@@ -224,24 +235,29 @@ pub struct Paths {
 }
 
 impl Paths {
+    /// The person's project folder, inside the app's data.
     pub fn project(&self) -> PathBuf {
         self.data.join("project")
     }
+    /// The path of one of the app's own files in its data folder.
     fn file(&self, n: &str) -> PathBuf {
         self.data.join(n)
     }
+    /// Reads one of the app's JSON files, or Null when it is missing or not JSON.
     pub fn read(&self, n: &str) -> Value {
         std::fs::read(self.file(n))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Value::Null)
     }
+    /// Writes one of the app's JSON files through a temporary file renamed into place.
     pub fn write(&self, n: &str, v: &Value) -> Result<(), String> {
         std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
         let tmp = self.file(&format!("{n}.tmp"));
         std::fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, self.file(n)).map_err(|e| e.to_string())
     }
+    /// Returns the person's settings, or an empty object when there are none yet.
     pub fn settings(&self) -> Value {
         let s = self.read("settings.json");
         if s.is_object() {
@@ -250,10 +266,12 @@ impl Paths {
             json!({})
         }
     }
+    /// Returns the bundle's VERSION.json: the app and rules versions it was built with.
     pub fn info(&self) -> Value {
         serde_json::from_slice(&std::fs::read(self.bundle.join("VERSION.json")).unwrap_or_default())
             .unwrap_or(Value::Null)
     }
+    /// Returns the version of the rules pack built into the app.
     pub fn bundled_rules(&self) -> String {
         self.info()["rules"].as_str().unwrap_or("0.0.0").to_string()
     }
@@ -273,6 +291,7 @@ impl Paths {
         (bundled, self.bundle.join("amazing3d"))
     }
 
+    /// Reads one of the built-in public keys (app or rules) from the bundle.
     pub fn key(&self, which: &str) -> Result<minisign_verify::PublicKey, String> {
         public_key(
             &std::fs::read_to_string(self.bundle.join("keys").join(format!("{which}.pub")))
@@ -321,6 +340,7 @@ pub struct Item {
     pub deferred: bool,
 }
 
+/// Fetches one address with the app's User-Agent and returns its bytes, refusing a failed answer or one over max bytes.
 pub async fn get(url: &str, max: usize, ua: &str) -> Result<Vec<u8>, String> {
     let res = reqwest::Client::builder()
         .user_agent(ua)
@@ -418,6 +438,8 @@ pub async fn check_rules(paths: &Paths, ua: &str) -> Item {
     it
 }
 
+/// Downloads a rules release's SHA256SUMS and its signature, checks the signature with the rules key and returns the
+/// sums.
 async fn signed_sums(paths: &Paths, v: &str, ua: &str) -> Result<BTreeMap<String, String>, String> {
     let text = get(
         &format!("https://github.com/{REPO}/releases/download/v{v}/SHA256SUMS"),
