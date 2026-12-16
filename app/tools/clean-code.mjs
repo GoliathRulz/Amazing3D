@@ -205,7 +205,7 @@ function constantCommented(lines, i, kind) {
   if ((kind === 'py' ? /#\s\S/ : /\/\/ \S/).test(lines[i])) return true;
   for (let j = i - 1; j >= 0; j--) {
     if (/^\s*$/.test(lines[j])) return false;
-    if (/^\s*(\/\/|\*\/|#(?!\[))/.test(lines[j])) return true;
+    if (/^\s*(\/\/|\*\/|#(?!\[))|\*\/\s*$/.test(lines[j])) return true; // a line comment, or a block's end
   }
   return false;
 }
