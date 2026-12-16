@@ -228,7 +228,8 @@ function checkFile(root, f, s) {
   if (lines.length > s.maxLines) add(0, `the file has ${lines.length} lines; split it by area (${s.maxLines} at most)`);
   lines.forEach((l, i) => {
     if (inTemplate.has(i)) return;
-    if (s.namesRe.some((r) => r.test(l))) add(i, "a person's name: code names no one (the author is credited once, outside the code)");
+    if (s.namesRe.some((r) => r.test(l)))
+      add(i, "a person's name: code names no one (the author is credited once, outside the code)");
     const c = commentOf(l, kind);
     if (!c) return;
     if ((TIME_OF_DAY.test(c) && !/for example|e\.g\./i.test(c)) || (DATE.test(c) && !DATE_FACT.test(c)))

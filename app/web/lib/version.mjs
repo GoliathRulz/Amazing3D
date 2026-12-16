@@ -5,7 +5,8 @@ export function parse(v) {
 }
 /** 1 when a is newer than b, -1 when older, 0 when the same. Throws on a non-version. */
 export function compare(a, b) {
-  const x = parse(a); const y = parse(b);
+  const x = parse(a);
+  const y = parse(b);
   if (!x || !y) throw new Error('not a version: ' + (x ? b : a));
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1;
   return 0;

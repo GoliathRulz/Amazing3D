@@ -8,57 +8,88 @@
   let state = null;
 
   // One API, two editions.
-  const api = tauri ? {
-    state: () => tauri.invoke('app_state'),
-    check: () => tauri.invoke('updates_check'),
-    later: (id, version) => tauri.invoke('updates_later', { id, version }),
-    install: (id, version) => tauri.invoke('updates_install', { id, version }),
-    scan: () => tauri.invoke('security_scan'),
-    settings: (s) => tauri.invoke('settings_set', { autoCheck: s.autoCheck, autoScan: s.autoScan }),
-    newWindow: () => tauri.invoke('window_new'),
-    upload: (slot, bytes) => tauri.invoke('models_upload', bytes, { headers: { 'a3d-slot': slot } }),
-    addModel: (body) => tauri.invoke('models_add', { name: body.name, category: body.category, kind: body.kind, slots: body.slots }),
-    openProject: () => tauri.invoke('project_open'),
-    rulesBack: () => tauri.invoke('rules_rollback'),
-    openLink: (url) => tauri.invoke('open_link', { url }),
-  } : {
-    state: () => web('GET', '/app/api/state'),
-    check: () => web('POST', '/app/api/updates/check', {}),
-    later: (id, version) => web('POST', '/app/api/updates/later', { id, version }),
-    install: (id, version, confirm) => web('POST', '/app/api/updates/install', Object.assign({ id, version }, confirm)),
-    rollback: (confirm) => web('POST', '/app/api/updates/rollback', confirm),
-    scan: () => web('POST', '/app/api/security/scan', {}),
-    settings: (s) => web('POST', '/app/api/settings', s),
-    logout: () => web('POST', '/app/api/logout', {}),
-    audit: () => web('GET', '/app/api/audit'),
-    upload: async (slot, bytes) => {
-      const res = await fetch('/app/api/models/upload?slot=' + encodeURIComponent(slot), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-A3D-CSRF': (state && state.csrf) || '' }, body: bytes });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
-      return out;
-    },
-    addModel: (body) => web('POST', '/app/api/models/add', body),
-    rulesBack: (confirm) => web('POST', '/app/api/rules/rollback', confirm),
-    codeStart: (confirm) => web('POST', '/app/api/code/start', confirm),
-    codeSet: (code) => web('POST', '/app/api/code/set', { code }),
-    password: (body) => web('POST', '/app/api/password', body),
-    codeClear: (confirm) => web('POST', '/app/api/code/clear', confirm),
-  };
+  const api = tauri
+    ? {
+        state: () => tauri.invoke('app_state'),
+        check: () => tauri.invoke('updates_check'),
+        later: (id, version) => tauri.invoke('updates_later', { id, version }),
+        install: (id, version) => tauri.invoke('updates_install', { id, version }),
+        scan: () => tauri.invoke('security_scan'),
+        settings: (s) => tauri.invoke('settings_set', { autoCheck: s.autoCheck, autoScan: s.autoScan }),
+        newWindow: () => tauri.invoke('window_new'),
+        upload: (slot, bytes) => tauri.invoke('models_upload', bytes, { headers: { 'a3d-slot': slot } }),
+        addModel: (body) =>
+          tauri.invoke('models_add', { name: body.name, category: body.category, kind: body.kind, slots: body.slots }),
+        openProject: () => tauri.invoke('project_open'),
+        rulesBack: () => tauri.invoke('rules_rollback'),
+        openLink: (url) => tauri.invoke('open_link', { url }),
+      }
+    : {
+        state: () => web('GET', '/app/api/state'),
+        check: () => web('POST', '/app/api/updates/check', {}),
+        later: (id, version) => web('POST', '/app/api/updates/later', { id, version }),
+        install: (id, version, confirm) =>
+          web('POST', '/app/api/updates/install', Object.assign({ id, version }, confirm)),
+        rollback: (confirm) => web('POST', '/app/api/updates/rollback', confirm),
+        scan: () => web('POST', '/app/api/security/scan', {}),
+        settings: (s) => web('POST', '/app/api/settings', s),
+        logout: () => web('POST', '/app/api/logout', {}),
+        audit: () => web('GET', '/app/api/audit'),
+        upload: async (slot, bytes) => {
+          const res = await fetch('/app/api/models/upload?slot=' + encodeURIComponent(slot), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/octet-stream', 'X-A3D-CSRF': (state && state.csrf) || '' },
+            body: bytes,
+          });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(out.error || 'HTTP ' + res.status);
+          return out;
+        },
+        addModel: (body) => web('POST', '/app/api/models/add', body),
+        rulesBack: (confirm) => web('POST', '/app/api/rules/rollback', confirm),
+        codeStart: (confirm) => web('POST', '/app/api/code/start', confirm),
+        codeSet: (code) => web('POST', '/app/api/code/set', { code }),
+        password: (body) => web('POST', '/app/api/password', body),
+        codeClear: (confirm) => web('POST', '/app/api/code/clear', confirm),
+      };
 
   async function web(method, url, body) {
-    const res = await fetch(url, { method, credentials: 'same-origin', headers: method === 'POST' ? { 'Content-Type': 'application/json', 'X-A3D-CSRF': (state && state.csrf) || '' } : {}, body: body ? JSON.stringify(body) : undefined });
-    if (res.status === 401) { location.href = '/'; throw new Error('Sign in again.'); }
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers:
+        method === 'POST' ? { 'Content-Type': 'application/json', 'X-A3D-CSRF': (state && state.csrf) || '' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401) {
+      location.href = '/';
+      throw new Error('Sign in again.');
+    }
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
+    if (!res.ok) throw new Error(out.error || 'HTTP ' + res.status);
     return out;
   }
 
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
-  const when = (iso) => { if (!iso) return 'never'; const d = new Date(iso); return isNaN(d) ? 'never' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = String(text);
+    return e;
+  };
+  const when = (iso) => {
+    if (!iso) return 'never';
+    const d = new Date(iso);
+    return isNaN(d) ? 'never' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  };
   const err = (e) => (e && e.message) || String(e);
 
-  function items() { return (state && state.updates && state.updates.items) || []; }
-  function pending() { return items().filter((i) => i.newer); }
+  function items() {
+    return (state && state.updates && state.updates.items) || [];
+  }
+  function pending() {
+    return items().filter((i) => i.newer);
+  }
 
   function paint() {
     $('ver').textContent = 'app ' + state.version + ' · rules ' + state.rules;
@@ -68,7 +99,13 @@
     // always there, so Check now is one press away; lit when something newer is out
     b.classList.toggle('update', p.length > 0);
     b.classList.toggle('required', req);
-    b.textContent = req ? 'Security update required' : !p.length ? 'Updates' : p.length === 1 ? 'Update ' + p[0].latest : 'Updates (' + p.length + ')';
+    b.textContent = req
+      ? 'Security update required'
+      : !p.length
+        ? 'Updates'
+        : p.length === 1
+          ? 'Update ' + p[0].latest
+          : 'Updates (' + p.length + ')';
     const scan = state.scan;
     $('sec-dot').className = 'dot ' + (scan ? scan.status : '');
     $('b-window').hidden = !tauri;
@@ -78,30 +115,68 @@
     if (state.rulesRollback) $('u-rules-back').textContent = 'Roll back rules to ' + state.rulesRollback;
   }
 
-  async function refresh() { state = await api.state(); paint(); }
+  async function refresh() {
+    state = await api.state();
+    paint();
+  }
 
   // ----- Updates -----
   let confirming = null;
   function paintUpdates() {
     $('u-when').textContent = 'Last looked: ' + when(state.updates && state.updates.at);
-    const list = $('u-list'); list.replaceChildren();
+    const list = $('u-list');
+    list.replaceChildren();
     for (const it of items()) {
       const box = el('div', 'item' + (it.required ? ' required' : ''));
       const h = el('h3', null, it.name);
       if (it.required) h.append(el('span', 'badge required', 'Required: security'));
       box.append(h);
-      if (it.error) { box.append(el('p', 'muted', 'Could not check: ' + it.error)); list.append(box); continue; }
-      if (!it.newer) { box.append(el('p', 'muted', 'Up to date (' + it.installed + ').' + (it.note ? ' ' + it.note : ''))); list.append(box); continue; }
-      box.append(el('p', null, 'You have ' + it.installed + '. Version ' + it.latest + ' is ready' + (it.size ? ' (' + Math.ceil(it.size / 1048576) + ' MB)' : '') + '.'));
+      if (it.error) {
+        box.append(el('p', 'muted', 'Could not check: ' + it.error));
+        list.append(box);
+        continue;
+      }
+      if (!it.newer) {
+        box.append(el('p', 'muted', 'Up to date (' + it.installed + ').' + (it.note ? ' ' + it.note : '')));
+        list.append(box);
+        continue;
+      }
+      box.append(
+        el(
+          'p',
+          null,
+          'You have ' +
+            it.installed +
+            '. Version ' +
+            it.latest +
+            ' is ready' +
+            (it.size ? ' (' + Math.ceil(it.size / 1048576) + ' MB)' : '') +
+            '.',
+        ),
+      );
       // the notes are wrapped as written in the release notes: a line that goes on (two spaces in) joins the one before
       if (it.notes) box.append(el('div', 'notes', it.notes.replace(/\n {2}(?=\S)/g, ' ')));
-      if (it.deferred) box.append(el('p', 'muted', it.required ? 'You asked to be reminded tomorrow.' : 'You chose Later for this version.'));
+      if (it.deferred)
+        box.append(
+          el('p', 'muted', it.required ? 'You asked to be reminded tomorrow.' : 'You chose Later for this version.'),
+        );
       const row = el('div', 'row');
-      const go = el('button', 'go', 'Install now'); go.type = 'button';
+      const go = el('button', 'go', 'Install now');
+      go.type = 'button';
       go.onclick = () => startInstall(it);
-      const later = el('button', null, it.required ? 'Remind me tomorrow' : 'Later'); later.type = 'button';
-      later.onclick = async () => { try { await api.later(it.id, it.latest); await refresh(); paintUpdates(); } catch (e) { $('u-msg').textContent = err(e); } };
-      row.append(go, later); box.append(row);
+      const later = el('button', null, it.required ? 'Remind me tomorrow' : 'Later');
+      later.type = 'button';
+      later.onclick = async () => {
+        try {
+          await api.later(it.id, it.latest);
+          await refresh();
+          paintUpdates();
+        } catch (e) {
+          $('u-msg').textContent = err(e);
+        }
+      };
+      row.append(go, later);
+      box.append(row);
       list.append(box);
     }
     if (!items().length) list.append(el('p', 'muted', 'Press Check now to look for updates.'));
@@ -109,11 +184,22 @@
 
   async function startInstall(it) {
     $('u-msg').textContent = '';
-    if (tauri) { return doInstall(it, {}); }
+    if (tauri) {
+      return doInstall(it, {});
+    }
     confirming = it;
-    $('u-confirm-text').textContent = 'Install ' + it.name + ' ' + it.latest + '? Enter your password to confirm.' + (it.id === 'app' ? ' The server restarts, and you sign in again.' : '');
+    $('u-confirm-text').textContent =
+      'Install ' +
+      it.name +
+      ' ' +
+      it.latest +
+      '? Enter your password to confirm.' +
+      (it.id === 'app' ? ' The server restarts, and you sign in again.' : '');
     $('u-code-row').hidden = !state.hasCode;
-    $('u-confirm').hidden = false; $('u-pw').value = ''; $('u-code').value = ''; $('u-pw').focus();
+    $('u-confirm').hidden = false;
+    $('u-pw').value = '';
+    $('u-code').value = '';
+    $('u-pw').focus();
   }
 
   async function doInstall(it, confirm) {
@@ -121,122 +207,350 @@
     for (const b of document.querySelectorAll('#d-update button')) b.disabled = true;
     try {
       const r = await api.install(it.id, it.latest, confirm);
-      $('u-msg').textContent = r && r.restart ? 'Installed ' + it.latest + '. Restarting...' : 'Installed ' + it.latest + '.';
-      if (r && r.restart) { setTimeout(() => location.reload(), tauri ? 400 : 4000); return; }
-      await refresh(); paintUpdates(); $('studio').contentWindow.location.reload();
-    } catch (e) { $('u-msg').textContent = 'Not installed: ' + err(e); }
-    finally { for (const b of document.querySelectorAll('#d-update button')) b.disabled = false; }
+      $('u-msg').textContent =
+        r && r.restart ? 'Installed ' + it.latest + '. Restarting...' : 'Installed ' + it.latest + '.';
+      if (r && r.restart) {
+        setTimeout(() => location.reload(), tauri ? 400 : 4000);
+        return;
+      }
+      await refresh();
+      paintUpdates();
+      $('studio').contentWindow.location.reload();
+    } catch (e) {
+      $('u-msg').textContent = 'Not installed: ' + err(e);
+    } finally {
+      for (const b of document.querySelectorAll('#d-update button')) b.disabled = false;
+    }
   }
 
   $('u-confirm').onsubmit = async (ev) => {
     ev.preventDefault();
-    const it = confirming; confirming = null; $('u-confirm').hidden = true;
+    const it = confirming;
+    confirming = null;
+    $('u-confirm').hidden = true;
     const confirm = { password: $('u-pw').value, code: $('u-code').value };
-    if (it && it.rulesBack) { try { state = await api.rulesBack(confirm); paint(); paintUpdates(); $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.'; $('studio').contentWindow.location.reload(); } catch (e) { $('u-msg').textContent = err(e); } return; }
-    if (it && it.rollback) { try { await api.rollback(confirm); $('u-msg').textContent = 'Going back. Restarting...'; setTimeout(() => location.reload(), 4000); } catch (e) { $('u-msg').textContent = err(e); } return; }
+    if (it && it.rulesBack) {
+      try {
+        state = await api.rulesBack(confirm);
+        paint();
+        paintUpdates();
+        $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.';
+        $('studio').contentWindow.location.reload();
+      } catch (e) {
+        $('u-msg').textContent = err(e);
+      }
+      return;
+    }
+    if (it && it.rollback) {
+      try {
+        await api.rollback(confirm);
+        $('u-msg').textContent = 'Going back. Restarting...';
+        setTimeout(() => location.reload(), 4000);
+      } catch (e) {
+        $('u-msg').textContent = err(e);
+      }
+      return;
+    }
     if (it) doInstall(it, confirm);
   };
-  $('u-cancel').onclick = () => { $('u-confirm').hidden = true; confirming = null; };
-  $('u-check').onclick = async () => { $('u-msg').textContent = 'Looking...'; try { state = await api.check(); paint(); paintUpdates(); $('u-msg').textContent = pending().length ? '' : 'Everything is up to date.'; } catch (e) { $('u-msg').textContent = err(e); } };
+  $('u-cancel').onclick = () => {
+    $('u-confirm').hidden = true;
+    confirming = null;
+  };
+  $('u-check').onclick = async () => {
+    $('u-msg').textContent = 'Looking...';
+    try {
+      state = await api.check();
+      paint();
+      paintUpdates();
+      $('u-msg').textContent = pending().length ? '' : 'Everything is up to date.';
+    } catch (e) {
+      $('u-msg').textContent = err(e);
+    }
+  };
   $('u-rollback').onclick = () => {
     confirming = { rollback: true };
-    $('u-confirm-text').textContent = 'Go back to version ' + state.rollback + '? Enter your password to confirm. The server restarts.';
-    $('u-code-row').hidden = !state.hasCode; $('u-confirm').hidden = false; $('u-pw').value = ''; $('u-code').value = ''; $('u-pw').focus();
+    $('u-confirm-text').textContent =
+      'Go back to version ' + state.rollback + '? Enter your password to confirm. The server restarts.';
+    $('u-code-row').hidden = !state.hasCode;
+    $('u-confirm').hidden = false;
+    $('u-pw').value = '';
+    $('u-code').value = '';
+    $('u-pw').focus();
   };
   $('u-rules-back').onclick = async () => {
     $('u-msg').textContent = '';
-    if (tauri) { try { state = await api.rulesBack(); paint(); paintUpdates(); $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.'; $('studio').contentWindow.location.reload(); } catch (e) { $('u-msg').textContent = err(e); } return; }
+    if (tauri) {
+      try {
+        state = await api.rulesBack();
+        paint();
+        paintUpdates();
+        $('u-msg').textContent = 'Rules pack ' + state.rules + ' is in use again.';
+        $('studio').contentWindow.location.reload();
+      } catch (e) {
+        $('u-msg').textContent = err(e);
+      }
+      return;
+    }
     confirming = { rulesBack: true };
-    $('u-confirm-text').textContent = 'Go back to rules pack ' + state.rulesRollback + '? Enter your password to confirm.';
-    $('u-code-row').hidden = !state.hasCode; $('u-confirm').hidden = false; $('u-pw').value = ''; $('u-code').value = ''; $('u-pw').focus();
+    $('u-confirm-text').textContent =
+      'Go back to rules pack ' + state.rulesRollback + '? Enter your password to confirm.';
+    $('u-code-row').hidden = !state.hasCode;
+    $('u-confirm').hidden = false;
+    $('u-pw').value = '';
+    $('u-code').value = '';
+    $('u-pw').focus();
   };
-  $('b-update').onclick = () => { paintUpdates(); $('d-update').showModal(); };
+  $('b-update').onclick = () => {
+    paintUpdates();
+    $('d-update').showModal();
+  };
 
   // ----- Security -----
-  const STATUS = { ok: 'Safe: no known vulnerabilities in any part', 'at-risk': 'At risk: a part has a known vulnerability', unknown: 'Not checked: the sources could not be reached' };
+  const STATUS = {
+    ok: 'Safe: no known vulnerabilities in any part',
+    'at-risk': 'At risk: a part has a known vulnerability',
+    unknown: 'Not checked: the sources could not be reached',
+  };
   function paintSecurity() {
     const s = state.scan;
     const st = $('s-status');
     st.className = 'status ' + (s ? s.status : '');
     st.textContent = s ? STATUS[s.status] || s.status : 'Not scanned yet';
-    $('s-when').textContent = 'Last scan: ' + when(s && s.at) + (state.settings.autoScan ? ' · next within a week' : ' · weekly scans are off');
-    const f = $('s-findings'); f.replaceChildren();
+    $('s-when').textContent =
+      'Last scan: ' + when(s && s.at) + (state.settings.autoScan ? ' · next within a week' : ' · weekly scans are off');
+    const f = $('s-findings');
+    f.replaceChildren();
     for (const x of (s && s.findings) || []) {
       const d = el('div', 'finding');
       d.append(el('b', null, x.component + ' ' + x.version), document.createTextNode(' · '));
-      const a = el('a', null, x.id); a.href = x.link; a.rel = 'noopener noreferrer'; a.target = '_blank'; d.append(a);
+      const a = el('a', null, x.id);
+      a.href = x.link;
+      a.rel = 'noopener noreferrer';
+      a.target = '_blank';
+      d.append(a);
       d.append(el('div', null, x.summary || ''));
       const fix = items().find((i) => i.id === x.in && i.newer);
-      d.append(el('div', 'muted', (x.fixed ? 'Fixed in ' + x.component + ' ' + x.fixed + '. ' : '') + (x.in === 'host' ? 'This is on your server: update it there.' : fix ? 'Fixed by the ' + fix.name + ' update ' + fix.latest + ': it is required.' : 'No fixed Amazing3D release yet: it is being worked on.') + ' Source: ' + x.source + '.'));
+      d.append(
+        el(
+          'div',
+          'muted',
+          (x.fixed ? 'Fixed in ' + x.component + ' ' + x.fixed + '. ' : '') +
+            (x.in === 'host'
+              ? 'This is on your server: update it there.'
+              : fix
+                ? 'Fixed by the ' + fix.name + ' update ' + fix.latest + ': it is required.'
+                : 'No fixed Amazing3D release yet: it is being worked on.') +
+            ' Source: ' +
+            x.source +
+            '.',
+        ),
+      );
       f.append(d);
     }
     for (const e of (s && s.errors) || []) f.append(el('p', 'muted', 'Could not reach ' + e));
     $('s-autoscan').checked = !!state.settings.autoScan;
     $('s-autocheck').checked = !!state.settings.autoCheck;
-    const c = $('s-components'); c.replaceChildren();
-    const t = el('table'); const head = el('tr'); head.append(el('th', null, 'Part'), el('th', null, 'Version'), el('th', null, 'Checked as')); t.append(head);
-    for (const x of (s && s.components) || []) { const r = el('tr'); r.append(el('td', null, x.name), el('td', null, x.version), el('td', null, x.purl || 'not an outside package')); t.append(r); }
-    c.append((s && s.components && s.components.length) ? t : el('p', 'muted', 'The list shows after the first scan.'));
+    const c = $('s-components');
+    c.replaceChildren();
+    const t = el('table');
+    const head = el('tr');
+    head.append(el('th', null, 'Part'), el('th', null, 'Version'), el('th', null, 'Checked as'));
+    t.append(head);
+    for (const x of (s && s.components) || []) {
+      const r = el('tr');
+      r.append(el('td', null, x.name), el('td', null, x.version), el('td', null, x.purl || 'not an outside package'));
+      t.append(r);
+    }
+    c.append(s && s.components && s.components.length ? t : el('p', 'muted', 'The list shows after the first scan.'));
   }
-  $('b-security').onclick = () => { paintSecurity(); $('d-security').showModal(); };
-  $('s-scan').onclick = async () => { $('s-msg').textContent = 'Scanning...'; $('s-scan').disabled = true; try { state = await api.scan(); paint(); paintSecurity(); $('s-msg').textContent = ''; } catch (e) { $('s-msg').textContent = err(e); } finally { $('s-scan').disabled = false; } };
-  const saveSettings = async () => { try { state = await api.settings({ autoCheck: $('s-autocheck').checked, autoScan: $('s-autoscan').checked }); paint(); paintSecurity(); } catch (e) { $('s-msg').textContent = err(e); } };
-  $('s-autoscan').onchange = saveSettings; $('s-autocheck').onchange = saveSettings;
-  $('s-help').onclick = () => { $('d-security').close(); $('d-help').showModal(); };
+  $('b-security').onclick = () => {
+    paintSecurity();
+    $('d-security').showModal();
+  };
+  $('s-scan').onclick = async () => {
+    $('s-msg').textContent = 'Scanning...';
+    $('s-scan').disabled = true;
+    try {
+      state = await api.scan();
+      paint();
+      paintSecurity();
+      $('s-msg').textContent = '';
+    } catch (e) {
+      $('s-msg').textContent = err(e);
+    } finally {
+      $('s-scan').disabled = false;
+    }
+  };
+  const saveSettings = async () => {
+    try {
+      state = await api.settings({ autoCheck: $('s-autocheck').checked, autoScan: $('s-autoscan').checked });
+      paint();
+      paintSecurity();
+    } catch (e) {
+      $('s-msg').textContent = err(e);
+    }
+  };
+  $('s-autoscan').onchange = saveSettings;
+  $('s-autocheck').onchange = saveSettings;
+  $('s-help').onclick = () => {
+    $('d-security').close();
+    $('d-help').showModal();
+  };
   $('b-help').onclick = () => $('d-help').showModal();
 
   // ----- Desktop: windows and links -----
   $('b-window').onclick = () => api.newWindow && api.newWindow().catch(() => {});
-  if (tauri) document.addEventListener('click', (ev) => { const a = ev.target.closest && ev.target.closest('a[href^="https://"]'); if (a) { ev.preventDefault(); api.openLink(a.href).catch(() => {}); } });
+  if (tauri)
+    document.addEventListener('click', (ev) => {
+      const a = ev.target.closest && ev.target.closest('a[href^="https://"]');
+      if (a) {
+        ev.preventDefault();
+        api.openLink(a.href).catch(() => {});
+      }
+    });
 
   // ----- Web: account -----
   async function paintAccount() {
     $('a-user').textContent = 'Signed in as ' + state.user + '.';
     $('p-code').hidden = !state.hasCode;
-    const box = $('a-code'); box.replaceChildren();
-    const pw = el('input'); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = 'Password';
-    const code = el('input'); code.setAttribute('inputmode', 'numeric'); code.placeholder = 'Current authenticator code'; code.maxLength = 6;
+    const box = $('a-code');
+    box.replaceChildren();
+    const pw = el('input');
+    pw.type = 'password';
+    pw.autocomplete = 'current-password';
+    pw.placeholder = 'Password';
+    const code = el('input');
+    code.setAttribute('inputmode', 'numeric');
+    code.placeholder = 'Current authenticator code';
+    code.maxLength = 6;
     if (state.hasCode) {
-      box.append(el('p', null, 'Authenticator codes are on. To turn them off, confirm with your password and a current code.'), pw, code);
-      const off = el('button', null, 'Turn codes off'); off.type = 'button';
-      off.onclick = async () => { try { state = await api.codeClear({ password: pw.value, code: code.value }); paintAccount(); $('a-msg').textContent = 'Codes are off.'; } catch (e) { $('a-msg').textContent = err(e); } };
-      box.append(el('div', 'row')); box.lastChild.append(off);
+      box.append(
+        el('p', null, 'Authenticator codes are on. To turn them off, confirm with your password and a current code.'),
+        pw,
+        code,
+      );
+      const off = el('button', null, 'Turn codes off');
+      off.type = 'button';
+      off.onclick = async () => {
+        try {
+          state = await api.codeClear({ password: pw.value, code: code.value });
+          paintAccount();
+          $('a-msg').textContent = 'Codes are off.';
+        } catch (e) {
+          $('a-msg').textContent = err(e);
+        }
+      };
+      box.append(el('div', 'row'));
+      box.lastChild.append(off);
     } else {
-      box.append(el('p', null, 'Add an authenticator app code to sign-in and to every install. Confirm with your password first.'), pw);
-      const on = el('button', null, 'Set up codes'); on.type = 'button';
+      box.append(
+        el(
+          'p',
+          null,
+          'Add an authenticator app code to sign-in and to every install. Confirm with your password first.',
+        ),
+        pw,
+      );
+      const on = el('button', null, 'Set up codes');
+      on.type = 'button';
       on.onclick = async () => {
         try {
           const r = await api.codeStart({ password: pw.value });
-          box.replaceChildren(el('p', null, 'In your authenticator app, add an account with this key (time-based, 6 digits):'), el('p', null, r.secret), el('p', 'muted', 'Then type the code it shows:'));
-          const c2 = el('input'); c2.setAttribute('inputmode', 'numeric'); c2.maxLength = 6; box.append(c2);
-          const ok = el('button', 'go', 'Turn codes on'); ok.type = 'button';
-          ok.onclick = async () => { try { state = await api.codeSet(c2.value); paintAccount(); $('a-msg').textContent = 'Codes are on.'; } catch (e) { $('a-msg').textContent = err(e); } };
-          box.append(el('div', 'row')); box.lastChild.append(ok);
-        } catch (e) { $('a-msg').textContent = err(e); }
+          box.replaceChildren(
+            el('p', null, 'In your authenticator app, add an account with this key (time-based, 6 digits):'),
+            el('p', null, r.secret),
+            el('p', 'muted', 'Then type the code it shows:'),
+          );
+          const c2 = el('input');
+          c2.setAttribute('inputmode', 'numeric');
+          c2.maxLength = 6;
+          box.append(c2);
+          const ok = el('button', 'go', 'Turn codes on');
+          ok.type = 'button';
+          ok.onclick = async () => {
+            try {
+              state = await api.codeSet(c2.value);
+              paintAccount();
+              $('a-msg').textContent = 'Codes are on.';
+            } catch (e) {
+              $('a-msg').textContent = err(e);
+            }
+          };
+          box.append(el('div', 'row'));
+          box.lastChild.append(ok);
+        } catch (e) {
+          $('a-msg').textContent = err(e);
+        }
       };
-      box.append(el('div', 'row')); box.lastChild.append(on);
+      box.append(el('div', 'row'));
+      box.lastChild.append(on);
     }
-    try { const a = await api.audit(); const ol = $('a-audit'); ol.replaceChildren(); for (const x of a.audit.slice().reverse()) ol.append(el('li', null, when(x.at) + ': ' + x.event + (x.to ? ' ' + x.to : '') + (x.ip ? ' from ' + x.ip : ''))); } catch (e) { /* the list is optional */ }
+    try {
+      const a = await api.audit();
+      const ol = $('a-audit');
+      ol.replaceChildren();
+      for (const x of a.audit.slice().reverse())
+        ol.append(
+          el('li', null, when(x.at) + ': ' + x.event + (x.to ? ' ' + x.to : '') + (x.ip ? ' from ' + x.ip : '')),
+        );
+    } catch (e) {
+      /* the list is optional */
+    }
   }
-  $('b-account').onclick = () => { $('a-msg').textContent = ''; paintAccount(); $('d-account').showModal(); };
+  $('b-account').onclick = () => {
+    $('a-msg').textContent = '';
+    paintAccount();
+    $('d-account').showModal();
+  };
   $('p-change').onclick = async () => {
     const body = { password: $('p-old').value, code: $('p-code').value, newPassword: $('p-new').value };
-    if (body.newPassword !== $('p-again').value) { $('a-msg').textContent = 'The two new passwords are not the same.'; return; }
-    try { state = await api.password(body); for (const id of ['p-old', 'p-code', 'p-new', 'p-again']) $(id).value = ''; $('a-msg').textContent = 'Password changed. Every other sign-in has been signed out.'; } catch (e) { $('a-msg').textContent = err(e); }
+    if (body.newPassword !== $('p-again').value) {
+      $('a-msg').textContent = 'The two new passwords are not the same.';
+      return;
+    }
+    try {
+      state = await api.password(body);
+      for (const id of ['p-old', 'p-code', 'p-new', 'p-again']) $(id).value = '';
+      $('a-msg').textContent = 'Password changed. Every other sign-in has been signed out.';
+    } catch (e) {
+      $('a-msg').textContent = err(e);
+    }
   };
   // ----- Models: add one to the library -----
   function paintModels() {
     const m = state.models || { categories: [], count: 0 };
-    $('m-where').textContent = 'Your library has ' + m.count + (m.count === 1 ? ' model' : ' models') + '. ' + (tauri ? 'Its files are in your project folder.' : 'Its files are on the server in ' + m.folder + '.');
-    const sel = $('m-cat'); sel.replaceChildren();
-    for (const c of m.categories) { const o = el('option', null, c.name); o.value = c.id; sel.append(o); }
+    $('m-where').textContent =
+      'Your library has ' +
+      m.count +
+      (m.count === 1 ? ' model' : ' models') +
+      '. ' +
+      (tauri ? 'Its files are in your project folder.' : 'Its files are on the server in ' + m.folder + '.');
+    const sel = $('m-cat');
+    sel.replaceChildren();
+    for (const c of m.categories) {
+      const o = el('option', null, c.name);
+      o.value = c.id;
+      sel.append(o);
+    }
     $('m-open').hidden = !tauri;
   }
-  $('b-models').onclick = () => { $('m-msg').textContent = ''; paintModels(); $('d-models').showModal(); };
-  $('m-open').onclick = async () => { try { await api.openProject(); } catch (e) { $('m-msg').textContent = err(e); } };
+  $('b-models').onclick = () => {
+    $('m-msg').textContent = '';
+    paintModels();
+    $('d-models').showModal();
+  };
+  $('m-open').onclick = async () => {
+    try {
+      await api.openProject();
+    } catch (e) {
+      $('m-msg').textContent = err(e);
+    }
+  };
   $('m-form').onsubmit = async (ev) => {
     ev.preventDefault();
-    const btn = $('m-add'); btn.disabled = true;
+    const btn = $('m-add');
+    btn.disabled = true;
     const slots = [];
     try {
       for (const slot of ['original', 'pc', 'phone']) {
@@ -248,20 +562,38 @@
         await api.upload(slot, new Uint8Array(await f.arrayBuffer()));
       }
       $('m-msg').textContent = 'Adding to the library...';
-      const r = await api.addModel({ name: $('m-name').value, category: $('m-cat').value, kind: $('m-kind').value, slots });
+      const r = await api.addModel({
+        name: $('m-name').value,
+        category: $('m-cat').value,
+        kind: $('m-kind').value,
+        slots,
+      });
       state = Object.assign(state, r.models ? { models: r.models } : {});
-      await refresh(); paintModels();
+      await refresh();
+      paintModels();
       $('m-form').reset();
-      $('m-msg').textContent = 'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
+      $('m-msg').textContent =
+        'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
       $('studio').contentWindow.location.reload();
-    } catch (e) { $('m-msg').textContent = 'Not added: ' + err(e); }
-    finally { btn.disabled = false; }
+    } catch (e) {
+      $('m-msg').textContent = 'Not added: ' + err(e);
+    } finally {
+      btn.disabled = false;
+    }
   };
 
-  $('a-logout').onclick = async () => { try { await api.logout(); } finally { location.href = '/'; } };
+  $('a-logout').onclick = async () => {
+    try {
+      await api.logout();
+    } finally {
+      location.href = '/';
+    }
+  };
 
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
 
-  refresh().catch((e) => { $('ver').textContent = err(e); });
+  refresh().catch((e) => {
+    $('ver').textContent = err(e);
+  });
   setInterval(() => refresh().catch(() => {}), 10 * 60 * 1000);
 })();

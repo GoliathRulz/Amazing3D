@@ -32,7 +32,8 @@ export function createApp(opts = {}) {
   const install = opts.install || path.resolve(VERSION_DIR, '..', '..');
   const data = path.resolve(env.A3D_DATA || path.join(install, 'data'));
   const publicUrl = env.A3D_PUBLIC_URL ? new URL(env.A3D_PUBLIC_URL) : null;
-  if (publicUrl && publicUrl.protocol !== 'https:' && !LOOPBACK.has(publicUrl.hostname)) throw new Error('A3D_PUBLIC_URL must be an https address');
+  if (publicUrl && publicUrl.protocol !== 'https:' && !LOOPBACK.has(publicUrl.hostname))
+    throw new Error('A3D_PUBLIC_URL must be an https address');
   const secure = !!publicUrl && publicUrl.protocol === 'https:';
   const store = createStore(data);
   const auth = createAuth(store, opts.log || console.log);
@@ -44,8 +45,12 @@ export function createApp(opts = {}) {
 
   // behind the owner's own proxy, the address that proxy saw is the LAST one in X-Forwarded-For: earlier ones are
   // whatever the client sent, and would let anyone pick a fresh address for every guess
-  const ipOf = (req) => (env.A3D_TRUST_PROXY === '1' && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',').pop().trim() : req.socket.remoteAddress) || '?';
-  const sidCookie = (sid, maxAge) => 'a3d_sid=' + sid + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (secure ? '; Secure' : '');
+  const ipOf = (req) =>
+    (env.A3D_TRUST_PROXY === '1' && req.headers['x-forwarded-for']
+      ? String(req.headers['x-forwarded-for']).split(',').pop().trim()
+      : req.socket.remoteAddress) || '?';
+  const sidCookie = (sid, maxAge) =>
+    'a3d_sid=' + sid + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (secure ? '; Secure' : '');
 
   function originOk(req) {
     const o = req.headers.origin;
@@ -56,7 +61,11 @@ export function createApp(opts = {}) {
 
   async function file(res, ctx, f, extra) {
     let body;
-    try { body = await fsp.readFile(f); } catch (err) { return send(res, ctx, 404, TYPES.txt, 'Not found'); }
+    try {
+      body = await fsp.readFile(f);
+    } catch (err) {
+      return send(res, ctx, 404, TYPES.txt, 'Not found');
+    }
     send(res, ctx, 200, TYPES[ext(f)] || 'application/octet-stream', body, extra);
   }
 
@@ -67,61 +76,117 @@ export function createApp(opts = {}) {
 
   function state(sess) {
     return {
-      edition: 'web', user: sess.user, csrf: sess.csrf, version: updates.info.version, rules: updates.activeRules().version,
-      hasCode: auth.hasCode(), settings: settingsView(), updates: updates.lastCheck(), scan: updates.lastScan(), rollback: updates.rollbackTarget(),
+      edition: 'web',
+      user: sess.user,
+      csrf: sess.csrf,
+      version: updates.info.version,
+      rules: updates.activeRules().version,
+      hasCode: auth.hasCode(),
+      settings: settingsView(),
+      updates: updates.lastCheck(),
+      scan: updates.lastScan(),
+      rollback: updates.rollbackTarget(),
       rulesRollback: updates.rulesRollbackTarget(),
-      models: { folder: proj.models, categories: proj.library().categories.map((c) => ({ id: c.id, name: c.name })), count: proj.library().items.length },
+      models: {
+        folder: proj.models,
+        categories: proj.library().categories.map((c) => ({ id: c.id, name: c.name })),
+        count: proj.library().items.length,
+      },
     };
   }
 
   async function api(req, res, ctx, p, sess) {
     const ip = ipOf(req);
-    if (req.method === 'POST' && p === '/app/api/setup') { const b = await readJson(req); const sid = await auth.setup(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
-    if (req.method === 'POST' && p === '/app/api/login') { const b = await readJson(req); const sid = await auth.login(b, ip); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) }); }
+    if (req.method === 'POST' && p === '/app/api/setup') {
+      const b = await readJson(req);
+      const sid = await auth.setup(b, ip);
+      return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) });
+    }
+    if (req.method === 'POST' && p === '/app/api/login') {
+      const b = await readJson(req);
+      const sid = await auth.login(b, ip);
+      return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie(sid, 43200) });
+    }
     if (!sess) return json(res, ctx, 401, { error: 'sign in first' });
     if (req.method === 'GET' && p === '/app/api/state') return json(res, ctx, 200, state(sess));
     if (req.method === 'GET' && p === '/app/api/audit') return json(res, ctx, 200, { audit: store.auditTail(100) });
     if (req.method !== 'POST') return json(res, ctx, 405, { error: 'method not allowed' });
-    if (req.headers['x-a3d-csrf'] !== sess.csrf) return json(res, ctx, 403, { error: 'refresh the page and try again' });
+    if (req.headers['x-a3d-csrf'] !== sess.csrf)
+      return json(res, ctx, 403, { error: 'refresh the page and try again' });
     // a model file: the raw bytes, up to 200 MB, checked to be a real .glb before it is kept
     if (p === '/app/api/models/upload') {
-      if (String(req.headers['content-type'] || '') !== 'application/octet-stream') return json(res, ctx, 415, { error: 'send the file as application/octet-stream' });
+      if (String(req.headers['content-type'] || '') !== 'application/octet-stream')
+        return json(res, ctx, 415, { error: 'send the file as application/octet-stream' });
       const slot = new URL(req.url, 'http://x').searchParams.get('slot') || '';
       const buf = await readBody(req, MAX_MODEL);
       return json(res, ctx, 200, proj.upload(uploadKey(ctx.sid), slot, buf));
     }
     const b = await readJson(req);
     switch (p) {
-      case '/app/api/logout': auth.logout(ctx.sid); return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie('', 0) });
-      case '/app/api/updates/check': await updates.check(); return json(res, ctx, 200, state(sess));
-      case '/app/api/updates/later': updates.later(String(b.id), String(b.version)); return json(res, ctx, 200, state(sess));
+      case '/app/api/logout':
+        auth.logout(ctx.sid);
+        return json(res, ctx, 200, { ok: true }, { 'Set-Cookie': sidCookie('', 0) });
+      case '/app/api/updates/check':
+        await updates.check();
+        return json(res, ctx, 200, state(sess));
+      case '/app/api/updates/later':
+        updates.later(String(b.id), String(b.version));
+        return json(res, ctx, 200, state(sess));
       case '/app/api/updates/install': {
         await auth.confirm(b, ip);
-        const id = String(b.id); const v = String(b.version);
+        const id = String(b.id);
+        const v = String(b.version);
         const r = id === 'app' ? await updates.installApp(v) : id === 'rules' ? await updates.installRules(v) : null;
         if (!r) return json(res, ctx, 400, { error: 'unknown update' });
         json(res, ctx, 200, Object.assign({ ok: true }, r));
         if (r.restart) onRestart();
         return;
       }
-      case '/app/api/updates/rollback': { await auth.confirm(b, ip); const r = updates.rollback(); json(res, ctx, 200, Object.assign({ ok: true }, r)); onRestart(); return; }
-      case '/app/api/security/scan': await updates.scan(); await updates.check(); return json(res, ctx, 200, state(sess));
+      case '/app/api/updates/rollback': {
+        await auth.confirm(b, ip);
+        const r = updates.rollback();
+        json(res, ctx, 200, Object.assign({ ok: true }, r));
+        onRestart();
+        return;
+      }
+      case '/app/api/security/scan':
+        await updates.scan();
+        await updates.check();
+        return json(res, ctx, 200, state(sess));
       case '/app/api/settings': {
         const s = store.read('settings.json', {});
         if (typeof b.autoCheck === 'boolean') s.autoCheck = b.autoCheck;
         if (typeof b.autoScan === 'boolean') s.autoScan = b.autoScan;
-        store.write('settings.json', s); store.audit('settings', { autoCheck: s.autoCheck !== false, autoScan: s.autoScan !== false });
+        store.write('settings.json', s);
+        store.audit('settings', { autoCheck: s.autoCheck !== false, autoScan: s.autoScan !== false });
         return json(res, ctx, 200, state(sess));
       }
       // a new authenticator: the password (and the current code, if one is set) first; the secret is the one this
       // server made for this session, never one the page sends
-      case '/app/api/code/start': await auth.confirm(b, ip); return json(res, ctx, 200, { secret: auth.startCode(sess) });
-      case '/app/api/code/set': auth.setCode(sess, String(b.code)); return json(res, ctx, 200, state(sess));
-      case '/app/api/code/clear': await auth.confirm(b, ip); auth.clearCode(); return json(res, ctx, 200, state(sess));
-      case '/app/api/models/add': { const it = proj.add(uploadKey(ctx.sid), b); return json(res, ctx, 200, Object.assign(state(sess), { added: { id: it.id, name: it.name } })); }
-      case '/app/api/rules/rollback': { await auth.confirm(b, ip); updates.rollbackRules(); return json(res, ctx, 200, state(sess)); }
-      case '/app/api/password': await auth.changePassword(b, ip, ctx.sid); return json(res, ctx, 200, state(sess));
-      default: return json(res, ctx, 404, { error: 'not found' });
+      case '/app/api/code/start':
+        await auth.confirm(b, ip);
+        return json(res, ctx, 200, { secret: auth.startCode(sess) });
+      case '/app/api/code/set':
+        auth.setCode(sess, String(b.code));
+        return json(res, ctx, 200, state(sess));
+      case '/app/api/code/clear':
+        await auth.confirm(b, ip);
+        auth.clearCode();
+        return json(res, ctx, 200, state(sess));
+      case '/app/api/models/add': {
+        const it = proj.add(uploadKey(ctx.sid), b);
+        return json(res, ctx, 200, Object.assign(state(sess), { added: { id: it.id, name: it.name } }));
+      }
+      case '/app/api/rules/rollback': {
+        await auth.confirm(b, ip);
+        updates.rollbackRules();
+        return json(res, ctx, 200, state(sess));
+      }
+      case '/app/api/password':
+        await auth.changePassword(b, ip, ctx.sid);
+        return json(res, ctx, 200, state(sess));
+      default:
+        return json(res, ctx, 404, { error: 'not found' });
     }
   }
 
@@ -131,7 +196,8 @@ export function createApp(opts = {}) {
     if (req.method !== 'POST') return json(res, ctx, 405, { message: 'method not allowed' });
     if (!sess) return json(res, ctx, 401, { message: 'sign in first' });
     if (p === '/api/admin/amazing3d/bin/session') return json(res, ctx, 200, { accessToken: sess.csrf });
-    if (String(req.headers.authorization || '') !== 'Bearer ' + sess.csrf) return json(res, ctx, 401, { message: 'refresh the page' });
+    if (String(req.headers.authorization || '') !== 'Bearer ' + sess.csrf)
+      return json(res, ctx, 401, { message: 'refresh the page' });
     const b = await readJson(req);
     const id = String(b.id || '');
     if (p === '/api/admin/amazing3d/bin/delete') proj.binPut(id);
@@ -144,7 +210,11 @@ export function createApp(opts = {}) {
     const ctx = { secure, method: req.method };
     // a malformed address (a bad %-escape) is answered, never thrown: an unanswered throw here would stop the server
     let p;
-    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (err) { return send(res, ctx, 400, TYPES.txt, 'Bad request'); }
+    try {
+      p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    } catch (err) {
+      return send(res, ctx, 400, TYPES.txt, 'Bad request');
+    }
     const sid = cookies(req).a3d_sid;
     const sess = auth.session(sid);
     ctx.sid = sid;
@@ -160,26 +230,54 @@ export function createApp(opts = {}) {
       if (p === '/app/shell/shell.css') return await file(res, ctx, path.join(VERSION_DIR, 'shell', 'shell.css'));
       if (!sess) {
         const to = auth.needsSetup() ? '/app/pages/setup.html' : '/app/pages/login.html';
-        if (p === '/' || p.startsWith('/amazing3d')) { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); return res.end(); }
+        if (p === '/' || p.startsWith('/amazing3d')) {
+          res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
+          return res.end();
+        }
         return send(res, ctx, 401, TYPES.txt, 'Sign in first');
       }
       if (p === '/') return await file(res, ctx, path.join(VERSION_DIR, 'shell', 'index.html'));
       const shell = /^\/app\/shell\/([a-z-]+\.(?:js|css|svg))$/.exec(p);
       if (shell) return await file(res, ctx, path.join(VERSION_DIR, 'shell', shell[1]));
-      if (p === '/amazing3d') { res.writeHead(302, { Location: '/amazing3d/' }); return res.end(); }
+      if (p === '/amazing3d') {
+        res.writeHead(302, { Location: '/amazing3d/' });
+        return res.end();
+      }
       // the free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0
-      if (p === '/amazing3d/polyhaven.json') return send(res, ctx, 200, TYPES.json, JSON.stringify({ version: 1, items: [] }), { 'Cache-Control': 'no-store', 'Content-Security-Policy': STUDIO_CSP, 'X-Frame-Options': 'SAMEORIGIN' });
+      if (p === '/amazing3d/polyhaven.json')
+        return send(res, ctx, 200, TYPES.json, JSON.stringify({ version: 1, items: [] }), {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': STUDIO_CSP,
+          'X-Frame-Options': 'SAMEORIGIN',
+        });
       if (p === '/amazing3d/library.json') {
         let body;
-        try { body = await fsp.readFile(path.join(project, 'assets', 'models', 'library.json')); } catch (err) { body = Buffer.from(JSON.stringify(EMPTY_LIBRARY)); }
-        return send(res, ctx, 200, TYPES.json, body, { 'Cache-Control': 'no-store', 'Content-Security-Policy': STUDIO_CSP, 'X-Frame-Options': 'SAMEORIGIN' });
+        try {
+          body = await fsp.readFile(path.join(project, 'assets', 'models', 'library.json'));
+        } catch (err) {
+          body = Buffer.from(JSON.stringify(EMPTY_LIBRARY));
+        }
+        return send(res, ctx, 200, TYPES.json, body, {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': STUDIO_CSP,
+          'X-Frame-Options': 'SAMEORIGIN',
+        });
       }
       if (p.startsWith('/assets/models/')) {
         const f = modelFile(project, p);
         if (!f) return send(res, ctx, 404, TYPES.txt, 'Not found');
         // a link inside the models folder must not lead out of it
-        try { if (!fs.realpathSync(f).startsWith(fs.realpathSync(path.join(project, 'assets', 'models')) + path.sep)) return send(res, ctx, 404, TYPES.txt, 'Not found'); } catch (err) { return send(res, ctx, 404, TYPES.txt, 'Not found'); }
-        return await file(res, ctx, f, { 'Cache-Control': 'no-store', 'Content-Security-Policy': STUDIO_CSP, 'X-Frame-Options': 'SAMEORIGIN' });
+        try {
+          if (!fs.realpathSync(f).startsWith(fs.realpathSync(path.join(project, 'assets', 'models')) + path.sep))
+            return send(res, ctx, 404, TYPES.txt, 'Not found');
+        } catch (err) {
+          return send(res, ctx, 404, TYPES.txt, 'Not found');
+        }
+        return await file(res, ctx, f, {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': STUDIO_CSP,
+          'X-Frame-Options': 'SAMEORIGIN',
+        });
       }
       if (p.startsWith('/amazing3d/')) {
         const f = studioFile(updates.activeRules().dir, p);
@@ -189,9 +287,13 @@ export function createApp(opts = {}) {
       return send(res, ctx, 404, TYPES.txt, 'Not found');
     } catch (err) {
       const status = err.status || 500;
-      if (status === 500) console.error('[amazing3d-web]', err && err.stack || err);
+      if (status === 500) console.error('[amazing3d-web]', (err && err.stack) || err);
       if (res.headersSent) return res.end();
-      if (p.startsWith('/app/api/')) return json(res, ctx, status, { error: status === 500 ? (sess ? 'something went wrong: ' + err.message : 'something went wrong') : err.message });
+      if (p.startsWith('/app/api/'))
+        return json(res, ctx, status, {
+          error:
+            status === 500 ? (sess ? 'something went wrong: ' + err.message : 'something went wrong') : err.message,
+        });
       return send(res, ctx, status, TYPES.txt, status === 500 ? 'Something went wrong' : err.message);
     }
   }
@@ -200,8 +302,19 @@ export function createApp(opts = {}) {
   async function tick() {
     const s = settingsView();
     const t = (opts.now || Date.now)();
-    try { if (s.autoScan) { const last = updates.lastScan(); if (!last || t - Date.parse(last.at) >= WEEK) await updates.scan(); } } catch (err) { console.error('[amazing3d-web] scan: ' + err.message); }
-    try { if (s.autoCheck && (!s.lastCheck || t - s.lastCheck >= DAY)) await updates.check(); } catch (err) { console.error('[amazing3d-web] update check: ' + err.message); }
+    try {
+      if (s.autoScan) {
+        const last = updates.lastScan();
+        if (!last || t - Date.parse(last.at) >= WEEK) await updates.scan();
+      }
+    } catch (err) {
+      console.error('[amazing3d-web] scan: ' + err.message);
+    }
+    try {
+      if (s.autoCheck && (!s.lastCheck || t - s.lastCheck >= DAY)) await updates.check();
+    } catch (err) {
+      console.error('[amazing3d-web] update check: ' + err.message);
+    }
   }
 
   return { handle, tick, store, auth, updates, data };
@@ -212,15 +325,39 @@ if (isMain) {
   const host = process.env.A3D_HOST || '127.0.0.1';
   const port = Number(process.env.A3D_PORT || 8380);
   if (!LOOPBACK.has(host) && !(process.env.A3D_PUBLIC_URL || '').startsWith('https://')) {
-    console.error('Amazing3D web edition: listening on ' + host + ' needs A3D_PUBLIC_URL set to your https address. Put it behind a reverse proxy with TLS (INSTALL.md).');
+    console.error(
+      'Amazing3D web edition: listening on ' +
+        host +
+        ' needs A3D_PUBLIC_URL set to your https address. Put it behind a reverse proxy with TLS (INSTALL.md).',
+    );
     process.exit(2);
   }
   const app = createApp();
   const server = http.createServer((req, res) => {
-    app.handle(req, res).catch((err) => { console.error('[amazing3d-web]', err && err.stack || err); try { res.destroy(); } catch (e) { /* gone */ } });
+    app.handle(req, res).catch((err) => {
+      console.error('[amazing3d-web]', (err && err.stack) || err);
+      try {
+        res.destroy();
+      } catch (e) {
+        /* gone */
+      }
+    });
   });
-  server.headersTimeout = 20000; server.requestTimeout = 5 * 60000; // a 200 MB model upload on a slow line
-  server.listen(port, host, () => console.log('Amazing3D web edition ' + app.updates.info.version + ' on http://' + host + ':' + port + ' (data ' + app.data + ')'));
+  server.headersTimeout = 20000;
+  server.requestTimeout = 5 * 60000; // a 200 MB model upload on a slow line
+  server.listen(port, host, () =>
+    console.log(
+      'Amazing3D web edition ' +
+        app.updates.info.version +
+        ' on http://' +
+        host +
+        ':' +
+        port +
+        ' (data ' +
+        app.data +
+        ')',
+    ),
+  );
   setTimeout(() => app.tick(), 60 * 1000);
   setInterval(() => app.tick(), HOUR).unref();
 }

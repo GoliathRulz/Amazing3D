@@ -21,21 +21,43 @@ const i = info();
 
 let pub = fs.readFileSync(path.join(APP, 'keys', 'update.pub'), 'utf8');
 if (!pub.startsWith('untrusted comment:')) {
-  if (!dev) { console.error('stage-desktop: app/keys/update.pub holds no public key yet (app/keys/README.md): no release is built without it'); process.exit(1); }
+  if (!dev) {
+    console.error(
+      'stage-desktop: app/keys/update.pub holds no public key yet (app/keys/README.md): no release is built without it',
+    );
+    process.exit(1);
+  }
   const { publicKey } = crypto.generateKeyPairSync('ed25519');
   const id = crypto.randomBytes(8);
-  pub = 'untrusted comment: minisign public key: ' + Buffer.from(id).reverse().toString('hex').toUpperCase() + ' (throwaway, dev build)\n' + Buffer.concat([Buffer.from('Ed'), id, publicKey.export({ format: 'der', type: 'spki' }).subarray(12)]).toString('base64') + '\n';
+  pub =
+    'untrusted comment: minisign public key: ' +
+    Buffer.from(id).reverse().toString('hex').toUpperCase() +
+    ' (throwaway, dev build)\n' +
+    Buffer.concat([Buffer.from('Ed'), id, publicKey.export({ format: 'der', type: 'spki' }).subarray(12)]).toString(
+      'base64',
+    ) +
+    '\n';
   console.warn('stage-desktop: dev build with a throwaway update key: this build can never install an update');
 }
 
 fs.rmSync(OUT, { recursive: true, force: true });
-const put = (p, data) => { const f = path.join(OUT, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+const put = (p, data) => {
+  const f = path.join(OUT, p);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, data);
+};
 for (const f of walk(path.join(APP, 'shell'))) put('shell/' + f, fs.readFileSync(path.join(APP, 'shell', f)));
 for (const f of rulesFiles()) put(f.path, f.data);
 put('keys/update.pub', pub);
 put('keys/rules.pub', fs.readFileSync(path.join(APP, 'keys', 'rules.pub')));
-put('VERSION.json', JSON.stringify({ edition: 'desktop', version: i.app, rules: i.rules, three: i.three }, null, 1) + '\n');
-put('components.json', JSON.stringify(components(cargoCrates(path.join(DESK, 'src-tauri', 'Cargo.lock'))), null, 1) + '\n');
+put(
+  'VERSION.json',
+  JSON.stringify({ edition: 'desktop', version: i.app, rules: i.rules, three: i.three }, null, 1) + '\n',
+);
+put(
+  'components.json',
+  JSON.stringify(components(cargoCrates(path.join(DESK, 'src-tauri', 'Cargo.lock'))), null, 1) + '\n',
+);
 
 // merged over tauri.conf.json by --config: the version, and the updater key (Tauri wants the .pub file's text
 // base64-wrapped, inline)

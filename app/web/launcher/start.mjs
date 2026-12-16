@@ -10,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const major = Number(process.versions.node.split('.')[0]);
-if (major < 22) { console.error('Amazing3D needs Node 22 or newer (this is ' + process.version + ').'); process.exit(1); }
+if (major < 22) {
+  console.error('Amazing3D needs Node 22 or newer (this is ' + process.version + ').');
+  process.exit(1);
+}
 
 function current() {
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'current.json'), 'utf8'));
@@ -24,11 +27,17 @@ function run() {
   console.log('[start] Amazing3D web edition ' + v);
   const child = spawn(process.execPath, [server], { stdio: 'inherit', env: process.env });
   const stop = (sig) => child.kill(sig);
-  process.once('SIGINT', stop); process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
   child.on('exit', (code, signal) => {
-    process.off('SIGINT', stop); process.off('SIGTERM', stop);
-    if (code === 75) { console.log('[start] restarting after an update or roll back'); setTimeout(run, 500); return; }
-    process.exit(signal ? 1 : code ?? 1);
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    if (code === 75) {
+      console.log('[start] restarting after an update or roll back');
+      setTimeout(run, 500);
+      return;
+    }
+    process.exit(signal ? 1 : (code ?? 1));
   });
 }
 run();

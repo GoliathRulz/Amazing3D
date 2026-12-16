@@ -15,16 +15,31 @@ export function walk(dir, base = dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isSymbolicLink()) throw new Error('links are not allowed in a release: ' + p);
-    if (e.isDirectory()) out.push(...walk(p, base)); else out.push(path.relative(base, p).split(path.sep).join('/'));
+    if (e.isDirectory()) out.push(...walk(p, base));
+    else out.push(path.relative(base, p).split(path.sep).join('/'));
   }
   return out.sort();
 }
 
 /** The amazing3d/ files of this tree, each checked against the tree's SHA256SUMS: [{ path, data }]. */
 export function rulesFiles() {
-  const sums = new Map(fs.readFileSync(path.join(ROOT, 'SHA256SUMS'), 'utf8').trim().split('\n').map((l) => { const m = /^([0-9a-f]{64})  (.+)$/.exec(l); return [m[2], m[1]]; }));
-  const files = walk(path.join(ROOT, 'amazing3d')).map((f) => ({ path: 'amazing3d/' + f, data: fs.readFileSync(path.join(ROOT, 'amazing3d', f)) }));
-  for (const f of files) if (sums.get(f.path) !== sha(f.data)) throw new Error(f.path + ' does not match SHA256SUMS: the rules in this tree are not the released ones');
+  const sums = new Map(
+    fs
+      .readFileSync(path.join(ROOT, 'SHA256SUMS'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => {
+        const m = /^([0-9a-f]{64})  (.+)$/.exec(l);
+        return [m[2], m[1]];
+      }),
+  );
+  const files = walk(path.join(ROOT, 'amazing3d')).map((f) => ({
+    path: 'amazing3d/' + f,
+    data: fs.readFileSync(path.join(ROOT, 'amazing3d', f)),
+  }));
+  for (const f of files)
+    if (sums.get(f.path) !== sha(f.data))
+      throw new Error(f.path + ' does not match SHA256SUMS: the rules in this tree are not the released ones');
   const listed = [...sums.keys()].filter((p) => p.startsWith('amazing3d/'));
   if (listed.length !== files.length) throw new Error('amazing3d/ and SHA256SUMS list different files');
   return files;
@@ -44,8 +59,24 @@ export function info() {
 /** The components a release carries, for the security scan. extra: rows to add (the desktop's crates). */
 export function components(extra = []) {
   const i = info();
-  const pins = readJson(path.join(APP, 'components.pins.json')).components.map((c) => (c.name === 'avalon-kit' ? Object.assign({}, c, { version: i.avalon }) : c));
-  return { app: i.app, rules: i.rules, components: [{ name: 'three', version: i.three, purl: 'pkg:npm/three@' + i.three, in: 'rules', what: 'the 3D engine (engine/amazing3d.min.js)' }, ...pins, ...extra] };
+  const pins = readJson(path.join(APP, 'components.pins.json')).components.map((c) =>
+    c.name === 'avalon-kit' ? Object.assign({}, c, { version: i.avalon }) : c,
+  );
+  return {
+    app: i.app,
+    rules: i.rules,
+    components: [
+      {
+        name: 'three',
+        version: i.three,
+        purl: 'pkg:npm/three@' + i.three,
+        in: 'rules',
+        what: 'the 3D engine (engine/amazing3d.min.js)',
+      },
+      ...pins,
+      ...extra,
+    ],
+  };
 }
 
 /** Rust crates from a Cargo.lock that come from crates.io: rows for components(). */
@@ -56,7 +87,14 @@ export function cargoCrates(lockFile) {
     const name = (/\nname = "([^"]+)"/.exec(block) || [])[1];
     const version = (/\nversion = "([^"]+)"/.exec(block) || [])[1];
     const source = (/\nsource = "([^"]+)"/.exec(block) || [])[1] || '';
-    if (name && version && source.startsWith('registry+https://github.com/rust-lang/crates.io-index')) out.push({ name, version, purl: 'pkg:cargo/' + name + '@' + version, in: 'app', what: 'Rust crate in the desktop app' });
+    if (name && version && source.startsWith('registry+https://github.com/rust-lang/crates.io-index'))
+      out.push({
+        name,
+        version,
+        purl: 'pkg:cargo/' + name + '@' + version,
+        in: 'app',
+        what: 'Rust crate in the desktop app',
+      });
   }
   return out;
 }
@@ -77,6 +115,7 @@ export function signedNotesText(version) {
 
 export function publicKeyOrStop() {
   const t = fs.readFileSync(path.join(APP, 'keys', 'update.pub'), 'utf8');
-  if (!t.startsWith('untrusted comment:')) throw new Error('app/keys/update.pub holds no public key yet (app/keys/README.md): no release is built without it');
+  if (!t.startsWith('untrusted comment:'))
+    throw new Error('app/keys/update.pub holds no public key yet (app/keys/README.md): no release is built without it');
   return t;
 }

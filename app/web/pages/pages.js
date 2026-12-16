@@ -8,10 +8,20 @@
     msg.textContent = '';
     const body = Object.fromEntries(new FormData(f));
     try {
-      const res = await fetch('/app/api/' + f.dataset.kind, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch('/app/api/' + f.dataset.kind, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
       const out = await res.json().catch(() => ({}));
-      if (!res.ok) { msg.textContent = out.error || 'That did not work.'; return; }
+      if (!res.ok) {
+        msg.textContent = out.error || 'That did not work.';
+        return;
+      }
       location.href = '/';
-    } catch (err) { msg.textContent = 'The server could not be reached.'; }
+    } catch (err) {
+      msg.textContent = 'The server could not be reached.';
+    }
   });
 })();
