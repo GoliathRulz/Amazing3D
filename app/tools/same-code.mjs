@@ -44,10 +44,11 @@ function parseJs(text, file) {
 }
 
 // Reduces a CSS value to its meaning: whitespace collapsed, quotes made one kind, hex colours in lower case and a
-// leading zero on every decimal (.5 and 0.5 are the same number).
+// leading zero on every decimal (.5 and 0.5 are the same number), and attribute values unquoted ([a=b] is [a='b']).
 function cssValue(v) {
   return String(v)
     .replace(/(^|[^\w.])\.(\d)/g, '$10.$2')
+    .replace(/=(['"])([\w-]+)\1\]/g, '=$2]')
     .replace(/#[0-9a-fA-F]{3,8}\b/g, (m) => m.toLowerCase())
     .replace(/\s+/g, ' ')
     .replace(/"/g, "'")
