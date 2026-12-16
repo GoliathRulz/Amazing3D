@@ -1,0 +1,12 @@
+# Built, staged and third-party files: their own tools write them.
+node_modules/
+desktop/node_modules/
+desktop/bundle/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+# Content, not code: docs, pages and data.
+*.md
+*.html
+*.json
+*.yml
+*.yaml

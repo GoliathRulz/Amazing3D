@@ -50,7 +50,8 @@ The parts checked are listed in `components.pins.json` (the browser libraries), 
 | `shell/` | The screen both editions share: the bar, Update, Security, Help, and the studio below. |
 | `desktop/` | The Tauri app (`src-tauri/`). |
 | `web/` | The web server (`server.mjs`, `lib/`), its sign-in pages, the launcher (`launcher/start.mjs`) and its tests. |
-| `tools/` | `stage-desktop.mjs` and `pack-web.mjs` build the editions, `release-block.mjs` writes the README's Download section, `scan.mjs` is the weekly repository scan. |
+| `tools/` | `stage-desktop.mjs` and `pack-web.mjs` build the editions, `release-block.mjs` writes the README's Download section, `scan.mjs` is the weekly repository scan, `clean-code.mjs` and `same-code.mjs` hold the clean code standard. |
+| `CODE-STANDARD.md` | The clean code standard every file here keeps: headers, comments, no names or history in code, small files, one formatter and linter for each language. |
 
 ## Building
 
@@ -58,6 +59,9 @@ You need Node.js 22 or newer; for the desktop app also Rust (stable) and
 [Tauri's system packages](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
+# clean code (CODE-STANDARD.md): Prettier, ESLint, rustfmt, clippy, the clean code check, then the web edition tests
+cd app && npm ci && npm test && cd ..
+
 # web edition tests (signatures, archive safety, sign-in, install, roll back, models and the Bin)
 node --test app/web/test/web.test.mjs
 

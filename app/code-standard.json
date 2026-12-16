@@ -1,0 +1,5 @@
+{
+  "skip": ["(^|/)node_modules/", "(^|/)target/", "(^|/)gen/", "(^|/)bundle/"],
+  "kinds": ["js", "mjs", "css", "rs"],
+  "standard": "app/CODE-STANDARD.md"
+}

@@ -3,6 +3,8 @@
 //! (`/amazing3d/library.json`, `/assets/models/`, from the project folder in the app's data). The path rules match the
 //! Harness Kit's Admin and the web edition (app/web/lib/studio.mjs): a fixed set of folders, plain file names, no "..".
 //! Works with: lib.rs (registers the protocol), updates.rs (which rules pack is active).
+//! Flow: lib.rs hands every a3d:// request to respond(), which finds the file with route() (or refuses), reads it and
+//! answers with its type and the page's Content-Security-Policy.
 
 use std::path::{Path, PathBuf};
 use tauri::http::{Response, StatusCode};
@@ -12,33 +14,56 @@ const SHELL_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'
 /// The studio's policy (as the Harness Kit's), framed by the bar.
 const STUDIO_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
+/// The library answered when the project has none yet: the categories and no items, so the studio shows an empty shelf.
 pub const EMPTY_LIBRARY: &str = r#"{"version":1,"categories":[{"id":"characters","name":"Characters","line":"People, creatures, birds and beasts."},{"id":"buildings","name":"Buildings","line":"Houses, shops, towers, walls and gates."},{"id":"devices","name":"Devices and machines","line":"Machines, carts, tools and contraptions."},{"id":"landscaping","name":"Landscaping","line":"Trees, bushes, rocks, grass and ground cover."},{"id":"props","name":"Props and gear","line":"Weapons, armour, furniture, signs and barrels."},{"id":"scenery","name":"Scenery sets","line":"Boards, rooms, paths and fence lines."}],"items":[]}"#;
 
+/// The file types the studio may load from the rules pack, and the only top-level files it may load there.
 const STUDIO_CODE: [&str; 9] = ["html", "js", "mjs", "css", "json", "txt", "png", "jpg", "webp"];
-const STUDIO_TOP: [&str; 5] = ["project.mjs", "artaudit.mjs", "glb-bitmaps.js", "cues.js", "cues-data.js"];
-const MODEL_TYPES: [&str; 12] = ["json", "glb", "gltf", "bin", "png", "jpg", "jpeg", "webp", "ogg", "mp3", "wav", "txt"];
+const STUDIO_TOP: [&str; 5] = [
+    "project.mjs",
+    "artaudit.mjs",
+    "glb-bitmaps.js",
+    "cues.js",
+    "cues-data.js",
+];
+/// The file types a model's folder may serve.
+const MODEL_TYPES: [&str; 12] = [
+    "json", "glb", "gltf", "bin", "png", "jpg", "jpeg", "webp", "ogg", "mp3", "wav", "txt",
+];
 
+/// Returns a file name's extension in lower case, or an empty string.
 fn ext(name: &str) -> String {
-    name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 /// A plain file name: starts with a letter or digit, then letters, digits, dot, dash, underscore; never "..".
 fn plain(name: &str, max: usize) -> bool {
     let b = name.as_bytes();
-    !b.is_empty() && b.len() <= max && b[0].is_ascii_alphanumeric() && !name.contains("..")
-        && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+    !b.is_empty()
+        && b.len() <= max
+        && b[0].is_ascii_alphanumeric()
+        && !name.contains("..")
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
 }
 
 /// A folder name of a model: lower-case letters, digits and dashes.
 fn folder(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 64 && name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
 pub enum Target {
     Shell(PathBuf),
     Studio(PathBuf),
     Library,
-    /// The free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio says 0.
+    /// The free shelf of outside models is not part of Amazing3D (HOW-TO-ADD.md): an empty catalogue, so the studio
+    /// says 0.
     Shelf,
     Model(PathBuf),
 }
@@ -75,7 +100,10 @@ pub fn route(path: &str, bundle: &Path, rules: &Path, project: &Path) -> Option<
         if dir.is_none() && !STUDIO_TOP.contains(&name) {
             return None;
         }
-        return Some(Target::Studio(match dir { Some(d) => rules.join(d).join(name), None => rules.join(name) }));
+        return Some(Target::Studio(match dir {
+            Some(d) => rules.join(d).join(name),
+            None => rules.join(name),
+        }));
     }
     if let Some(rest) = path.strip_prefix("/assets/models/") {
         let parts: Vec<&str> = rest.split('/').collect();
@@ -96,6 +124,7 @@ pub fn route(path: &str, bundle: &Path, rules: &Path, project: &Path) -> Option<
     None
 }
 
+/// Returns the Content-Type for a file by its extension.
 fn mime(name: &str) -> &'static str {
     match ext(name).as_str() {
         "html" => "text/html; charset=utf-8",
@@ -116,6 +145,7 @@ fn mime(name: &str) -> &'static str {
     }
 }
 
+/// Builds one answer with its status, type, Content-Security-Policy and the headers every page carries.
 fn answer(status: StatusCode, mime: &str, csp: &str, body: Vec<u8>) -> Response<Vec<u8>> {
     Response::builder()
         .status(status)
@@ -130,22 +160,45 @@ fn answer(status: StatusCode, mime: &str, csp: &str, body: Vec<u8>) -> Response<
 
 /// A JSON answer to the studio (the Bin's calls).
 pub fn json_answer(status: u16, body: &serde_json::Value) -> Response<Vec<u8>> {
-    answer(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), "application/json; charset=utf-8", STUDIO_CSP, body.to_string().into_bytes())
+    answer(
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        "application/json; charset=utf-8",
+        STUDIO_CSP,
+        body.to_string().into_bytes(),
+    )
 }
 
 /// Answers one a3d:// request (GET only; the Bin's POST calls are answered in lib.rs).
 pub fn respond(method: &str, path: &str, bundle: &Path, rules: &Path, project: &Path) -> Response<Vec<u8>> {
-    let missing = || answer(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", SHELL_CSP, b"Not found".to_vec());
+    let missing = || {
+        answer(
+            StatusCode::NOT_FOUND,
+            "text/plain; charset=utf-8",
+            SHELL_CSP,
+            b"Not found".to_vec(),
+        )
+    };
     if method != "GET" && method != "HEAD" {
-        return answer(StatusCode::METHOD_NOT_ALLOWED, "text/plain; charset=utf-8", SHELL_CSP, b"Method not allowed".to_vec());
+        return answer(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "text/plain; charset=utf-8",
+            SHELL_CSP,
+            b"Method not allowed".to_vec(),
+        );
     }
     match route(path, bundle, rules, project) {
         None => missing(),
         Some(Target::Library) => {
-            let body = std::fs::read(project.join("assets").join("models").join("library.json")).unwrap_or_else(|_| EMPTY_LIBRARY.as_bytes().to_vec());
+            let body = std::fs::read(project.join("assets").join("models").join("library.json"))
+                .unwrap_or_else(|_| EMPTY_LIBRARY.as_bytes().to_vec());
             answer(StatusCode::OK, "application/json; charset=utf-8", STUDIO_CSP, body)
         }
-        Some(Target::Shelf) => answer(StatusCode::OK, "application/json; charset=utf-8", STUDIO_CSP, br#"{"version":1,"items":[]}"#.to_vec()),
+        Some(Target::Shelf) => answer(
+            StatusCode::OK,
+            "application/json; charset=utf-8",
+            STUDIO_CSP,
+            br#"{"version":1,"items":[]}"#.to_vec(),
+        ),
         Some(Target::Shell(f)) => match std::fs::read(&f) {
             Ok(b) => answer(StatusCode::OK, mime(&f.to_string_lossy()), SHELL_CSP, b),
             Err(_) => missing(),
@@ -174,21 +227,41 @@ mod tests {
         assert_eq!(r("/"), Some(PathBuf::from("/b/shell/index.html")));
         assert_eq!(r("/app/shell/shell.js"), Some(PathBuf::from("/b/shell/shell.js")));
         assert_eq!(r("/amazing3d/"), Some(PathBuf::from("/r/studio/index.html")));
-        assert_eq!(r("/amazing3d/studio/studio.js"), Some(PathBuf::from("/r/studio/studio.js")));
+        assert_eq!(
+            r("/amazing3d/studio/studio.js"),
+            Some(PathBuf::from("/r/studio/studio.js"))
+        );
         assert_eq!(r("/amazing3d/glb-bitmaps.js"), Some(PathBuf::from("/r/glb-bitmaps.js")));
         assert_eq!(r("/amazing3d/library.json"), Some(PathBuf::from("LIBRARY")));
         assert_eq!(r("/amazing3d/polyhaven.json"), Some(PathBuf::from("SHELF")));
-        assert_eq!(r("/assets/models/goose/goose.glb"), Some(PathBuf::from("/p/assets/models/goose/goose.glb")));
-        assert_eq!(r("/assets/models/goose/pc/goose.glb"), Some(PathBuf::from("/p/assets/models/goose/pc/goose.glb")));
+        assert_eq!(
+            r("/assets/models/goose/goose.glb"),
+            Some(PathBuf::from("/p/assets/models/goose/goose.glb"))
+        );
+        assert_eq!(
+            r("/assets/models/goose/pc/goose.glb"),
+            Some(PathBuf::from("/p/assets/models/goose/pc/goose.glb"))
+        );
     }
 
     #[test]
     fn refuses_everything_else() {
         for p in [
-            "/amazing3d/../keys/update.pub", "/amazing3d/rules.json", "/amazing3d/studio/../../x.js", "/amazing3d/selfrun/x.js",
-            "/amazing3d/studio/.hidden.js", "/amazing3d/studio/x.exe", "/assets/models/../x.glb", "/assets/models/Goose/x.glb",
-            "/assets/models/a/b/c/x.glb", "/assets/models/a/x.exe", "/app/shell/../keys/update.pub", "/app/shell/index.html",
-            "/keys/update.pub", "/bundle/VERSION.json", "/amazing3d/studio/a..b.js",
+            "/amazing3d/../keys/update.pub",
+            "/amazing3d/rules.json",
+            "/amazing3d/studio/../../x.js",
+            "/amazing3d/selfrun/x.js",
+            "/amazing3d/studio/.hidden.js",
+            "/amazing3d/studio/x.exe",
+            "/assets/models/../x.glb",
+            "/assets/models/Goose/x.glb",
+            "/assets/models/a/b/c/x.glb",
+            "/assets/models/a/x.exe",
+            "/app/shell/../keys/update.pub",
+            "/app/shell/index.html",
+            "/keys/update.pub",
+            "/bundle/VERSION.json",
+            "/amazing3d/studio/a..b.js",
         ] {
             assert!(r(p).is_none(), "{p} must be refused");
         }
