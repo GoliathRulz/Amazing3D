@@ -5,8 +5,9 @@
   --panel: #151c30;
   --ink: #e8ebf5;
   --mut: #a3a9bf;
-  --cob: #3b6cff;
-  --red: #e5484d;
+  --cob: #2f5ae0;
+  --cob-ink: #7d9bff;
+  --red: #d13438;
   --amber: #f59e0b;
   --green: #30a46c;
 }
@@ -44,7 +45,7 @@ body {
   letter-spacing: 0.02em;
 }
 .word b {
-  color: var(--cob);
+  color: var(--cob-ink);
 }
 .ver {
   color: var(--mut);
@@ -64,12 +65,12 @@ button {
   cursor: pointer;
 }
 button:hover {
-  border-color: var(--cob);
+  border-color: var(--cob-ink);
 }
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--cob);
+  outline: 2px solid var(--cob-ink);
   outline-offset: 2px;
 }
 button:disabled {
@@ -207,7 +208,7 @@ h3 {
   color: var(--amber);
 }
 .confirm {
-  border: 1px solid var(--cob);
+  border: 1px solid var(--cob-ink);
   border-radius: 8px;
   padding: 12px;
   margin-top: 10px;
@@ -285,4 +286,9 @@ input[type='file'] {
   font: inherit;
   margin-top: 4px;
   max-width: 100%;
+}
+
+/* the Help window's walkthrough list */
+.walk li {
+  margin: 6px 0;
 }

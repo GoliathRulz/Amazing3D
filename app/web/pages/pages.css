@@ -17,7 +17,7 @@ h1 {
   font-size: 26px;
 }
 h1 b {
-  color: var(--cob);
+  color: var(--cob-ink);
 }
 form button {
   margin-top: 12px;
