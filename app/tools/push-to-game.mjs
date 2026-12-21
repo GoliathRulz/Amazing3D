@@ -49,7 +49,9 @@ export async function pushToGame(dir) {
   return bad;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// run as a command when node was started on this file (Windows may spell the drive letter in either case)
+const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+if (process.argv[1] && same(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
   const dir = process.argv[2];
   if (!dir) {
     console.error('usage: node app/tools/push-to-game.mjs <models folder>');
