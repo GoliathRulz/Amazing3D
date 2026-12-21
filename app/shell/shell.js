@@ -432,9 +432,11 @@
     pw.type = 'password';
     pw.autocomplete = 'current-password';
     pw.placeholder = 'Password';
+    pw.setAttribute('aria-label', 'Password');
     const code = el('input');
     code.setAttribute('inputmode', 'numeric');
     code.placeholder = 'Current authenticator code';
+    code.setAttribute('aria-label', 'Current authenticator code');
     code.maxLength = 6;
     if (state.hasCode) {
       box.append(
@@ -476,6 +478,8 @@
           );
           const c2 = el('input');
           c2.setAttribute('inputmode', 'numeric');
+          c2.setAttribute('aria-label', 'Code from your authenticator app');
+          c2.autocomplete = 'one-time-code';
           c2.maxLength = 6;
           box.append(c2);
           const ok = el('button', 'go', 'Turn codes on');

@@ -7,6 +7,9 @@ The Amazing3D studio, rules and help as an app, in two editions that share one s
 | Desktop (`desktop/`) | A Tauri 2 app. Everything it shows is inside the installer and served from inside the app, so it works with no internet. Any number of windows, each remembered where you left it, for spreading the studio across screens. | Windows 10 and 11, Linux (AppImage, deb). macOS later: it needs an Apple Developer ID to install without warnings. |
 | Web edition (`web/`) | A small Node.js server with no dependencies, for one owner, on your own server behind HTTPS. | Node.js 22 or newer. Install steps: [`web/INSTALL.md`](./web/INSTALL.md). |
 
+New to it? [WALKTHROUGH.md](./WALKTHROUGH.md) takes you through every feature, step by step (also in the app:
+Help, Walkthrough).
+
 Downloads are on the [latest release](https://github.com/GoliathRulz/Amazing3D/releases/latest); the repository README
 says what it holds.
 

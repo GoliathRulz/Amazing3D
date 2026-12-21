@@ -823,6 +823,205 @@ test('models: add your own, put in the Bin, restore, emptied after 30 days; the 
   );
 });
 
+// Starts one app over the install on a free loopback port and gives back a signed-out client for it: call(method,
+// path, body) keeps the cookie and CSRF token like the page does; close() stops it.
+async function startClient(createApp, install, fetchImpl) {
+  let printed = '';
+  const app = createApp({
+    install,
+    env: { A3D_DATA: path.join(install, 'data') },
+    fetch: fetchImpl,
+    log: (m) => {
+      printed += m;
+    },
+    onRestart: () => {},
+  });
+  const server = http.createServer((q, r) => {
+    app.handle(q, r).catch(() => r.destroy());
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const c = { app, cookie: '', csrf: '', printed: () => printed, close: () => server.close() };
+  c.call = async (method, p, body, extra = {}) => {
+    const raw = Buffer.isBuffer(body);
+    const res = await fetch(base + p, {
+      method,
+      headers: Object.assign(
+        { cookie: c.cookie },
+        body ? { 'content-type': raw ? 'application/octet-stream' : 'application/json' } : {},
+        c.csrf ? { 'x-a3d-csrf': c.csrf } : {},
+        extra,
+      ),
+      body: body ? (raw ? body : JSON.stringify(body)) : undefined,
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) c.cookie = sc.split(';')[0];
+    const text = await res.text();
+    let j = null;
+    try {
+      j = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    if (j && j.csrf) c.csrf = j.csrf;
+    return { status: res.status, json: j, text };
+  };
+  return c;
+}
+
+// Builds a .glb whose one mesh draws n triangles from real vertex data, as a modelling program writes one.
+function realGlb(n) {
+  const pos = new Float32Array(n * 9);
+  for (let i = 0; i < n; i++) pos.set([i, 0, 0, i + 1, 0, 0, i, 1, 0], i * 9);
+  const bin = Buffer.from(pos.buffer);
+  let j = Buffer.from(
+    JSON.stringify({
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      buffers: [{ byteLength: bin.length }],
+      bufferViews: [{ buffer: 0, byteLength: bin.length }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: n * 3, type: 'VEC3', min: [0, 0, 0], max: [n, 1, 0] }],
+    }),
+  );
+  j = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 0x20)]);
+  const h = Buffer.alloc(20);
+  h.write('glTF', 0, 'latin1');
+  h.writeUInt32LE(2, 4);
+  h.writeUInt32LE(20 + j.length + 8 + bin.length, 8);
+  h.writeUInt32LE(j.length, 12);
+  h.write('JSON', 16, 'latin1');
+  const b = Buffer.alloc(8);
+  b.writeUInt32LE(bin.length, 0);
+  b.write('BIN\0', 4, 'latin1');
+  return Buffer.concat([h, j, b, bin]);
+}
+
+test('data kept: a restart, an update and a roll back keep the owner, codes, settings, scan, models and Bin; the models are ready for a game', async () => {
+  const { pushToGame } = await import('../../tools/push-to-game.mjs');
+  const install = path.join(TMP, 'install-kept');
+  extract(pack('0.1.0'), path.join(TMP, 'kept'));
+  fs.renameSync(path.join(TMP, 'kept', 'amazing3d-web'), install);
+  extract(pack('0.1.1'), path.join(TMP, 'kept-next'));
+  fs.renameSync(
+    path.join(TMP, 'kept-next', 'amazing3d-web', 'versions', '0.1.1'),
+    path.join(install, 'versions', '0.1.1'),
+  );
+  const offline = async () => new Response('no', { status: 404 });
+  const models = path.join(install, 'data', 'project', 'assets', 'models');
+  // codes are good once per 30 s step: the test moves the clock on by a step for each sign-in
+  const realNow = Date.now;
+  let ahead = 0;
+  Date.now = () => realNow() + ahead;
+  const later = () => {
+    ahead += 30000;
+  };
+  let secret = '';
+  const signIn = async (c) => {
+    later();
+    const r = await c.call('POST', '/app/api/login', {
+      user: 'owner',
+      password: 'a long password 1',
+      code: totp.code(secret),
+    });
+    assert.equal(r.status, 200, r.text);
+    return (await c.call('GET', '/app/api/state')).json;
+  };
+  try {
+    // first run: set up, codes on, settings changed, a model added and another in the Bin
+    const first = await startClient(
+      (await import(path.join(install, 'versions', '0.1.0', 'web', 'server.mjs') + '?kept')).createApp,
+      install,
+      offline,
+    );
+    const code = /setup code: ([A-Z0-9]{12})/.exec(first.printed())[1];
+    assert.equal(
+      (await first.call('POST', '/app/api/setup', { code, user: 'owner', password: 'a long password 1' })).status,
+      200,
+    );
+    await first.call('GET', '/app/api/state');
+    secret = (await first.call('POST', '/app/api/code/start', { password: 'a long password 1' })).json.secret;
+    assert.equal((await first.call('POST', '/app/api/code/set', { code: totp.code(secret) })).status, 200);
+    assert.equal((await first.call('POST', '/app/api/settings', { autoCheck: false, autoScan: false })).status, 200);
+    for (const [name, tris] of [
+      ['Stone Well', [300, 200, 100]],
+      ['Old Cart', [90, 60, 30]],
+    ]) {
+      for (const [i, slot] of ['original', 'pc', 'phone'].entries())
+        assert.equal((await first.call('POST', '/app/api/models/upload?slot=' + slot, realGlb(tris[i]))).status, 200);
+      const r = await first.call('POST', '/app/api/models/add', {
+        name,
+        category: 'props',
+        kind: 'test',
+        slots: ['original', 'pc', 'phone'],
+      });
+      assert.equal(r.status, 200, r.text);
+    }
+    const token = (await first.call('POST', '/api/admin/amazing3d/bin/session', {})).json.accessToken;
+    const put = await first.call(
+      'POST',
+      '/api/admin/amazing3d/bin/delete',
+      { id: 'old-cart' },
+      { authorization: 'Bearer ' + token },
+    );
+    assert.deepEqual(put.json.bin, [{ id: 'old-cart', left: 30, emptied: false }]);
+    first.close();
+    assert.deepEqual(await pushToGame(models), [], 'what the app wrote is ready for a game');
+
+    // the same data under a restart, the next version and the roll back to the first
+    for (const [label, ver] of [
+      ['restart', '0.1.0'],
+      ['update', '0.1.1'],
+      ['roll back', '0.1.0'],
+    ]) {
+      const c = await startClient(
+        (await import(path.join(install, 'versions', ver, 'web', 'server.mjs') + '?kept-' + label.replace(' ', '-')))
+          .createApp,
+        install,
+        offline,
+      );
+      try {
+        assert.equal(
+          (await c.call('POST', '/app/api/login', { user: 'owner', password: 'a long password 1' })).status,
+          403,
+          label + ': the code is still asked for',
+        );
+        const st = await signIn(c);
+        assert.equal(st.version, ver, label);
+        assert.equal(st.hasCode, true, label + ': codes stay on');
+        assert.deepEqual([st.settings.autoCheck, st.settings.autoScan], [false, false], label + ': settings kept');
+        assert.equal(st.models.count, 2, label + ': models kept');
+        const lib = (await c.call('GET', '/amazing3d/library.json')).json;
+        assert.deepEqual(
+          lib.items.map((i) => [i.id, i.versions.tris.original]),
+          [
+            ['stone-well', 300],
+            ['old-cart', 90],
+          ],
+          label,
+        );
+        assert.equal((await c.call('GET', '/assets/models/stone-well/stone-well.pc.glb')).status, 200, label);
+        const tk = (await c.call('POST', '/api/admin/amazing3d/bin/session', {})).json.accessToken;
+        const bin = await c.call('POST', '/api/admin/amazing3d/bin', {}, { authorization: 'Bearer ' + tk });
+        assert.deepEqual(
+          bin.json.bin.map((b) => [b.id, b.emptied]),
+          [['old-cart', false]],
+          label + ': the Bin keeps what was put in it',
+        );
+        const audit = (await c.call('GET', '/app/api/audit')).json.audit.map((a) => a.event);
+        assert.ok(audit.includes('setup') && audit.includes('settings'), label + ': the record is kept');
+        assert.deepEqual(await pushToGame(models), [], label + ': still ready for a game');
+      } finally {
+        c.close();
+      }
+    }
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('a public address without https is refused', async () => {
   const { createApp } = await import('../server.mjs');
   assert.throws(

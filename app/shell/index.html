@@ -70,9 +70,25 @@
 <dialog id="d-help" aria-labelledby="h-title">
   <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
+    <details id="h-walk"><summary>Walkthrough: every feature in eleven short lessons</summary>
+      <ol class="walk">
+        <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
+        <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
+        <li><b>Add your own model.</b> Models: a name, a category, and the Original, PC and Phone .glb files, each no heavier than the one before it. Add to the library. A wrong file or order is refused with the reason.</li>
+        <li><b>See it, ready for a game.</b> Library, Ours, open it: the inspector shows its facts. Versions shows its Original, PC and Phone files as Made. Its library entry is the one a game reads.</li>
+        <li><b>Delete and Restore.</b> Open the inspector's Files section. Delete puts it on the Bin shelf for 30 days; Restore brings it back.</li>
+        <li><b>The other shelves.</b> Kit rules (pick a building and a part), Lands (sculpt, paint, water, walk) and Surfaces. The free shelf is empty in the app.</li>
+        <li><b>Updates.</b> Check now. Each update shows what it changes and installs only when you press Install now; Roll back and Roll back rules return to what you had.</li>
+        <li><b>Security.</b> Scan now sends only part names and versions. The switches turn the weekly scan and the daily update check on or off.</li>
+        <li><b>Account</b> (web edition). Change password; Set up codes with an authenticator app; Recent sign-ins and changes; Sign out. A code works once.</li>
+        <li><b>Windows</b> (desktop app). New window opens another; each comes back where you left it.</li>
+        <li><b>Your data is kept.</b> Models, the Bin, settings and your account stay through a restart, an update and a roll back.</li>
+      </ol>
+      <p class="muted">The full walkthrough, with what you should see at each step, is WALKTHROUGH.md in the app folder of the <a href="https://github.com/GoliathRulz/Amazing3D/blob/main/app/WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Amazing3D repository</a>. The studio's How to Use covers every workspace in depth.</p>
+    </details>
     <h3>Your own models</h3>
     <p>Models (top right) adds a model to your library. Every model has three versions, each a glTF 2.0 binary file (.glb): the detailed <b>Original</b>, a <b>PC</b> game version and a <b>Phone</b> game version, each no heavier than the one before it. Each file is checked to be a real .glb of at most 200 MB before it is kept. Give it a name and a category; the library entry is written for you, and the studio shows the model straight away. In the desktop app, Open project folder shows where the files are kept.</p>
-    <p>In the studio, a model you open has <b>Delete</b>. It does not go at once: it waits in the studio's <b>Bin</b> shelf for 30 days, where <b>Restore</b> brings it back. After 30 days its files are removed the next time Amazing3D starts. The free shelf of outside models is not part of Amazing3D, so it stays empty here.</p>
+    <p>In the studio, a model you open has <b>Delete</b> in the inspector's <b>Files</b> section (folded at first: press its heading to open it). It does not go at once: it waits in the studio's <b>Bin</b> shelf for 30 days, where <b>Restore</b> brings it back. After 30 days its files are removed the next time Amazing3D starts. The free shelf of outside models is not part of Amazing3D, so it stays empty here.</p>
     <h3>How an update reaches you</h3>
     <p>Amazing3D only looks for updates in one place, the GoliathRulz/Amazing3D releases on GitHub. Nothing on this screen can change that address. When something newer is out, the Update button lights up at the top. It shows what the update changes before you decide.</p>
     <p>Nothing installs until you press Install now. Every app update is signed with the Amazing3D app key, and every rules pack with the Amazing3D rules key. Both public keys are built into this app. An update that is not signed, has been changed, or is older than what you have is refused, and nothing changes. The words in the update window are signed too.</p>

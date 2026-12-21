@@ -21,10 +21,10 @@ anyone else. Go to the game to see the results and try it out for yourself:
 
 | Part | In this release |
 |---|---|
-| App version | 1.0.1 (`app-v1.0.1`) |
-| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.0.1_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.0.1_amd64.AppImage` or `Amazing3D_1.0.1_amd64.deb`. Works with no internet. |
-| Web edition | `amazing3d-web-1.0.1.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
-| Rules pack | 1.4.0 (1035 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| App version | 1.1.0 (`app-v1.1.0`) |
+| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.1.0_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.1.0_amd64.AppImage` or `Amazing3D_1.1.0_amd64.deb`. Works with no internet. |
+| Web edition | `amazing3d-web-1.1.0.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
+| Rules pack | 1.4.1 (1035 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
 | Help chat | Avalon 1.0.3 (no network, no key) |

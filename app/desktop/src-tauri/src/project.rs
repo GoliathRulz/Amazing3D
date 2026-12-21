@@ -452,6 +452,28 @@ mod tests {
     }
 
     #[test]
+    fn what_it_adds_is_ready_for_a_game() {
+        let d = tmp("game");
+        let p = Project::new(d.clone());
+        let all: Vec<String> = SLOTS.iter().map(|s| s.to_string()).collect();
+        for (name, cat) in [("Stone Well", "props"), ("Goose", "characters")] {
+            p.upload("original", &glb(300)).ok().unwrap();
+            p.upload("pc", &glb(200)).ok().unwrap();
+            p.upload("phone", &glb(100)).ok().unwrap();
+            p.add(name, cat, "test", &all, "2026-12-21").ok().unwrap();
+        }
+        let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/push-to-game.mjs");
+        let out = std::process::Command::new("node")
+            .arg(tool)
+            .arg(d.join("assets").join("models"))
+            .output()
+            .expect("node runs the studio's own library check (app/tools/push-to-game.mjs)");
+        let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn add_bin_restore_and_empty() {
         let d = tmp("add");
         let p = Project::new(d.clone());

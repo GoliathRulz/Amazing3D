@@ -1,0 +1,150 @@
+# Amazing3D app walkthrough: every feature, step by step
+
+A training guide for new users of the Amazing3D app, desktop or web edition. Work through the lessons in order; each
+one says what the feature is for, the steps to try it, and what you should see. A lesson takes 5 to 10 minutes. The
+same walkthrough, shorter, is in the app: **Help**, then **Walkthrough**. The studio's own guide to every workspace is
+[How to Use Amazing3D](../amazing3d/STUDIO-GUIDE.md) (in the studio: **How to Use**).
+
+The app has two parts on one screen:
+
+- **The bar** at the top: the version, **Models**, **Updates**, **Security**, **Help**, and in the desktop app
+  **New window**, in the web edition **Account**.
+- **The studio** below it: the Amazing3D library, 3D view, workspaces and kit rules.
+
+## Lesson 1. Install and first start
+
+**Desktop app.** Download the installer for your system from the
+[latest release](https://github.com/GoliathRulz/Amazing3D/releases/latest) (Windows `x64-setup.exe`, Linux `.AppImage` or
+`.deb`) and install it. Everything it shows is inside it, so it works with no internet.
+
+**Web edition.** Follow [web/INSTALL.md](./web/INSTALL.md) on your server (Node.js 22 or newer, behind HTTPS).
+
+1. Start it. The web edition prints a one-time **setup code** in the server's log.
+2. Web edition only: open the site. The setup page asks for the setup code, a user name and a password of at least 12
+   characters. Press **Set up this Amazing3D**.
+
+You should see: the bar with `app <version> · rules <version>`, and the studio's front page with **Enter Amazing3D**
+and four doors: Landscapes, Characters, Objects, Complex Machines. Each door shows how many pieces it holds.
+
+## Lesson 2. A first look round the studio
+
+1. Press **Enter Amazing3D**. A seven-step tour starts: **Next** moves on, **Back** goes back, **Skip** ends it. You can
+   start it again any time with **Walkthrough** in the studio's bar.
+2. **Working on** (top right of the studio) picks the kind of work: Characters, Objects, Complex Machines or
+   Landscapes. It changes what Build offers and which budgets Versions holds a piece to.
+3. The tabs under the menus are the **workspaces**: Library, Build, Rig, Author, Animate, Fit to Art, Versions, Queue
+   and From a picture. Open each one once. The left and right arrow keys move along the tabs.
+4. **Search everything** (Ctrl K, or Cmd K on a Mac) finds pieces, rules, menu commands and help.
+
+You should see: one workspace at a time, each showing only what that work needs.
+
+## Lesson 3. Add your own model
+
+Every model in Amazing3D has three versions, each a glTF 2.0 binary file (`.glb`): the detailed **Original**, a **PC**
+game version and a **Phone** game version, each no heavier (no more triangles) than the one before it.
+
+1. Press **Models** in the bar.
+2. Type a **Name**, pick a **Category** and, if you like, a **Kind** (such as bird or house).
+3. Pick the three files: **Original**, **PC version**, **Phone version**.
+4. Press **Add to the library**.
+
+You should see: "Added <name>. The studio is reloading to show it." The studio's **Ours** shelf count goes up by one.
+
+Try these to see the checks at work, and read what each says:
+
+- Give a PC file heavier than the Original: "Not added: each version must be no heavier than the one before it",
+  with the three triangle counts.
+- Give a file that is not a real `.glb`: "Not added: that is not a glTF 2.0 .glb file".
+- Add the same name twice: the second copy is kept beside the first (its id ends in `-2`).
+
+Desktop app: **Open project folder** shows where the files are kept. Web edition: the Models window names the folder
+on the server.
+
+## Lesson 4. Your model in the studio, and ready for a game
+
+1. In the studio, choose **Library**, then the **Ours** shelf. Type part of the name in **Search names, tags and notes**.
+2. Press the piece. It opens in the 3D view; the inspector on the right shows its category, kind, source, triangles,
+   parts, size and physics.
+3. Turn the view with the arrow pad or by dragging; **+** and **-** zoom.
+4. Choose **Versions**. The **Original**, **PC** and **Phone** rows each say **Made** for a piece added in Lesson 3.
+
+What "ready for a game" means: the app writes the library entry a game reads (`library.json`), with the three file
+names, each file's triangle count and the tags `original`, `pc version` and `phone version`. The studio's own library
+check (the one a game's library is held to) passes on it, and the app's tests prove that for both editions
+(`app/tools/push-to-game.mjs`). To use a model in a game, copy its folder and its library entry into the game's
+`assets/models/`.
+
+## Lesson 5. Delete, the Bin and Restore
+
+1. Open your piece. In the inspector, open the folded **Files** section (press its heading or arrow) and press
+   **Delete**. Confirm.
+2. The piece leaves **Ours** and appears on the **Bin** shelf with the days it has left (30).
+3. Open it on the Bin shelf; under **Files** it says how many days are left. Press **Restore**. It is back in **Ours**.
+
+After 30 days in the Bin, its files are removed the next time Amazing3D starts. Nothing is removed before that.
+
+## Lesson 6. The other shelves
+
+- **Free shelf**: outside models. It is empty in the app, by design.
+- **Kit rules**: every rule of the Character Rig Kit that Amazing3D checks against. Pick a **Building** and a
+  **Part or system** to see the rules for that work.
+- **Lands**: ready landscapes made from a seed. Open one to sculpt, paint, add water and walk it.
+- **Surfaces**: every walking surface and transition piece, seen from standing height.
+
+## Lesson 7. Updates
+
+1. Press **Updates**, then **Check now**.
+2. Each newer version shows what it changes. **Install now** asks for your password again (web edition, and your
+   authenticator code if you set one up); **Later** puts it off.
+3. When everything is current: "Everything is up to date."
+
+Two things update: **the app** (this program) and **the rules pack** (the rules, the art audit, the studio and the 3D
+engine). Every update is signed, and an unsigned, changed or older one is refused with nothing changed. After an
+update, **Roll back** (web edition) returns to the version you had, and **Roll back rules** returns to the rules pack
+you had. The app also looks once a day by itself; Security has the switch.
+
+## Lesson 8. Security
+
+1. Press **Security**. The light beside the button and the line at the top say the state: not scanned yet, all
+   clear, or at risk.
+2. Press **Scan now**. Only the names and versions of the open-source parts are sent to OSV.dev (and, for the web
+   edition, the server's Node.js version is checked against nodejs.org). Your models and files are never sent.
+3. Open **What is checked, and where from** to see every part and version.
+4. The two switches: **Scan for known vulnerabilities every week** and **Look for updates every day**.
+5. **How scans work** opens the Help on scans and their sources.
+
+A part with a known vulnerability makes the update that fixes it **Required** (red). On the web edition a finding can
+also be the server's own Node.js: the line says which version to install on the server.
+
+## Lesson 9. Your account (web edition)
+
+1. Press **Account**. It says who is signed in.
+2. **Change password**: the current password, then the new one twice (12 or more characters). Every other sign-in
+   is signed out.
+3. **Set up codes**: confirm with your password, add the key shown to your authenticator app (time-based, 6 digits),
+   type the code it shows, press **Turn codes on**. From then on, signing in and every install asks for a code.
+4. **Recent sign-ins and changes** lists what happened and from where.
+5. **Sign out**, then sign in again with your password and a fresh code. A code works once: wait for the next one if
+   you just used it.
+
+Five wrong passwords lock that address out for a while.
+
+## Lesson 10. Windows (desktop app)
+
+1. Press **New window**. Each window can show a different workspace, on any screen.
+2. Close Amazing3D and start it again: every window comes back where you left it.
+
+## Lesson 11. Your data is kept
+
+Your models, the Bin, your settings, your account and the record of changes live in the app's data folder, apart
+from the program. A restart, an update and a roll back keep all of them; the app's tests prove it on every change.
+
+## When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Not added: ..." in Models | Read the reason; fix that file and add again. Nothing half-added is kept. |
+| Updates shows an error after Check now | Check the internet connection and try again; the app works on without it. |
+| Security shows the date of an old scan | The last scan could not reach OSV.dev; it tries again, or press Scan now. |
+| Sign-in refused with a correct code | The code was already used; wait for the next one. |
+| "refresh the page and try again" | The page's session token is old: reload the page. |

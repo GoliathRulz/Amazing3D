@@ -3,6 +3,19 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.1.0 (2026-12-21)
+
+- A walkthrough of every feature, for training: Help, Walkthrough in the app, and WALKTHROUGH.md in the app folder of
+  the repository, with what you should see at each step.
+- The studio's Versions workspace shows the open model's Original, PC and Phone files again. It said every model had
+  none. The free shelf and the library are read from the addresses the page gives.
+- Easier to read: the blue buttons, the blue in the name and the red buttons now have enough contrast, and the
+  authenticator code boxes in Account are named for screen readers.
+- Tested deeper on every change: your data (account, codes, settings, models, the Bin) is proven kept through a
+  restart, an update and a roll back, and every model the app adds is proven ready for a game's library in both
+  editions.
+- Rules pack 1.4.1 inside.
+
 ## 1.0.1 (2026-12-15)
 
 - After an update, the update window no longer offers the version you are already running. The list from the last
