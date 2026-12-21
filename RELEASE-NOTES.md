@@ -9,6 +9,9 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
   every piece "is not a single model file", even one with its Original, PC and Phone files. The studio now reads the
   links from the template (`amazing3d/studio/studio.js`, `amazing3d/studio/amazing3d.js`; Shadows of the Corn lesson
   PZ-192, Harness Kit 2.32.0). Rules unchanged: 1035.
+- **Easier with a keyboard or a screen reader.** The menu bar's Search everything button is named by the words it
+  shows; the Author controls and the scrolling picture prompts can be reached with Tab; the green "Made" mark in
+  Versions has enough contrast. The page also fills the whole screen on phones with rounded corners.
 
 ## 1.4.0 (2026-12-16)
 
