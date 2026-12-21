@@ -292,3 +292,8 @@ input[type='file'] {
 .walk li {
   margin: 6px 0;
 }
+
+/* a scan notice (a part no longer kept up): plain, never red */
+.finding.notice {
+  border-left-color: var(--mut);
+}

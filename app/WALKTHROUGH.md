@@ -113,7 +113,8 @@ you had. The app also looks once a day by itself; Security has the switch.
 4. The two switches: **Scan for known vulnerabilities every week** and **Look for updates every day**.
 5. **How scans work** opens the Help on scans and their sources.
 
-A part with a known vulnerability makes the update that fixes it **Required** (red). On the web edition a finding can
+A part with a known vulnerability makes the update that fixes it **Required** (red). A part that is only no longer kept up
+by its makers ("unmaintained") shows as a grey notice, not a vulnerability, and never turns the light red. On the web edition a finding can
 also be the server's own Node.js: the line says which version to install on the server.
 
 ## Lesson 9. Your account (web edition)
