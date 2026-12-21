@@ -359,6 +359,28 @@
       );
       f.append(d);
     }
+    // notices: a part no longer kept up by its makers; not a vulnerability, so nothing turns red or is required
+    for (const x of (s && s.notices) || []) {
+      const d = el('div', 'finding notice');
+      d.append(el('b', null, x.component + ' ' + x.version), document.createTextNode(' · '));
+      const a = el('a', null, x.id);
+      a.href = x.link;
+      a.rel = 'noopener noreferrer';
+      a.target = '_blank';
+      d.append(a);
+      d.append(el('div', null, x.summary || ''));
+      d.append(
+        el(
+          'div',
+          'muted',
+          'A notice, not a vulnerability: this part is no longer kept up as its own package. It is replaced when the ' +
+            'parts that use it move on. Source: ' +
+            x.source +
+            '.',
+        ),
+      );
+      f.append(d);
+    }
     for (const e of (s && s.errors) || []) f.append(el('p', 'muted', 'Could not reach ' + e));
     $('s-autoscan').checked = !!state.settings.autoScan;
     $('s-autocheck').checked = !!state.settings.autoCheck;

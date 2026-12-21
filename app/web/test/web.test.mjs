@@ -81,6 +81,32 @@ test('minisign: signatures made like tauri signer pass, others fail', () => {
   assert.match(verify(data, Buffer.from(sig).toString('base64'), pub).reason, /trusted comment/);
 });
 
+test('scan: only an advisory whose every part says "unmaintained" is a notice; all else is a finding', async () => {
+  const { noticeKind } = await import('../lib/updates.mjs');
+  // RUSTSEC-2026-0370 (zvariant) as OSV.dev serves it, cut to the parts read here
+  const real = {
+    id: 'RUSTSEC-2026-0370',
+    severity: [],
+    affected: [
+      {
+        package: { ecosystem: 'crates.io', name: 'zvariant' },
+        database_specific: { categories: [], cvss: null, informational: 'unmaintained' },
+        ranges: [{ type: 'SEMVER', events: [{ introduced: '0.0.0-0' }] }],
+      },
+    ],
+  };
+  assert.equal(noticeKind(real), 'unmaintained');
+  assert.equal(noticeKind({ ...real, severity: [{ type: 'CVSS_V3', score: 'x' }] }), '', 'a scored one is a finding');
+  assert.equal(
+    noticeKind({ affected: [{ database_specific: { informational: 'unsound' } }] }),
+    '',
+    'unsound is a finding',
+  );
+  assert.equal(noticeKind({ affected: [real.affected[0], { database_specific: {} }] }), '', 'every part must say so');
+  assert.equal(noticeKind({ affected: [] }), '');
+  assert.equal(noticeKind(null), '', 'a record that could not be read is a finding');
+});
+
 test('tar: links, absolute paths, ".." and repeats are refused', () => {
   assert.throws(() => writeTarGz([{ path: '../x', data: Buffer.from('a') }]), /unsafe/);
   assert.throws(() => writeTarGz([{ path: '/etc/x', data: Buffer.from('a') }]), /unsafe/);
@@ -189,6 +215,16 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
         }),
       );
     }
+    if (u === 'https://api.osv.dev/v1/vulns/RUSTSEC-test-0002')
+      return ok(
+        JSON.stringify({
+          summary: 'three is unmaintained',
+          severity: [],
+          affected: [
+            { database_specific: { informational: 'unmaintained' }, ranges: [{ events: [{ introduced: '0.0.0-0' }] }] },
+          ],
+        }),
+      );
     if (u.startsWith('https://api.osv.dev/v1/vulns/'))
       return ok(
         JSON.stringify({
@@ -318,9 +354,15 @@ test('install, set up, sign in, update, scan, rules pack, roll back', async () =
     assert.equal(st.updates.items.find((i) => i.id === 'app').deferred, true);
 
     // the weekly scan: a known issue in three.js (inside the rules pack) makes the rules update required
-    osvVulns = [{ id: 'GHSA-test-0001' }];
+    osvVulns = [{ id: 'GHSA-test-0001' }, { id: 'RUSTSEC-test-0002' }];
     st = (await call('POST', '/app/api/security/scan', {})).json;
     assert.equal(st.scan.status, 'at-risk');
+    // an "unmaintained" advisory is a notice, not a vulnerability: it never makes an update required
+    assert.deepEqual(
+      st.scan.notices.map((n) => [n.id, n.kind]),
+      [['RUSTSEC-test-0002', 'unmaintained']],
+    );
+    assert.ok(!st.scan.findings.some((f) => f.id === 'RUSTSEC-test-0002'));
     assert.ok(st.scan.findings.some((f) => f.component === 'three' && f.in === 'rules' && f.fixed === '0.187.0'));
     assert.ok(st.scan.findings.some((f) => f.component === 'Node.js' && f.in === 'host'));
     assert.equal(st.updates.items.find((i) => i.id === 'rules').required, true);

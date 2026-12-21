@@ -470,6 +470,7 @@ mod tests {
             .expect("node runs the studio's own library check (app/tools/push-to-game.mjs)");
         let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{said}");
+        assert!(said.contains("push-to-game: ready"), "the check did not run: {said}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

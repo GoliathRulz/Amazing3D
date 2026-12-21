@@ -74,6 +74,16 @@ export function checkNotes(notes, sig, version, pub) {
     : { ok: false, reason: 'the notes are not signed by the update key (' + v.reason + ')' };
 }
 
+/** The kind of a RustSec informational advisory ("unmaintained") when every part of its OSV record (d) says so: a
+ *  notice that a part is no longer kept up, not a vulnerability. Anything else, a record that could not be read
+ *  included, is a finding. Returns the kind, or '' for a finding. */
+export function noticeKind(d) {
+  const aff = d && Array.isArray(d.affected) ? d.affected : [];
+  if (!aff.length || (Array.isArray(d.severity) && d.severity.length)) return '';
+  const kinds = new Set(aff.map((a) => String((a && a.database_specific && a.database_specific.informational) || '')));
+  return kinds.size === 1 && kinds.has('unmaintained') ? 'unmaintained' : '';
+}
+
 /**
  * paths: { install (the folder with start.mjs and versions/), version (the running version's folder), data }.
  * opts.fetch replaces global fetch in tests only; there is no setting or variable that changes a URL.
@@ -422,6 +432,7 @@ export function createUpdates(paths, store, opts = {}) {
   async function scan() {
     const list = inventory().filter((c) => c.purl);
     const findings = [];
+    const notices = [];
     const errors = [];
     try {
       const res = await fetchFn(URLS.osv, {
@@ -436,17 +447,20 @@ export function createUpdates(paths, store, opts = {}) {
         for (const v of ((results[i] || {}).vulns || []).slice(0, 20)) {
           let summary = '';
           let fixed = '';
+          let kind = '';
           try {
             const d = await (
               await fetchFn(URLS.osvVuln(v.id), { headers: { 'User-Agent': 'Amazing3D-web/' + info.version } })
             ).json();
             summary = String(d.summary || d.details || '').slice(0, 300);
+            kind = noticeKind(d);
             for (const a of d.affected || [])
               for (const r of a.ranges || []) for (const e of r.events || []) if (e.fixed) fixed = String(e.fixed);
           } catch {
             /* the id and link still show */
           }
-          findings.push({
+          (kind ? notices : findings).push({
+            ...(kind ? { kind } : {}),
             in: list[i].in,
             component: list[i].name,
             version: list[i].version,
@@ -506,7 +520,15 @@ export function createUpdates(paths, store, opts = {}) {
       errors.push('nodejs.org: ' + err.message);
     }
     const status = errors.length && !findings.length ? 'unknown' : findings.length ? 'at-risk' : 'ok';
-    const result = { at: new Date(now()).toISOString(), status, findings, errors, node, components: inventory() };
+    const result = {
+      at: new Date(now()).toISOString(),
+      status,
+      findings,
+      notices,
+      errors,
+      node,
+      components: inventory(),
+    };
     store.write('scan.json', result);
     store.audit('security-scan', { status, findings: findings.length });
     return result;

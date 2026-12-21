@@ -595,6 +595,19 @@ pub fn later(paths: &Paths, id: &str, version: &str) -> Result<(), String> {
 
 // ----- the scan -----
 
+/// The kind of a RustSec informational advisory ("unmaintained") when every part of its OSV record says so: a notice
+/// that a part is no longer kept up, not a vulnerability. Anything else, a record that could not be read included, is
+/// a finding: returns None.
+pub fn notice_kind(d: &Value) -> Option<&'static str> {
+    let aff = d["affected"].as_array().filter(|a| !a.is_empty())?;
+    if d["severity"].as_array().is_some_and(|s| !s.is_empty()) {
+        return None;
+    }
+    aff.iter()
+        .all(|a| a["database_specific"]["informational"] == "unmaintained")
+        .then_some("unmaintained")
+}
+
 /// OSV.dev for every part with a package address. Only names and versions are sent. Saves and returns scan.json.
 pub async fn scan(paths: &Paths, ua: &str) -> Value {
     let list: Vec<Value> = paths
@@ -603,6 +616,7 @@ pub async fn scan(paths: &Paths, ua: &str) -> Value {
         .filter(|c| c["purl"].is_string())
         .collect();
     let mut findings: Vec<Value> = Vec::new();
+    let mut notices: Vec<Value> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let client = reqwest::Client::builder().user_agent(ua).build();
     let r: Result<(), String> = async {
@@ -620,7 +634,11 @@ pub async fn scan(paths: &Paths, ua: &str) -> Value {
                 let summary: String = d["summary"].as_str().or(d["details"].as_str()).unwrap_or("").chars().take(300).collect();
                 let fixed = d["affected"].as_array().into_iter().flatten().flat_map(|a| a["ranges"].as_array().cloned().unwrap_or_default())
                     .flat_map(|r| r["events"].as_array().cloned().unwrap_or_default()).filter_map(|e| e["fixed"].as_str().map(String::from)).next_back().unwrap_or_default();
-                findings.push(json!({ "in": c["in"], "component": c["name"], "version": c["version"], "id": id, "summary": summary, "fixed": fixed, "link": format!("https://osv.dev/vulnerability/{id}"), "source": "OSV.dev" }));
+                let mut row = json!({ "in": c["in"], "component": c["name"], "version": c["version"], "id": id, "summary": summary, "fixed": fixed, "link": format!("https://osv.dev/vulnerability/{id}"), "source": "OSV.dev" });
+                match notice_kind(&d) {
+                    Some(kind) => { row["kind"] = json!(kind); notices.push(row); }
+                    None => findings.push(row),
+                }
             }
         }
         Ok(())
@@ -635,7 +653,7 @@ pub async fn scan(paths: &Paths, ua: &str) -> Value {
     } else {
         "ok"
     };
-    let out = json!({ "at": iso(now_ms()), "status": status, "findings": findings, "errors": errors, "components": paths.inventory() });
+    let out = json!({ "at": iso(now_ms()), "status": status, "findings": findings, "notices": notices, "errors": errors, "components": paths.inventory() });
     let _ = paths.write("scan.json", &out);
     out
 }
@@ -678,6 +696,29 @@ mod tests {
         assert!(parse_sums(&format!("{h}  /x\n")).is_err());
         assert!(parse_sums(&format!("{h}  a\n{h}  a\n")).is_err());
         assert_eq!(parse_sums(&format!("{h}  amazing3d/rules.json\n")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_an_all_unmaintained_advisory_is_a_notice() {
+        let real = json!({ "id": "RUSTSEC-2026-0370", "severity": [], "affected": [{ "package": { "ecosystem": "crates.io", "name": "zvariant" }, "database_specific": { "categories": [], "cvss": null, "informational": "unmaintained" } }] });
+        assert_eq!(notice_kind(&real), Some("unmaintained"));
+        let mut scored = real.clone();
+        scored["severity"] = json!([{ "type": "CVSS_V3", "score": "x" }]);
+        assert_eq!(notice_kind(&scored), None, "a scored one is a finding");
+        assert_eq!(
+            notice_kind(&json!({ "affected": [{ "database_specific": { "informational": "unsound" } }] })),
+            None
+        );
+        assert_eq!(
+            notice_kind(&json!({ "affected": [real["affected"][0], { "database_specific": {} }] })),
+            None
+        );
+        assert_eq!(notice_kind(&json!({ "affected": [] })), None);
+        assert_eq!(
+            notice_kind(&Value::Null),
+            None,
+            "a record that could not be read is a finding"
+        );
     }
 
     #[test]
