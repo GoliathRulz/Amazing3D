@@ -9,6 +9,8 @@ window names the version; write the rest for the person deciding whether to inst
   desktop app for Linux (zbus_names, zvariant and zvariant_derive) were marked "unmaintained" by RustSec: a notice,
   not a known vulnerability, and no update could clear it. They now show as grey notices, and only real
   vulnerabilities turn the light red or make an update required. Press Scan now after updating to see it.
+- Also carries everything in 1.1.0, whose Windows build stopped on a test that read a file path the Windows way:
+  the walkthrough, the deep-dive tests and their fixes, and rules pack 1.4.1.
 
 ## 1.1.0 (2026-12-21)
 

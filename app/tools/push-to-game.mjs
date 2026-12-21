@@ -10,7 +10,7 @@
 // the desktop job of app-check.yml, which runs it on the library the Rust tests write.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkGlb, glbTris } from '../web/lib/project.mjs';
 
 // The studio folder of this tree: the library check lives in its amazing3d.js.
@@ -20,7 +20,8 @@ const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 export async function pushToGame(dir) {
   // the studio's modules expect a browser window; the check itself reads only the library object
   globalThis.window ??= globalThis;
-  const { checkLibrary } = await import(path.join(STUDIO, 'amazing3d.js'));
+  // a file URL, not a path: on Windows a path's drive letter reads as a URL scheme
+  const { checkLibrary } = await import(pathToFileURL(path.join(STUDIO, 'amazing3d.js')).href);
   let lib;
   try {
     lib = JSON.parse(fs.readFileSync(path.join(dir, 'library.json'), 'utf8'));
