@@ -17,6 +17,11 @@ The app has two parts on one screen:
 [latest release](https://github.com/GoliathRulz/Amazing3D/releases/latest) (Windows `x64-setup.exe`, Linux `.AppImage` or
 `.deb`) and install it. Everything it shows is inside it, so it works with no internet.
 
+On Windows, the installer lists its publisher as **GoliathRulz**. It is not code-signed, so Windows may warn that it
+comes from an unrecognised app the first time you run it. Check the download first: its SHA-256 must match the line
+for it in `SHA256SUMS-app.txt` on the same release page (in PowerShell: `Get-FileHash <file>`). Then choose **More
+info**, then **Run anyway**. Uninstalling keeps your settings and projects unless you tick **Delete app data**.
+
 **Web edition.** Follow [web/INSTALL.md](./web/INSTALL.md) on your server (Node.js 22 or newer, behind HTTPS).
 
 1. Start it. The web edition prints a one-time **setup code** in the server's log.

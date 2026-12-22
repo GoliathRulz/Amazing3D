@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || { echo "TAURI_SIGNING_PRIVATE_KEY is not set: nothing is published unsigned."; exit 1; }
-          npx --yes @tauri-apps/cli@2.13.0 signer sign "$RUNNER_TEMP/SHA256SUMS"
+          npx --yes @tauri-apps/cli@2.13.1 signer sign "$RUNNER_TEMP/SHA256SUMS"
           test -s "$RUNNER_TEMP/SHA256SUMS.sig"
       - name: Publish the release
         if: steps.v.outputs.skip != 'true'

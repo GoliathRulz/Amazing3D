@@ -172,8 +172,8 @@ jobs:
           v="${{ needs.prepare.outputs.version }}"
           node app/tools/pack-web.mjs --out out
           node -e "import('./app/tools/lib.mjs').then(m => process.stdout.write(m.signedNotesText('$v')))" > "out/notes-$v.txt"
-          npx --yes @tauri-apps/cli@2.13.0 signer sign "out/amazing3d-web-$v.tar.gz"
-          npx --yes @tauri-apps/cli@2.13.0 signer sign "out/notes-$v.txt"
+          npx --yes @tauri-apps/cli@2.13.1 signer sign "out/amazing3d-web-$v.tar.gz"
+          npx --yes @tauri-apps/cli@2.13.1 signer sign "out/notes-$v.txt"
           test -s "out/amazing3d-web-$v.tar.gz.sig" && test -s "out/notes-$v.txt.sig"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
         with:
