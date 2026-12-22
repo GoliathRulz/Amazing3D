@@ -24,7 +24,7 @@ anyone else. Go to the game to see the results and try it out for yourself:
 | App version | 1.1.2 (`app-v1.1.2`) |
 | Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.1.2_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.1.2_amd64.AppImage` or `Amazing3D_1.1.2_amd64.deb`. Works with no internet. |
 | Web edition | `amazing3d-web-1.1.2.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
-| Rules pack | 1.4.1 (1035 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| Rules pack | 1.5.0 (1076 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
 | Help chat | Avalon 1.0.3 (no network, no key) |
@@ -69,6 +69,28 @@ Each measures the model against the art views (cut-out PNGs: the figure on a tra
 | `checks/shapetrim.py` | A shape (a head, a part) checked against the art's outline: `--check` fails when any point lies past the outline by more than `--tol` of the height; without it the points past the outline are cut off. | `python3 checks/shapetrim.py shape.glb out.obj --ref figure.glb --art front=f.png side=s.png --check` |
 | `checks/limbwiden.py` | A fix, not a check: widens a limb to the art's measure, in the bind pose, keeping its depth. | `python3 checks/limbwiden.py in.glb out.glb --bones upper_armL,upper_armR --width 0.067` |
 | `checks/slimlimb.py` | A fix: scales a limb's girth along a segment (under 1 slims, over 1 fattens). | `python3 checks/slimlimb.py in.obj out.obj ax,ay,az bx,by,bz R factor` |
+
+Added in 1.5.0 (each file's docstring gives its command and options):
+
+| Check | What it holds |
+|---|---|
+| `checks/eyegate.py` | **Eye gate.** Decides whether a model's eyes are done: no drawn eye paint left beside or under the built eye, and the eye's shape right. Writes the record delivery asks for. |
+| `checks/facegate.py` | **Face gate.** Decides whether a model's face is the art's face: draws it from the side (and front) with hair, hats and props hidden, laid on the art, and runs the face checks. Writes the record delivery asks for. |
+| `checks/hindcheck.py` | **Back leg check.** A four-legged model's hind legs have the right form, are joined to the body and move with it. |
+| `checks/hindshots.py` | The back leg sheet: a four-legged model from the side, both rear corners, behind and below, grey and painted, to look at. |
+| `checks/loosecheck.py` | **No floating parts.** No part of a model floats clear of the rest, measured at the surface, not by boxes. |
+| `checks/stretchcheck.py` | **No stretched skin.** No edge of a rigged model grows past four times its rest length in any move. |
+| `checks/armpaint.py` | Finds skin or fur colour painted on a clothed body's sides where the arms hung in the art, and can paint it out. |
+| `checks/eyefill.py` | A fix: clears the art's painted eyes out of the paint pictures before painting, and checks none is left. |
+| `checks/tailfill.py` | A fix: keeps the art's tail paint on the built tail, so none lands on the seat or legs. |
+| `checks/dropbits.py` | A fix: drops the small loose pieces a shape run leaves in a carve, so nothing floats when the model moves. |
+| `checks/armclean.py` | A fix (Blender): a rigged body's arm points lose any spine, chest, pelvis or neck weight. |
+| `checks/armskin.py` | A fix: clothes paint laid on a bare arm becomes the arm's own skin colour. |
+| `checks/handsolid.py` | A fix (Blender): finger and thumb weights on a one-piece hand move to the hand bone. |
+| `checks/lockend.py` | A fix (Blender): hair locks that end in round beads are smoothed into tapered ends. |
+| `checks/ponytail.py` | A build step (Blender): a ponytail built from a centre line, skinned to the head and painted with strands. |
+| `checks/rimskirt.py` | A fix (Blender): a grafted head's open bottom rim is eased down into the clothes below. |
+| `checks/glbio.py` | A small glTF/GLB reader the checks above share (numpy only). |
 
 The docstrings inside each check still name them by their kit path (`tools/...`); here they are in `checks/`.
 

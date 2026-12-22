@@ -2,6 +2,21 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.5.0 (2026-12-22)
+
+- Rules from Character Rig Kit commit ac8dfd5: 1076 rules (from 1035), L1140 to L1148, L1173 to L1178 and L1185 to
+  L1206, and standards S152 to S155. Among them: a model's eyes, face, arm paint and back legs are each held by a gate
+  on the very file that ships (S152 to S155); the art's painted eyes are cleared before paint and the built eyes go on
+  the art's eyes (L1190); tail paint stays on the built tail (L1191, L1192); nothing a shape run leaves loose is built
+  (L1193); a floating piece is measured at the surface (L1200); a four-legged animal's back legs are checked for form,
+  attachment and movement (L1206).
+- 17 new files in `checks/`: the gates `eyegate.py`, `facegate.py`, `hindcheck.py` (with `hindshots.py`),
+  `loosecheck.py` and `stretchcheck.py`; the fixes `eyefill.py`, `tailfill.py`, `dropbits.py`, `armpaint.py`,
+  `armclean.py`, `armskin.py`, `handsolid.py`, `lockend.py`, `rimskirt.py`, `ponytail.py`; and `glbio.py`, the
+  glTF reader they share. The README lists each.
+- The checks already here follow the Rig Kit's newer versions: `layover.py`, `facelike.py`, `faceshape.py`,
+  `limbcheck.py`, `orthoshot.py`, `shapetrim.py`, `limbwiden.py`, `slimlimb.py` and `skinholes.py`.
+
 ## 1.4.1 (2026-12-21)
 
 - **Fix: the studio's Versions and Fit to Art find the open piece.** The page keeps its file links (library, free

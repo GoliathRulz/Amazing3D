@@ -212,4 +212,5 @@ def main():
     sys.exit(0 if rep['pass'] else 3)
 
 
-main()
+if __name__ == "__main__":
+    main()

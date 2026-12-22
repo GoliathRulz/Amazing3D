@@ -119,6 +119,7 @@ for view in [v for v in ('front', 'side') if v in ART]:
     fit = AM.fit_art(A_, shot); _, fit = AM.slide(fit, shot); artm = fit[1]; artc = fit[0]; mm = shot.mask; draw[view] = (artm, mm, shot, [])
     for sd in ('L', 'R'):
         ch = {k: B.get(k + '.' + sd) or B.get(k + sd) for k in ('upperarm', 'forearm', 'hand', 'palm_1', 'finger2_4', 'finger2_3')}
+        ch['upperarm'] = ch['upperarm'] or B.get('upper_arm.' + sd) or B.get('upper_arm' + sd)
         if not ch['upperarm'] or not ch['forearm']: continue
         segs = [('upper arm', ch['upperarm'])] + [('forearm', ch['forearm'])] if view == 'front' else []
         for nm, (h_, t_) in segs:
@@ -178,7 +179,7 @@ for r in rows:
 for s in skipped: print('limbcheck: skipped ' + s)
 rep = dict(model=os.path.basename(src), tol=TOL, hand_tol=HTOL, rows=rows, skipped=skipped, fails=['%s %s %s %s %s: model %.3f, art %.3f m (%.0f%%)' % (r['view'], r['side'], r['part'], r['at'], r['what'], r['model'], r['art'], 100 * r['share']) for r in fails])
 json.dump(rep, open(os.path.join(out, 'limbcheck.json'), 'w'), indent=1)
-if not rows: print('limbcheck: FAIL: nothing measured (no arm bones upperarm/forearm/hand .L/.R, or every line off the figure)'); sys.exit(3)
+if not rows: print('limbcheck: FAIL: nothing measured (no arm bones upperarm or upper_arm/forearm/hand .L/.R, or every line off the figure)'); sys.exit(3)
 if fails:
     thin = sum(1 for r in fails if r['share'] < 1)
     print('limbcheck: FAIL: %d of %d readings off the art by more than %.0f%% (arms) / %.0f%% (hands), %d of them thin or short (L1059)' % (len(fails), len(rows), 100 * TOL, 100 * HTOL, thin)); sys.exit(3)
