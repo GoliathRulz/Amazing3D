@@ -3,7 +3,7 @@ because an outline score cannot see a face (a human character's build passed the
 face still did not read as the art's).
 
     python3 tools/facelike.py <art.png> <render.png> <out_dir> --box x0,y0,x1,y1 [--rbox x0,y0,x1,y1] [--view front]
-        [--bar 0.80] [--eye-move 0.05] [--eye-size 0.30] [--mouth-size 0.25] [--size 256] [--json]
+        [--bar 0.80] [--eye-move 0.05] [--eye-size 0.30] [--mouth-size 0.25] [--pupil 0.03] [--skin-only] [--size 256] [--json]
 
 No bpy: it reads two pictures. <art.png> is the character's painting from one view; <render.png> is the model rendered
 from the same view at the same scale (tools/layover.py writes those renders; orthoshot.py does too). --box is the face
@@ -12,7 +12,7 @@ the render when it is not at the same place (the layover lines the feet and heig
 
 Both crops are scaled to --size, their light evened out (each pixel against its neighbourhood, so paint shade and
 render light do not count), and the FEATURES are what is markedly darker than its surroundings: eyes and lashes, brows,
-nostrils, the mouth line. Three parts, each a FAIL line and a non-zero exit:
+nostrils, the mouth line. Four parts, each a FAIL line and a non-zero exit:
 1. FEATURE MATCH: the share of the art's feature pixels with a model feature pixel within 2% of the face's width, and
    the share the other way; their mean must reach --bar (0.80). A face with eyes in the wrong place, a missing mouth or
    painted marks the art has none of falls under it.
@@ -20,6 +20,11 @@ nostrils, the mouth line. Three parts, each a FAIL line and a non-zero exit:
    centre moved more than --eye-move (5%) of the face's width, or its size off by more than --eye-size (30%), fails.
 3. MOUTH: the widest feature patch in the lower third, near the middle line; its width off by more than --mouth-size (25%) fails, and so does
    a mouth the art has and the model does not.
+4. EYE SPACING (L1140): the two eyes' centres' spacing against the art's; off by more than --pupil (3%) of the face's
+   width fails. Hair over the face's edge can hide a face too wide or narrow; the spacing of the eyes it cannot.
+--skin-only (L1140): only lines inside the art's skin count (each row's span from its first to its last skin-coloured
+pixel), so hair the art draws over the face's edge is not held against a render with the hair hidden. --rbox places
+the face where it sits in the render when the art's views disagree on its rows (side and three-quarter drawings).
 <out_dir>/facelike-<view>.png puts the art, the model and their features laid over (art only red, model only blue, both
 white) side by side at 3x; a patch that runs into the crop's edge is outline or hair and is never an eye or a mouth; for the person who looks next; the numbers go to facelike-<view>.json.
 
@@ -45,7 +50,7 @@ def args(argv):
     if not flag('--box'): sys.exit('--box is required: the face in the art, as fractions of the picture')
     o = {'art': pos[0], 'render': pos[1], 'out': pos[2], 'box': box(flag('--box')), 'view': flag('--view', 'front'),
          'bar': float(flag('--bar', 0.80)), 'eye_move': float(flag('--eye-move', 0.05)), 'eye_size': float(flag('--eye-size', 0.30)),
-         'mouth_size': float(flag('--mouth-size', 0.25)), 'size': int(flag('--size', 256)), 'json': '--json' in argv}
+         'mouth_size': float(flag('--mouth-size', 0.25)), 'pupil': float(flag('--pupil', 0.03)), 'size': int(flag('--size', 256)), 'json': '--json' in argv, 'skin_only': '--skin-only' in argv}
     o['rbox'] = box(flag('--rbox')) if flag('--rbox') else o['box']
     return o
 
@@ -101,8 +106,14 @@ def eyes(m):
     """The two biggest patches in the upper half, off the sides, left one first; fewer when the face has fewer."""
     H = m.shape[0]; top = m.copy(); top[H // 2:] = False
     W = m.shape[1]
-    ps = [p for p in patches(top) if p[0] >= 0.0008 * m.size and 0.12 * W <= p[1] <= 0.88 * W][:2]
-    return sorted(ps, key=lambda p: p[1])
+    ps = [
+        p
+        for p in patches(top)
+        if p[0] >= 0.0008 * m.size and 0.12 * W <= p[1] <= 0.88 * W and abs(p[1] - W / 2) >= 0.08 * W
+    ]
+    left = [p for p in ps if p[1] < W / 2][:1]
+    right = [p for p in ps if p[1] >= W / 2][:1]
+    return left + right
 
 
 def mouth(m):
@@ -113,12 +124,29 @@ def mouth(m):
     return max(ps, key=lambda p: p[3]) if ps else None
 
 
+def skin_span(rgb):
+    """The art's skin, row by row (L1140): the span from the first to the last pixel of the skin's colour (the median of
+    a cheek patch, by hue share) on each row, so eyes, brows and mouth inside it count and hair beside or over the
+    face's edge does not."""
+    a = np.asarray(rgb, dtype=np.float64); H, W = a.shape[:2]
+    ref = np.median(a[int(0.55 * H):int(0.70 * H), int(0.25 * W):int(0.40 * W)].reshape(-1, 3), axis=0)
+    ch = a / (a.sum(axis=2, keepdims=True) + 1e-6); rc = ref / (ref.sum() + 1e-6)
+    sk = (np.sqrt(((ch - rc) ** 2).sum(axis=2)) < 0.045) & (a.mean(axis=2) > 0.3 * ref.mean())
+    out = np.zeros((H, W), bool)
+    for y in range(H):
+        xs = np.nonzero(sk[y])[0]
+        if len(xs) > 1: out[y, xs[0]:xs[-1] + 1] = True
+    return out
+
+
 def check(o):
     """Runs the three parts and returns (result, fails, the three pictures for the sheet)."""
     S = o['size']
     ga, ca = crop(o['art'], o['box'], S); gm, cm = crop(o['render'], o['rbox'], S)
     fa, fm = features(ga), features(gm)
     r = max(1, round(0.02 * S))
+    if o['skin_only']:
+        span = skin_span(ca); fa = fa & span; fm = fm & span
     a_share = near(fa, fm, r).sum() / max(1, fa.sum()); m_share = near(fm, fa, r).sum() / max(1, fm.sum())
     score = round((a_share + m_share) / 2, 3)
     fails = []
@@ -131,6 +159,11 @@ def check(o):
         eye_rows.append({'eye': 'left' if i == 0 else 'right', 'moved': round(mv, 3), 'size': round(sz, 2)})
         if mv > o['eye_move']: fails.append(f"{o['view']}: {eye_rows[-1]['eye']} eye sits {mv:.1%} of the face's width from the art's (most {o['eye_move']:.0%})")
         if abs(sz - 1) > o['eye_size']: fails.append(f"{o['view']}: {eye_rows[-1]['eye']} eye is {sz:.0%} of the art's size (within {o['eye_size']:.0%})")
+    pupils = None
+    if len(ea) == 2 and len(em) == 2:
+        sa, sm_ = ea[1][1] - ea[0][1], em[1][1] - em[0][1]
+        pupils = {'art': round(float(sa / S), 3), 'model': round(float(sm_ / S), 3), 'off': round(float(abs(sm_ - sa) / S), 3)}
+        if abs(sm_ - sa) / S > o['pupil']: fails.append(f"{o['view']}: the eyes are {abs(sm_ - sa) / S:.1%} of the face's width {'further apart' if sm_ > sa else 'closer'} than the art's (most {o['pupil']:.0%})")
     ma, mm = mouth(fa), mouth(fm)
     mrow = None
     if ma and not mm: fails.append(f"{o['view']}: the art has a mouth; the model shows none")
@@ -139,7 +172,7 @@ def check(o):
         if abs(w - 1) > o['mouth_size']: fails.append(f"{o['view']}: the mouth is {w:.0%} of the art's width (within {o['mouth_size']:.0%})")
     lay = np.zeros((S, S, 3), np.uint8); lay[fa & ~fm] = (230, 60, 60); lay[fm & ~fa] = (70, 110, 240); lay[fa & fm] = (255, 255, 255)
     res = {'view': o['view'], 'score': score, 'art_kept': round(float(a_share), 3), 'model_own': round(float(m_share), 3), 'bar': o['bar'],
-           'eyes': eye_rows, 'mouth': mrow, 'pass': not fails, 'fails': fails}
+           'eyes': eye_rows, 'pupils': pupils, 'mouth': mrow, 'pass': not fails, 'fails': fails}
     return res, fails, (ca, cm, Image.fromarray(lay))
 
 
@@ -160,7 +193,7 @@ def main(argv):
     json.dump(res, open(os.path.join(o['out'], f"facelike-{o['view']}.json"), 'w'), indent=1)
     if o['json']: print(json.dumps(res))
     else:
-        print(f"{o['view']}: features {res['score']} (bar {o['bar']})" + ''.join(f"; {e['eye']} eye moved {e['moved']:.1%} size {e['size']:.0%}" for e in res['eyes']) + (f"; mouth width {res['mouth']['width']:.0%}" if res['mouth'] else ''))
+        print(f"{o['view']}: features {res['score']} (bar {o['bar']})" + ''.join(f"; {e['eye']} eye moved {e['moved']:.1%} size {e['size']:.0%}" for e in res['eyes']) + (f"; mouth width {res['mouth']['width']:.0%}" if res['mouth'] else '') + (f"; eye spacing off {res['pupils']['off']:.1%}" if res['pupils'] else ''))
         for f in fails: print('FAIL ' + f)
         print('PASS' if not fails else 'FAIL: not shown to anyone until it passes and a person has looked (L1109)')
     return 0 if not fails else 1
