@@ -1,5 +1,5 @@
 {
- "version": "1.5.0",
+ "version": "1.6.0",
  "rigKit": {
   "commit": "ac8dfd5",
   "date": "2026-12-22"
@@ -17,8 +17,8 @@
   ".github/workflows/release.yml": "4da86ed0465447b541b36ae6f5df2e2c0f8acaeebe01b42c8ea3c1e635b743da",
   "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
   "NOTICE": "3a8792807474afb64e410a4daae7e4bca64dac4b2064e829c2a3d553eea050f3",
-  "README.md": "7c2028ef125d9b0494286eaca5773a78e15572ed48d8400b56a67fe85efee500",
-  "RELEASE-NOTES.md": "0e4405a210138503c9fd38966edda57b92eb75e64907fafed2b64931271a813b",
+  "README.md": "bff7fb1043f10116e462982f340ba5c0697755bd6586c905af5ed98e67add66b",
+  "RELEASE-NOTES.md": "94114acea307f8dbb24f3b808a508c8474bd7b5779b38bfd6b13807b26580082",
   "amazing3d/HOW-TO-ADD.md": "f49a645f58d761117715e1b50179ea184f45618d383b3315501fccba5666e230",
   "amazing3d/README.md": "1b3cc0535b3c4f6c41f48c100d2048a349486a388422e41f24e2eb6c4850bbc9",
   "amazing3d/REQUIREMENTS.md": "0cc46e41106b8e069e7044385b554d14eb3f806344e67d6dda67e340596a125b",
@@ -172,9 +172,11 @@
   "app/web/test/fixtures/v1.0.1-SHA256SUMS.sig": "8c0a6081e12756a8abe3b52c801101bdb14e35bc6cbdb359661129a9735a957a",
   "app/web/test/sign-helper.mjs": "d9498a040142578c5c71564e962832628f0799be20138ddac4c1101f4173e904",
   "app/web/test/web.test.mjs": "d66b01721ed890440a9c70b267d37b4602556f2633b5843cb913bc66ff78b1cb",
+  "checks/a3dpack.mjs": "41249d02730b78b0e100b9741139539a30d8b297c1356ba74fd7c1be9cfbe5ba",
   "checks/armclean.py": "348016433a4ad8563dfc70f3b5df69c31ce675a4a82e8f8f3bfdaf97115dd22d",
   "checks/armpaint.py": "f39c8e272e694b1ef2281666934db354e0a5f767eb558570eb82c42c195b7422",
   "checks/armskin.py": "3c8706b3ebe89e509badd4bb3fa8cd8a2dfc926876d379475c29a8b6519c2228",
+  "checks/artaudit.mjs": "f9bf81e6e27d5d58f87bc82adf9fb66379e9e0d9d85c45ef5914f13cce71aef1",
   "checks/artmeasure.py": "1af147b36db6d2d24fc3a210b297786cae8c1101f568abead8bcee9ba5d63c28",
   "checks/dropbits.py": "c4a323a680c69e82ddda0a12b6ffdd3233075f5ef9197bdcf670bee245b58f2c",
   "checks/eyefill.py": "f92d8265f98ff506da719b9cf0af3f0202b16713ddd42f9c14e2146ffa765796",
@@ -182,6 +184,7 @@
   "checks/facegate.py": "07a289c56c4c5e103e3240f2604bb8181ef0b794378aafa59033137bbdb39cd3",
   "checks/facelike.py": "6c3ac77682e9650961d0709cfc7a07ce25cad330383c4aff288c5314998bedf3",
   "checks/faceshape.py": "118f7448c5e9f28d560491ccd09b8eb73a346a3684594222fa2f89443d119cb8",
+  "checks/glbcheck.mjs": "b247b178fe940f2223ca58d55088a8035b7c8e8000532fda9dca250a542fe28b",
   "checks/glbio.py": "92ea4a4c9d83874123d90c0218eb1200b70777774478f708956a9a007aab3284",
   "checks/handsolid.py": "fc2a0507b7dd8af404294f3d59f2443c7bd17fbfe1293526234eddf5928f3557",
   "checks/hindcheck.py": "83388ad66869f0f07b6489d6e6e1c0a24e93c632ede433d93739b1bc10809221",
@@ -199,6 +202,7 @@
   "checks/skinholes.py": "a1411ca886b4df4dcc30e09d18457eb07589a810e1f3eb5101767f24a5177d82",
   "checks/slimlimb.py": "f1b4802c588c0f9fefa8a4ef0295a0c8478c2a250daaf5bee181e716398d6fc5",
   "checks/stretchcheck.py": "660790dc3400e3173227bf015333232e6f81727f4811603d8df35d7b344f2879",
-  "checks/tailfill.py": "5f235da89b62c0a137bd64998ab6b8a63994deb5ff30dc9827fe4410c1b14f01"
+  "checks/tailfill.py": "5f235da89b62c0a137bd64998ab6b8a63994deb5ff30dc9827fe4410c1b14f01",
+  "checks/tracker.mjs": "1118c75abd455c64bf70971f015e11ed5ba532789d0945f04f567e94470e6f00"
  }
 }
