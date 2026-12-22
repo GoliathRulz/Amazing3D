@@ -3,6 +3,13 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.1.2 (2026-12-22)
+
+- Windows lists the app's publisher as GoliathRulz. It showed "github".
+- An update keeps the app in the folder you installed it in, even with the new publisher name.
+- The walkthrough's first lesson says how to check the Windows download and what Windows may show for an installer
+  that is not code-signed.
+
 ## 1.1.1 (2026-12-21)
 
 - Security no longer shows "At risk" for parts that are only no longer kept up by their makers. Three parts inside the

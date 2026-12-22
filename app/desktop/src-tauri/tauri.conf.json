@@ -24,6 +24,7 @@
     "category": "GraphicsAndDesign",
     "shortDescription": "Build and check 3D game characters against their art, offline.",
     "license": "Apache-2.0",
+    "publisher": "GoliathRulz",
     "windows": {
       "nsis": { "installMode": "currentUser" }
     }
