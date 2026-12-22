@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.6.0 (2026-12-22)
+
+- The Node checks join `checks/`: `glbcheck.mjs` (the hand-over check for any model file, glTF 2.0 rules, budgets
+  and the built-model rules) and `a3dpack.mjs` (the delivery package check, L1111), with `artaudit.mjs` and the
+  optional `tracker.mjs` hook they use. Each is published with its comments left out and passes its own `--self-test`
+  as published. Rules unchanged: 1076.
+
 ## 1.5.0 (2026-12-22)
 
 - Rules from Character Rig Kit commit ac8dfd5: 1076 rules (from 1035), L1140 to L1148, L1173 to L1178 and L1185 to

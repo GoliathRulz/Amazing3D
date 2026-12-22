@@ -24,7 +24,7 @@ anyone else. Go to the game to see the results and try it out for yourself:
 | App version | 1.1.2 (`app-v1.1.2`) |
 | Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.1.2_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.1.2_amd64.AppImage` or `Amazing3D_1.1.2_amd64.deb`. Works with no internet. |
 | Web edition | `amazing3d-web-1.1.2.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
-| Rules pack | 1.5.0 (1076 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| Rules pack | 1.6.0 (1076 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
 | Help chat | Avalon 1.0.3 (no network, no key) |
@@ -91,6 +91,17 @@ Added in 1.5.0 (each file's docstring gives its command and options):
 | `checks/ponytail.py` | A build step (Blender): a ponytail built from a centre line, skinned to the head and painted with strands. |
 | `checks/rimskirt.py` | A fix (Blender): a grafted head's open bottom rim is eased down into the clothes below. |
 | `checks/glbio.py` | A small glTF/GLB reader the checks above share (numpy only). |
+
+Node checks (1.6.0; Node 20 or newer, no packages):
+
+| Check | What it holds | Run |
+|---|---|---|
+| `checks/glbcheck.mjs` | **The hand-over check for any model file** (character, creature, prop, vehicle, building, plant): glTF 2.0 rules (version, bounds, weights, unit rotations, metres with +Y up), four bone influences a vertex, no Draco, meshopt or KTX2, pictures 2048 px at most, the triangle budget for its kind, and the built-model rules (eyes in sockets, pupils in eyes, limbs attached, mouth parts on the head). `--deliver` also asks for the art audit and the eye, face, arm paint and back leg records. Physics, when given, are read from the scene's `extras.sotcPhysics`. | `node checks/glbcheck.mjs model.glb --kind character --deliver` |
+| `checks/a3dpack.mjs` | **The delivery package check.** Every .glb in a folder, Original, PC and Phone and each outfit, checked with `glbcheck.mjs`, hashed and counted; the heaviest body plus the heaviest outfit must fit each version's budget. `--write` puts `A3D-PACKAGE.json` in the folder, which says PROTOTYPE while anything fails or a check that needs a person or renders has not run. | `node checks/a3dpack.mjs <folder> --kind character --write` |
+| `checks/artaudit.mjs` | The art audit records `glbcheck.mjs --deliver` reads (eyes, face, arms, back legs). | used by `glbcheck.mjs` |
+| `checks/tracker.mjs` | An optional hook that tells a project's model tracker when a version passes or fails. With no `kit-tracker.json` it does nothing; `KIT_TRACKER=off` turns it off. | used by `glbcheck.mjs` |
+
+Each has `--self-test`.
 
 The docstrings inside each check still name them by their kit path (`tools/...`); here they are in `checks/`.
 
