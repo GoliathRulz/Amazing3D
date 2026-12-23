@@ -11,6 +11,9 @@ use tauri::http::{Response, StatusCode};
 
 /// The bar's policy: its own scripts, the app's IPC, the studio in a frame from the same origin.
 const SHELL_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/// The tier maker's own policy (tiers-worker.js runs off the page): it may run WebAssembly, which the bar may not, and
+/// it may load nothing but the app's own scripts and connect to nothing at all.
+const WORKER_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
 /// The studio's policy (as the Harness Kit's), framed by the bar.
 const STUDIO_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
@@ -200,7 +203,11 @@ pub fn respond(method: &str, path: &str, bundle: &Path, rules: &Path, project: &
             br#"{"version":1,"items":[]}"#.to_vec(),
         ),
         Some(Target::Shell(f)) => match std::fs::read(&f) {
-            Ok(b) => answer(StatusCode::OK, mime(&f.to_string_lossy()), SHELL_CSP, b),
+            Ok(b) => {
+                let worker = f.file_name().is_some_and(|n| n == "tiers-worker.js");
+                let policy = if worker { WORKER_CSP } else { SHELL_CSP };
+                answer(StatusCode::OK, mime(&f.to_string_lossy()), policy, b)
+            }
             Err(_) => missing(),
         },
         Some(Target::Studio(f)) | Some(Target::Model(f)) => match std::fs::read(&f) {
@@ -242,6 +249,20 @@ mod tests {
             r("/assets/models/goose/pc/goose.glb"),
             Some(PathBuf::from("/p/assets/models/goose/pc/goose.glb"))
         );
+    }
+
+    #[test]
+    fn only_the_tier_maker_may_run_webassembly() {
+        let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let policy = |p: &str| {
+            let a = respond("GET", p, &bundle, Path::new("/r"), Path::new("/p"));
+            assert_eq!(a.status(), 200, "{p}");
+            a.headers()["content-security-policy"].to_str().unwrap().to_string()
+        };
+        assert_eq!(policy("/app/shell/tiers-worker.js"), WORKER_CSP);
+        for p in ["/", "/app/shell/shell.js", "/app/shell/tiers.js"] {
+            assert!(!policy(p).contains("wasm"), "{p}");
+        }
     }
 
     #[test]

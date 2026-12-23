@@ -31,6 +31,10 @@ pub const MAX_ART: usize = 30 * 1024 * 1024;
 /// The most of a check's output kept, and how long setting up may take.
 const MAX_OUT: usize = 64 * 1024;
 const SETUP_SECONDS: u64 = 60 * 60;
+/// How long Rig it may take: a little more than autorig.py's own limit, so it normally ends itself and says why.
+const RIG_SECONDS: u64 = 22 * 60;
+/// The files Rig it leaves for the page: the rigged model and its two pictures.
+pub const RIG_FILES: [&str; 3] = ["rigged.glb", "rest.png", "posed.png"];
 
 /// The lock file for this computer's system, or None where no lock exists.
 pub fn lock_name() -> Option<&'static str> {
@@ -389,6 +393,47 @@ impl Tools {
         Ok(self.status())
     }
 
+    /// The folder Rig it works in.
+    fn rig_dir(&self) -> PathBuf {
+        self.dir.join("rig")
+    }
+
+    /// Rig it: gives one unrigged model (checked .glb bytes) a skeleton with the rules pack's own rig tools, through
+    /// autorig.py. Returns whether it worked and what to tell the person; rig_file hands over the results.
+    pub fn rig(&self, model: &[u8]) -> Result<Value, String> {
+        let py = self
+            .python()
+            .ok_or("set up the model tools first (Models, Checks, Set up)")?;
+        let dir = self.rig_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let input = dir.join("model.glb");
+        std::fs::write(&input, model).map_err(|e| e.to_string())?;
+        let args = [
+            self.kit.join("autorig.py"),
+            self.rules.join("kit"),
+            input,
+            dir.join("out"),
+        ]
+        .map(|p| p.display().to_string());
+        let ran = run_for(&py, &args, &dir, Some(&self.tmp()), RIG_SECONDS)?;
+        let rigged = ran.code == Some(0) && RIG_FILES.iter().all(|f| dir.join("out").join(f).is_file());
+        // autorig.py says in plain words why a figure cannot be rigged (exit 3); anything else is a fault of the tools
+        let said = match ran.code {
+            Some(0) | Some(3) => last_line(&ran.out),
+            _ => format!("The rig tools stopped: {}", ran.said()),
+        };
+        Ok(json!({ "rigged": rigged, "said": said }))
+    }
+
+    /// One file of the last rig, by its fixed name.
+    pub fn rig_file(&self, name: &str) -> Result<Vec<u8>, String> {
+        if !RIG_FILES.contains(&name) {
+            return Err("unknown rig file".into());
+        }
+        std::fs::read(self.rig_dir().join("out").join(name)).map_err(|_| "rig a model first".to_string())
+    }
+
     /// Runs every check on one model and writes its results to the model's checks.json.
     pub fn run(&self, model_dir: &Path, entry: &str) -> Result<Value, String> {
         let py = self
@@ -745,6 +790,52 @@ mod tests {
         let r = review(&d);
         assert_eq!(r["current"], false);
         assert_eq!(r["clear"], false);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_the_rigs_own_files_are_handed_over() {
+        let d = std::env::temp_dir().join(format!("a3d-rig-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("rig/out")).unwrap();
+        std::fs::write(d.join("rig/out/rest.png"), b"picture").unwrap();
+        std::fs::write(d.join("rig/model.glb"), b"input").unwrap();
+        let t = Tools {
+            dir: d.clone(),
+            kit: d.clone(),
+            rules: d.clone(),
+        };
+        assert_eq!(t.rig_file("rest.png").unwrap(), b"picture");
+        assert_eq!(t.rig_file("posed.png").unwrap_err(), "rig a model first");
+        for name in ["../model.glb", "model.glb", "", "/etc/passwd"] {
+            assert_eq!(t.rig_file(name).unwrap_err(), "unknown rig file");
+        }
+        assert!(t.rig(b"x").unwrap_err().starts_with("set up the model tools first"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// With A3D_TEST_VENV and A3D_TEST_UNRIGGED (an unrigged standing figure as .glb), rigs it for real.
+    #[test]
+    fn a_real_figure_gets_a_skeleton() {
+        let (Ok(venv), Ok(model)) = (std::env::var("A3D_TEST_VENV"), std::env::var("A3D_TEST_UNRIGGED")) else {
+            return;
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let d = std::env::temp_dir().join(format!("a3d-rigs-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&venv, d.join("venv")).unwrap();
+        std::fs::write(d.join("state.json"), r#"{"ready":true}"#).unwrap();
+        let t = Tools {
+            dir: d.clone(),
+            kit: root.join("app/model-tools"),
+            rules: root,
+        };
+        let r = t.rig(&std::fs::read(model).unwrap()).unwrap();
+        assert_eq!(r["rigged"], true, "{r}");
+        crate::project::check_glb(&t.rig_file("rigged.glb").unwrap())
+            .map_err(|e| e.1)
+            .unwrap();
+        check_png(&t.rig_file("posed.png").unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 

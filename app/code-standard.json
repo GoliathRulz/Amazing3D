@@ -1,5 +1,5 @@
 {
-  "skip": ["(^|/)node_modules/", "(^|/)target/", "(^|/)gen/", "(^|/)bundle/"],
+  "skip": ["(^|/)node_modules/", "(^|/)target/", "(^|/)gen/", "(^|/)bundle/", "(^|/)meshopt-simplifier\\.js$"],
   "kinds": ["js", "mjs", "css", "rs"],
   "standard": "app/CODE-STANDARD.md"
 }

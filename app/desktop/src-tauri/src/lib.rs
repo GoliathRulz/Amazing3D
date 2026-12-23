@@ -392,6 +392,31 @@ async fn checks_run(app: AppHandle, id: String) -> Result<Value, String> {
     checks_get(app, id)
 }
 
+/// Rig it: gives the model sent as raw bytes a skeleton with the model tools; one model-tools job at a time.
+#[tauri::command]
+async fn model_rig(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the model file as bytes".into());
+    };
+    let bytes = bytes.clone();
+    project::check_glb(&bytes).map_err(|e| e.1)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        tools_of(&a).rig(&bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One result of the last rig (the rigged model or one of its pictures), as raw bytes.
+#[tauri::command]
+fn rig_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    tools_of(&app.state::<App>())
+        .rig_file(&name)
+        .map(tauri::ipc::Response::new)
+}
+
 /// Mark done: only when the model's checks passed (or do not apply) on its files as they are now. Not done clears it.
 #[tauri::command]
 fn model_done(app: AppHandle, id: String, done: bool) -> Result<Value, String> {
@@ -698,6 +723,8 @@ pub fn run() {
             checks_get,
             checks_accept,
             checks_run,
+            model_rig,
+            rig_file,
             model_done
         ])
         .run(tauri::generate_context!())

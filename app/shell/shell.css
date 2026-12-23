@@ -353,3 +353,13 @@ ol.checks img {
   margin: 0.25rem 0.5rem 0.25rem 0;
   background: #fff;
 }
+/* Make the rest from the Original: the rig's two pictures side by side */
+#m-make {
+  border: 1px solid #2c3456;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+#m-rigged img {
+  width: min(280px, 45%);
+  border-radius: 6px;
+}

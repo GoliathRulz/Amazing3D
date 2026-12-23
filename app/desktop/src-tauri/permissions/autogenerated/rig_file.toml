@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rig-file"
+description = "Enables the rig_file command without any pre-configured scope."
+commands.allow = ["rig_file"]
+
+[[permission]]
+identifier = "deny-rig-file"
+description = "Denies the rig_file command without any pre-configured scope."
+commands.deny = ["rig_file"]

@@ -20,7 +20,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from './lib/auth.mjs';
-import { STUDIO_CSP, TYPES, cookies, ext, json, readBody, readJson, send } from './lib/http.mjs';
+import { STUDIO_CSP, TYPES, WORKER_CSP, cookies, ext, json, readBody, readJson, send } from './lib/http.mjs';
 import { createProject, uploadKey, MAX_MODEL } from './lib/project.mjs';
 import { createStore } from './lib/store.mjs';
 import { createUpdates } from './lib/updates.mjs';
@@ -254,7 +254,10 @@ export function createApp(opts = {}) {
       }
       if (p === '/') return await file(res, ctx, path.join(VERSION_DIR, 'shell', 'index.html'));
       const shell = /^\/app\/shell\/([a-z-]+\.(?:js|css|svg))$/.exec(p);
-      if (shell) return await file(res, ctx, path.join(VERSION_DIR, 'shell', shell[1]));
+      if (shell) {
+        const extra = shell[1] === 'tiers-worker.js' ? { 'Content-Security-Policy': WORKER_CSP } : undefined;
+        return await file(res, ctx, path.join(VERSION_DIR, 'shell', shell[1]), extra);
+      }
       if (p === '/amazing3d') {
         res.writeHead(302, { Location: '/amazing3d/' });
         return res.end();

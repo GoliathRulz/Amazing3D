@@ -10,3 +10,4 @@ desktop/src-tauri/gen/
 *.json
 *.yml
 *.yaml
+shell/meshopt-simplifier.js

@@ -8,6 +8,9 @@
 export const SHELL_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
   "frame-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// The tier maker's own policy (tiers-worker.js runs off the page): it may run WebAssembly, which the bar may not,
+// and it may load nothing but the app's own scripts and connect to nothing at all.
+export const WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
 // the studio's own policy (as the Harness Kit's), except that the shell on the same site may frame it
 export const STUDIO_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +

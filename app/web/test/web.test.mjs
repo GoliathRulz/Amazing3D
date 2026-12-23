@@ -697,6 +697,112 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
   }
 });
 
+// Builds a .glb figure: a dense round body and a head on a head bone, each a ball of rows by rows squares.
+function figure(rows) {
+  const place = [];
+  const index = [];
+  const joints = [];
+  const pulls = [];
+  for (const [bone, up, wide] of [
+    [0, 0.8, 0.5],
+    [1, 1.6, 0.25],
+  ]) {
+    const first = place.length / 3;
+    for (let i = 0; i <= rows; i++)
+      for (let j = 0; j <= rows; j++) {
+        const a = (Math.PI * i) / rows;
+        const b = (2 * Math.PI * j) / rows;
+        place.push(wide * Math.sin(a) * Math.cos(b), up + wide * Math.cos(a), wide * Math.sin(a) * Math.sin(b));
+        joints.push(bone, 0, 0, 0);
+        pulls.push(1, 0, 0, 0);
+        if (i < rows && j < rows) {
+          const v = first + i * (rows + 1) + j;
+          // the ends of the ball close to a point: no triangle with two corners there
+          if (i > 0) index.push(v, v + 1, v + rows + 1);
+          if (i < rows - 1) index.push(v + 1, v + rows + 2, v + rows + 1);
+        }
+      }
+  }
+  const parts = [new Float32Array(place), new Uint32Array(index), new Uint8Array(joints), new Float32Array(pulls)];
+  const views = [];
+  let size = 0;
+  for (const p of parts) {
+    views.push({ buffer: 0, byteOffset: size, byteLength: p.byteLength });
+    size += p.byteLength;
+  }
+  const count = place.length / 3;
+  const doc = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0, 1] }],
+    nodes: [{ mesh: 0, skin: 0, name: 'body' }, { name: 'spine', children: [2] }, { name: 'head' }],
+    skins: [{ joints: [1, 2] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 2, WEIGHTS_0: 3 }, indices: 1 }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count, type: 'VEC3', min: [-1, 0, -1], max: [1, 2, 1] },
+      { bufferView: 1, componentType: 5125, count: index.length, type: 'SCALAR' },
+      { bufferView: 2, componentType: 5121, count, type: 'VEC4' },
+      { bufferView: 3, componentType: 5126, count, type: 'VEC4' },
+    ],
+    bufferViews: views,
+    buffers: [{ byteLength: size }],
+  };
+  const text = Buffer.from(JSON.stringify(doc));
+  const json = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const words = Buffer.alloc(28);
+  [0x46546c67, 2, 28 + json.length + size, json.length, 0x4e4f534a].forEach((x, i) => words.writeUInt32LE(x, i * 4));
+  words.writeUInt32LE(size, 20);
+  words.writeUInt32LE(0x004e4942, 24);
+  return new Uint8Array(
+    Buffer.concat([
+      words.subarray(0, 20),
+      json,
+      words.subarray(20),
+      ...parts.map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength)),
+    ]),
+  );
+}
+
+test('tiers: a lighter version is under its limit, a sound file, and keeps the face; what cannot be cut is refused', async () => {
+  // the bar's scripts are browser modules (.js): copied beside a package.json that says so, for Node to read them
+  const dir = path.join(TMP, 'tiers');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const f of ['tiers.js', 'glb.js', 'meshopt-simplifier.js'])
+    fs.copyFileSync(path.join(APP, 'shell', f), path.join(dir, f));
+  const { makeTier } = await import(path.join(dir, 'tiers.js'));
+  const { readGlb, readAccessor } = await import(path.join(dir, 'glb.js'));
+  const whole = figure(80);
+  // triangles, and those on the head, whose points stand on the head bone (joint 1)
+  const facts = (bytes) => {
+    const glb = readGlb(bytes);
+    const part = glb.doc.meshes[0].primitives[0];
+    const index = readAccessor(glb, part.indices).array;
+    const joints = readAccessor(glb, part.attributes.JOINTS_0);
+    const count = glb.doc.accessors[part.attributes.POSITION].count;
+    assert.ok(index.every((v) => v < count) && joints.count === count, 'every triangle names a real point');
+    let head = 0;
+    for (let t = 0; t < index.length; t += 3) if (joints.array[index[t] * 4] === 1) head++;
+    return { all: index.length / 3, head };
+  };
+  const was = facts(whole);
+  assert.equal(was.all, 25280);
+  const same = await makeTier(whole, 60000);
+  assert.equal(same.bytes, whole, 'a model already under the limit is its own version');
+  const lighter = await makeTier(whole, 15000);
+  const now = facts(lighter.bytes);
+  assert.equal(now.all, lighter.after);
+  assert.ok(now.all <= 15000 && now.all > 10000, 'cut to the limit and not far past it: ' + now.all);
+  assert.equal(now.head, was.head, 'the head keeps every triangle');
+  assert.equal(lighter.face, 'same');
+  const phone = await makeTier(whole, 8000);
+  assert.equal(phone.face, 'thinned');
+  assert.ok(facts(phone.bytes).all <= 8000);
+  await assert.rejects(makeTier(whole, 20), /cannot go under 20 triangles/);
+  await assert.rejects(makeTier(new Uint8Array(40), 20), /not a glTF 2.0/);
+  await assert.rejects(makeTier(whole.subarray(0, whole.length - 400), 9000), /cut short/);
+});
+
 test('models: add your own, put in the Bin, restore, emptied after 30 days; the free shelf is empty', async () => {
   const install = path.join(TMP, 'install-models');
   extract(pack('0.1.0'), path.join(TMP, 'models'));
@@ -742,6 +848,8 @@ test('models: add your own, put in the Bin, restore, emptied after 30 days; the 
     }
     return { status: res.status, json: j, text };
   };
+  // only the tier maker may run WebAssembly, and it may connect to nothing
+  const policy = async (p) => (await fetch(base + p, { headers: { cookie } })).headers.get('content-security-policy');
   // a .glb whose one mesh draws n triangles (the JSON only: enough for the server's checks)
   const glb = (n) => {
     let j = Buffer.from(
@@ -774,6 +882,13 @@ test('models: add your own, put in the Bin, restore, emptied after 30 days; the 
     assert.equal(st.models.count, 0);
     assert.ok(st.models.categories.some((c) => c.id === 'characters'));
     assert.deepEqual((await call('GET', '/amazing3d/polyhaven.json')).json, { version: 1, items: [] });
+
+    assert.match(
+      await policy('/app/shell/tiers-worker.js'),
+      /^default-src 'none'; script-src 'self' 'wasm-unsafe-eval'$/,
+    );
+    for (const p of ['/', '/app/shell/shell.js', '/app/shell/tiers.js'])
+      assert.doesNotMatch(await policy(p), /wasm|unsafe/, p);
 
     // only real .glb files, sent as raw bytes with the CSRF token
     assert.equal(

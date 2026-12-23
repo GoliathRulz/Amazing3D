@@ -31,6 +31,8 @@
         artSide: (id, sideRight) => tauri.invoke('model_art_side', { id, sideRight }),
         checks: (id) => tauri.invoke('checks_get', { id }),
         checksRun: (id) => tauri.invoke('checks_run', { id }),
+        rig: (bytes) => tauri.invoke('model_rig', bytes),
+        rigFile: (name) => tauri.invoke('rig_file', { name }),
         done: (id, done) => tauri.invoke('model_done', { id, done }),
         accept: (id, check, reason) => tauri.invoke('checks_accept', { id, check, reason: reason || null }),
       }
@@ -581,6 +583,104 @@
     }
     $('m-open').hidden = !tauri;
   }
+  // The largest model file taken, in bytes.
+  const MOST_BYTES = 200 * 1024 * 1024;
+  // What the Make buttons produced for the Original now picked: { original (rigged), pc, phone }, each a file's bytes.
+  let made = {};
+  // Forgets everything made, as when another Original is picked.
+  function dropMade() {
+    made = {};
+    $('m-made').textContent = '';
+    $('m-rigged').hidden = true;
+  }
+  // Returns the bytes to use for one version: the file picked (or the rigged one for an Original), else the made one.
+  async function versionBytes(slot) {
+    if (slot === 'original' && made.original) return made.original;
+    const f = $('m-' + slot).files[0];
+    if (!f) return made[slot] || null;
+    if (f.size > MOST_BYTES) throw new Error(f.name + ' is over 200 MB');
+    return new Uint8Array(await f.arrayBuffer());
+  }
+  // Runs one Make button with every button of the form held, and says what went wrong if it fails.
+  async function making(work) {
+    const buttons = [...$('m-form').querySelectorAll('button, input, select')];
+    for (const b of buttons) b.disabled = true;
+    try {
+      const bytes = await versionBytes('original');
+      if (!bytes) throw new Error('Pick the Original file first.');
+      await work(bytes);
+    } catch (e) {
+      $('m-made').textContent = err(e);
+    } finally {
+      for (const b of buttons) b.disabled = false;
+    }
+  }
+  // Cuts the PC and Phone versions from the Original in a worker and says what each came to.
+  function makeTiers(bytes) {
+    $('m-made').textContent = 'Making the PC and Phone versions...';
+    delete made.pc;
+    delete made.phone;
+    const said = [];
+    const count = (n) => n.toLocaleString();
+    // how the face came through, in words
+    const FACES = { same: ', the face as built', thinned: ', the face lightly thinned: look at it close up', none: '' };
+    return new Promise((resolve, reject) => {
+      const worker = new Worker('/app/shell/tiers-worker.js', { type: 'module' });
+      worker.onerror = () => {
+        worker.terminate();
+        reject(new Error('The versions could not be made: the maker did not start.'));
+      };
+      worker.onmessage = (ev) => {
+        const { version, made: got, error, done } = ev.data;
+        if (done) {
+          worker.terminate();
+          resolve();
+          return;
+        }
+        const name = version === 'pc' ? 'PC' : 'Phone';
+        if (got) {
+          made[version] = got.bytes;
+          $('m-' + version).value = '';
+          said.push(name + ': ' + count(got.after) + ' of ' + count(got.before) + ' triangles' + FACES[got.face] + '.');
+        } else said.push(name + ' not made: ' + error);
+        $('m-made').textContent = said.join(' ');
+      };
+      worker.postMessage({ bytes, kind: $('m-shape').value });
+    });
+  }
+  // Shows one picture of the rigged model.
+  async function showRigged(id, name) {
+    const blob = new Blob([await api.rigFile(name)], { type: 'image/png' });
+    $(id).src = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+  }
+  $('m-original').onchange = dropMade;
+  $('m-tiers').onclick = () => making(makeTiers);
+  $('m-rig').onclick = () =>
+    making(async (bytes) => {
+      $('m-rigged').hidden = true;
+      $('m-made').textContent = 'Rigging. This takes from one to twenty minutes; the studio stays usable...';
+      const r = await api.rig(bytes);
+      $('m-made').textContent = r.said;
+      if (!r.rigged) return;
+      await showRigged('m-rest', 'rest.png');
+      await showRigged('m-posed', 'posed.png');
+      $('m-rigged').hidden = false;
+    });
+  $('m-keep').onclick = () =>
+    making(async () => {
+      made = { original: new Uint8Array(await api.rigFile('rigged.glb')) };
+      $('m-rigged').hidden = true;
+      $('m-made').textContent = 'The rigged model is now the Original. Next: Make PC and Phone.';
+    });
+  $('m-drop').onclick = () => {
+    $('m-rigged').hidden = true;
+    $('m-made').textContent = 'Left as it was.';
+  };
   $('b-models').onclick = () => {
     $('m-msg').textContent = '';
     paintModels();
@@ -603,12 +703,11 @@
     const slots = [];
     try {
       for (const slot of ['original', 'pc', 'phone']) {
-        const f = $('m-' + slot).files[0];
-        if (!f) continue;
+        const bytes = await versionBytes(slot);
+        if (!bytes) throw new Error('pick or make the ' + (slot === 'pc' ? 'PC' : 'Phone') + ' version first.');
         slots.push(slot);
-        if (f.size > 200 * 1024 * 1024) throw new Error(f.name + ' is over 200 MB');
-        $('m-msg').textContent = 'Sending ' + f.name + '...';
-        await api.upload(slot, new Uint8Array(await f.arrayBuffer()));
+        $('m-msg').textContent = 'Sending the ' + slot + ' version...';
+        await api.upload(slot, bytes);
       }
       $('m-msg').textContent = 'Adding to the library...';
       const r = await api.addModel({
@@ -623,6 +722,7 @@
       // the new model joins the Checks list at once
       await paintChecks();
       $('m-form').reset();
+      dropMade();
       $('m-msg').textContent =
         'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
       $('studio').contentWindow.location.reload();
@@ -669,6 +769,7 @@
           ' unless you name another folder. Set up installs them once, each file checked against its fingerprint.';
     // stays offered once set up, to move the tools to another folder or set them up again
     $('mc-setup-row').hidden = !tools.supported;
+    $('m-rig').hidden = !tools.ready;
     $('mc-setup').textContent = tools.ready ? 'Set up again' : 'Set up model tools';
     $('mc-body').hidden = !tools.ready;
     const sel = $('mc-model');

@@ -5,6 +5,7 @@
   { "name": "zzfx", "version": "1.4.0", "purl": "pkg:npm/zzfx@1.4.0", "in": "rules", "what": "sound synthesizer (engine/amazing3d-fx.min.js)" },
   { "name": "three.quarks", "version": "0.18.0", "purl": "pkg:npm/three.quarks@0.18.0", "in": "rules", "what": "particle effects (engine/amazing3d-fx.min.js)" },
   { "name": "quarks.core", "version": "0.18.0", "purl": "pkg:npm/quarks.core@0.18.0", "in": "rules", "what": "particle effects core (engine/amazing3d-fx.min.js)" },
+  { "name": "meshoptimizer", "version": "1.3.0", "purl": "pkg:npm/meshoptimizer@1.3.0", "in": "app", "what": "cuts the PC and Phone versions (app/shell/meshopt-simplifier.js, the package's meshopt_simplifier.js unchanged)" },
   { "name": "avalon-kit", "version": null, "purl": null, "in": "rules", "what": "the help chat (help/), our own code: no outside package to look up" }
  ]
 }
