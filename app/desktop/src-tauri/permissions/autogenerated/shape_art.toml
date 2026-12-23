@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-art"
+description = "Enables the shape_art command without any pre-configured scope."
+commands.allow = ["shape_art"]
+
+[[permission]]
+identifier = "deny-shape-art"
+description = "Denies the shape_art command without any pre-configured scope."
+commands.deny = ["shape_art"]

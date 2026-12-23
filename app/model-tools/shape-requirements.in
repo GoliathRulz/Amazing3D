@@ -1,0 +1,22 @@
+# The shape tools' libraries, on top of PyTorch (torch and torchvision, added to the lock from PyTorch's own site).
+# Left out for their licences: pymeshlab (GPL-3.0), diso (CC BY-NC 4.0) and any background remover.
+torch==2.14.1
+torchvision==0.29.1
+diffusers==0.41.0
+transformers==5.20.2
+accelerate==1.15.0
+safetensors==0.8.0
+huggingface_hub
+einops==0.8.2
+omegaconf==2.4.0
+jaxtyping==0.3.7
+typeguard==4.7.0
+peft==0.21.3
+trimesh==5.2.3
+fast_simplification==0.2.0
+scikit-image
+scipy
+numpy
+pillow
+opencv-python-headless
+tqdm

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-setup"
+description = "Enables the shape_setup command without any pre-configured scope."
+commands.allow = ["shape_setup"]
+
+[[permission]]
+identifier = "deny-shape-setup"
+description = "Denies the shape_setup command without any pre-configured scope."
+commands.deny = ["shape_setup"]

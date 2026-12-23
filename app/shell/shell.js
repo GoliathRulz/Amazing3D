@@ -32,6 +32,12 @@
         checks: (id) => tauri.invoke('checks_get', { id }),
         checksRun: (id) => tauri.invoke('checks_run', { id }),
         rig: (bytes) => tauri.invoke('model_rig', bytes),
+        shape: () => tauri.invoke('shape_status'),
+        shapeSetup: (folder) => tauri.invoke('shape_setup', { folder: folder || null }),
+        shapeArt: (view, bytes) => tauri.invoke('shape_art', bytes, { headers: { 'a3d-view': view } }),
+        shapeMake: (height) => tauri.invoke('shape_make', { height }),
+        shapeFile: (name) => tauri.invoke('shape_file', { name }),
+        shapeStop: () => tauri.invoke('shape_stop'),
         rigFile: (name) => tauri.invoke('rig_file', { name }),
         done: (id, done) => tauri.invoke('model_done', { id, done }),
         accept: (id, check, reason) => tauri.invoke('checks_accept', { id, check, reason: reason || null }),
@@ -587,9 +593,14 @@
   const MOST_BYTES = 200 * 1024 * 1024;
   // What the Make buttons produced for the Original now picked: { original (rigged), pc, phone }, each a file's bytes.
   let made = {};
+  // The art a made shape came from, kept so the new model has its art views for the checks: { front, side, back }, and
+  // whether its side view shows the figure's right side.
+  let madeArt = {};
+  let madeSideRight = false;
   // Forgets everything made, as when another Original is picked.
   function dropMade() {
     made = {};
+    madeArt = {};
     $('m-made').textContent = '';
     $('m-rigged').hidden = true;
   }
@@ -648,9 +659,9 @@
       worker.postMessage({ bytes, kind: $('m-shape').value });
     });
   }
-  // Shows one picture of the rigged model.
-  async function showRigged(id, name) {
-    const blob = new Blob([await api.rigFile(name)], { type: 'image/png' });
+  // Shows one picture the app made, from its bytes.
+  async function showPicture(id, bytes) {
+    const blob = new Blob([bytes], { type: 'image/png' });
     $(id).src = await new Promise((resolve, reject) => {
       const r = new FileReader();
       r.onload = () => resolve(r.result);
@@ -658,7 +669,14 @@
       r.readAsDataURL(blob);
     });
   }
-  $('m-original').onchange = dropMade;
+  // An Original made here needs no file picked; the form asks for one only when there is none.
+  function paintOriginal() {
+    $('m-original').required = !made.original;
+  }
+  $('m-original').onchange = () => {
+    dropMade();
+    paintOriginal();
+  };
   $('m-tiers').onclick = () => making(makeTiers);
   $('m-rig').onclick = () =>
     making(async (bytes) => {
@@ -667,12 +685,13 @@
       const r = await api.rig(bytes);
       $('m-made').textContent = r.said;
       if (!r.rigged) return;
-      await showRigged('m-rest', 'rest.png');
-      await showRigged('m-posed', 'posed.png');
+      await showPicture('m-rest', await api.rigFile('rest.png'));
+      await showPicture('m-posed', await api.rigFile('posed.png'));
       $('m-rigged').hidden = false;
     });
   $('m-keep').onclick = () =>
     making(async () => {
+      // the art stays: rigging does not change which pictures the model is checked against
       made = { original: new Uint8Array(await api.rigFile('rigged.glb')) };
       $('m-rigged').hidden = true;
       $('m-made').textContent = 'The rigged model is now the Original. Next: Make PC and Phone.';
@@ -681,13 +700,127 @@
     $('m-rigged').hidden = true;
     $('m-made').textContent = 'Left as it was.';
   };
+
+  // ----- Models: make one from its art (desktop) -----
+  // The three views a shape is made from.
+  const SHAPE_VIEWS = ['front', 'side', 'back'];
+  // How often a running job is asked how far it is, in milliseconds.
+  const ASK_EVERY = 3000;
+  // Whether a shape job of this window is running: the form keeps its shape until it ends.
+  let shaping = false;
+  // Shows whether shapes can be made on this computer, and what is needed first. Hidden where they never can be.
+  async function paintShape() {
+    if (!api.shape || shaping) return;
+    const s = await api.shape();
+    $('sh').hidden = !s.supported;
+    if (!s.supported) return;
+    const ready = s.ready && s.cardFits && tools && tools.ready;
+    $('sh-body').hidden = !ready;
+    $('sh-setup-row').hidden = ready || !s.cardFits || !(tools && tools.ready);
+    $('sh-tools').textContent = !s.cardFits
+      ? 'Making a shape needs an NVIDIA graphics card with at least 8 GB of memory' +
+        (s.card ? '; this computer has ' + s.card + '.' : ', and none was found here.')
+      : !(tools && tools.ready)
+        ? 'Set up the model tools first (Checks, below).'
+        : ready
+          ? 'Made on this computer with ' + s.card + '. Your art is not sent anywhere.'
+          : 'This needs the shape tools: about 16 GB, in ' +
+            s.folder +
+            ' unless you name another folder, with 22 GB free to set them up. Each file is checked against its fingerprint. If it is stopped, it goes on from there next time.';
+  }
+  // Runs one shape job with the form held and Stop shown, telling the person how far it is.
+  async function shapeJob(work) {
+    const held = [...$('m-form').querySelectorAll('button, input, select')].filter((b) => b.id !== 'sh-stop');
+    for (const b of held) b.disabled = true;
+    shaping = true;
+    $('sh-stop').hidden = false;
+    $('sh-stop').disabled = false;
+    const ask = setInterval(async () => {
+      try {
+        const s = await api.shape();
+        if (shaping && s.progress) $('sh-said').textContent = s.progress + '...';
+      } catch {
+        /* the next look tries again */
+      }
+    }, ASK_EVERY);
+    try {
+      return await work();
+    } catch (e) {
+      $('sh-said').textContent = err(e);
+      return null;
+    } finally {
+      clearInterval(ask);
+      shaping = false;
+      for (const b of held) b.disabled = false;
+      $('sh-stop').hidden = true;
+    }
+  }
+  $('sh-setup').onclick = async () => {
+    const ok = await shapeJob(async () => {
+      $('sh-said').textContent = 'Setting up the shape tools...';
+      return api.shapeSetup($('sh-folder').value.trim());
+    });
+    if (ok) $('sh-said').textContent = 'The shape tools are set up.';
+    await paintShape();
+  };
+  $('sh-stop').onclick = async () => {
+    $('sh-stop').disabled = true;
+    try {
+      await api.shapeStop();
+    } catch (e) {
+      $('sh-said').textContent = err(e);
+    }
+  };
+  $('sh-make').onclick = () =>
+    shapeJob(async () => {
+      $('sh-made').hidden = true;
+      const art = {};
+      for (const v of SHAPE_VIEWS) {
+        const f = $('sh-' + v).files[0];
+        if (!f) throw new Error('Pick the ' + v + ' view first.');
+        if (f.size > 30 * 1024 * 1024) throw new Error(f.name + ' is over 30 MB');
+        art[v] = new Uint8Array(await f.arrayBuffer());
+      }
+      const height = Number($('sh-height').value);
+      if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
+      $('sh-said').textContent = 'Starting. This takes several minutes...';
+      for (const v of SHAPE_VIEWS) await api.shapeArt(v, art[v]);
+      const r = await api.shapeMake(height);
+      $('sh-said').textContent = r.said;
+      if (!r.made) return;
+      for (const v of SHAPE_VIEWS) await showPicture('sh-p-' + v, await api.shapeFile(v + '.png'));
+      $('sh-keep').onclick = () => keepShape(art, r.sideRight);
+      $('sh-made').hidden = false;
+    });
+  // Makes the shape the Original and remembers its art for the checks.
+  async function keepShape(art, sideRight) {
+    try {
+      const bytes = new Uint8Array(await api.shapeFile('shape.glb'));
+      dropMade();
+      $('m-original').value = '';
+      made = { original: bytes };
+      madeArt = art;
+      madeSideRight = sideRight;
+      paintOriginal();
+      $('sh-made').hidden = true;
+      $('sh-said').textContent = 'The shape is now the Original. Next: Rig it, or Make PC and Phone.';
+    } catch (e) {
+      $('sh-said').textContent = err(e);
+    }
+  }
+  $('sh-drop').onclick = () => {
+    $('sh-made').hidden = true;
+    $('sh-said').textContent = 'Left. Your art is still picked: Make the model tries again.';
+  };
   $('b-models').onclick = () => {
     $('m-msg').textContent = '';
     paintModels();
     $('d-models').showModal();
-    paintChecks().catch((e) => {
-      $('mc-msg').textContent = err(e);
-    });
+    paintChecks()
+      .then(paintShape)
+      .catch((e) => {
+        $('mc-msg').textContent = err(e);
+      });
   };
   $('m-open').onclick = async () => {
     try {
@@ -719,10 +852,16 @@
       state = Object.assign(state, r.models ? { models: r.models } : {});
       await refresh();
       paintModels();
+      // a model made from art keeps that art as its views, so its checks can run at once
+      if (r.added && r.added.id && madeArt.side) {
+        for (const v of Object.keys(madeArt)) await api.art(r.added.id, v, madeArt[v]);
+        await api.artSide(r.added.id, madeSideRight);
+      }
       // the new model joins the Checks list at once
       await paintChecks();
       $('m-form').reset();
       dropMade();
+      paintOriginal();
       $('m-msg').textContent =
         'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
       $('studio').contentWindow.location.reload();
@@ -866,6 +1005,7 @@
     try {
       await api.toolsSetup($('mc-python').value.trim(), $('mc-folder').value.trim());
       await paintChecks();
+      await paintShape();
       $('mc-msg').textContent = 'Model tools are set up.';
     } catch (e) {
       $('mc-msg').textContent = 'Not set up: ' + err(e);

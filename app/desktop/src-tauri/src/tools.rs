@@ -221,13 +221,18 @@ pub fn check_png(b: &[u8]) -> Result<(), String> {
 /// The name of the model tools' own folder inside a folder the user picks, so Set up never touches their other files.
 pub const OWN_FOLDER: &str = "Amazing3D model tools";
 
-/// The folder the model tools go in when the user picks one: an existing absolute folder, our own folder inside it.
-pub fn chosen_dir(folder: &str) -> Result<PathBuf, String> {
+/// A folder the user picked for tools: it must be the full path of one that exists.
+pub fn picked_folder(folder: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(folder.trim());
     if !p.is_absolute() || !p.is_dir() {
-        return Err("give the full path of an existing folder for the model tools".into());
+        return Err("give the full path of an existing folder for the tools".into());
     }
-    Ok(p.join(OWN_FOLDER))
+    Ok(p)
+}
+
+/// The folder the model tools go in when the user picks one: our own folder inside it.
+pub fn chosen_dir(folder: &str) -> Result<PathBuf, String> {
+    Ok(picked_folder(folder)?.join(OWN_FOLDER))
 }
 
 /// The model tools: where they live and what the app carries for them.

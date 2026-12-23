@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.5.0 (2026-12-23)
+
+- **Make the model** (desktop, Windows, with an NVIDIA graphics card of 8 GB or more): in Models, give the front, side
+  and back of a standing figure, each alone on a clear background, and the app makes its 3D shape on your own
+  computer. It makes two and keeps the one that lies closer to your art, and shows it laid over each view with how
+  much of the outline matches. Use it as the Original, and its three views are kept with the model for the checks.
+  The shape has no paint and no skeleton yet. Nothing is sent anywhere.
+- It needs the shape tools, a second set up of about 16 GB in a folder you pick. Every file is checked against its
+  fingerprint before it is used, and a set up that was stopped goes on from where it was.
+
 ## 1.4.0 (2026-12-23)
 
 - **Make PC and Phone**: in Models, pick the Original, say whether it is a person or creature or something else, and
