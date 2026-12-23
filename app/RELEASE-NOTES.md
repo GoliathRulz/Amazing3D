@@ -3,6 +3,14 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.2.2 (2026-12-23)
+
+- A model you add shows in the Checks list at once; before, it showed only after the app was opened again, and art or
+  Run checks answered "unknown model".
+- With no model in the list, the art pickers, Run checks and Mark done are greyed out.
+- The skin-hole check looks at the model's main mesh when none is named "body" (once the rules pack carries the
+  updated check), so an unnamed skin is checked and not passed as "does not apply".
+
 ## 1.2.1 (2026-12-23)
 
 - The model tools can live on any drive: Models, Checks, **Folder for the model tools**. The app makes its own folder

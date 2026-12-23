@@ -21,7 +21,9 @@
    "what": "The body's skin is closed: no gaps you could see through.",
    "script": "checks/skinholes.py",
    "args": [
-    "{model}"
+    "{model}",
+    "--skin",
+    "auto"
    ],
    "needs": [],
    "seconds": 300
