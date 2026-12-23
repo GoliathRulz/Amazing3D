@@ -3,6 +3,17 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.2.0 (2026-12-23)
+
+- Check a model against its art, inside the app (desktop): Models, Checks. Six checks look for loose pieces, holes in
+  the skin, stretched faces, back legs coming away from the body, an outline that does not lie over the art, and arms
+  and legs thinner or shorter than drawn. Each says Passed, Fault, Does not apply or Could not run, with its pictures
+  beside the art.
+- Mark done: a model is marked done only when every check passed or does not apply, on its files as they are now.
+- Set up model tools, once: the checks run on Python 3.13 with Blender's module (about 1.2 GB). Every file is checked
+  against the fingerprint written into the app before it is used.
+- The walkthrough has a twelfth lesson for all of it.
+
 ## 1.1.2 (2026-12-22)
 
 - Windows lists the app's publisher as GoliathRulz. It showed "github".

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-art"
+description = "Enables the model_art command without any pre-configured scope."
+commands.allow = ["model_art"]
+
+[[permission]]
+identifier = "deny-model-art"
+description = "Denies the model_art command without any pre-configured scope."
+commands.deny = ["model_art"]

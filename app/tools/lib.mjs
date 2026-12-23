@@ -38,15 +38,15 @@ export function rulesFiles() {
         return [m[2], m[1]];
       }),
   );
-  const files = walk(path.join(ROOT, 'amazing3d')).map((f) => ({
-    path: 'amazing3d/' + f,
-    data: fs.readFileSync(path.join(ROOT, 'amazing3d', f)),
-  }));
+  // the studio (amazing3d/) and the model checks the app runs (checks/), each file as released
+  const files = ['amazing3d', 'checks'].flatMap((dir) =>
+    walk(path.join(ROOT, dir)).map((f) => ({ path: dir + '/' + f, data: fs.readFileSync(path.join(ROOT, dir, f)) })),
+  );
   for (const f of files)
     if (sums.get(f.path) !== sha(f.data))
       throw new Error(f.path + ' does not match SHA256SUMS: the rules in this tree are not the released ones');
-  const listed = [...sums.keys()].filter((p) => p.startsWith('amazing3d/'));
-  if (listed.length !== files.length) throw new Error('amazing3d/ and SHA256SUMS list different files');
+  const listed = [...sums.keys()].filter((p) => p.startsWith('amazing3d/') || p.startsWith('checks/'));
+  if (listed.length !== files.length) throw new Error('amazing3d/, checks/ and SHA256SUMS list different files');
   return files;
 }
 

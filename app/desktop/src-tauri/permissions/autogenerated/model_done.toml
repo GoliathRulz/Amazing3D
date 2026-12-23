@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-done"
+description = "Enables the model_done command without any pre-configured scope."
+commands.allow = ["model_done"]
+
+[[permission]]
+identifier = "deny-model-done"
+description = "Denies the model_done command without any pre-configured scope."
+commands.deny = ["model_done"]

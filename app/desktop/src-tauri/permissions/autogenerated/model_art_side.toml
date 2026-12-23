@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-art-side"
+description = "Enables the model_art_side command without any pre-configured scope."
+commands.allow = ["model_art_side"]
+
+[[permission]]
+identifier = "deny-model-art-side"
+description = "Denies the model_art_side command without any pre-configured scope."
+commands.deny = ["model_art_side"]
