@@ -2,6 +2,17 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.8.0 (2026-12-23)
+
+- Rules from Character Rig Kit commit 0e0758d: 1084 rules (from 1079): every leg of a many-legged model is one skin
+  with the body (L1222); a shape is made by one guarded tool with pinned, licence-clean parts, stood with the turn it
+  was scored in, and the layover chooses its seed (L1230 to L1232); a face is held feature by feature, each eye, each
+  brow, the nose and the mouth (L1240).
+- New in `checks/`: `facemarks.py` (the face's features found and measured); `facegate.py` takes `--marks`;
+  `hindcheck.py` takes `--every` for a model with many legs.
+- New in `kit/tools/`: `makeshape.py` and `triposgrun.py` (make a character's shape from its locked views on this
+  machine, with TripoSG run offline), `facemarks.py`; `repair.py` gains a legs check.
+
 ## 1.7.1 (2026-12-23)
 
 - Rules from Character Rig Kit commit 941a006: 1079 rules (from 1076): a leg that is a mesh of its own is joined into
