@@ -79,8 +79,12 @@ impl Ran {
 }
 
 /// Runs a program with the given arguments, no shell, in the given folder, for at most the given seconds.
-pub fn run_for(program: &Path, args: &[String], dir: &Path, seconds: u64) -> Result<Ran, String> {
+pub fn run_for(program: &Path, args: &[String], dir: &Path, tmp: Option<&Path>, seconds: u64) -> Result<Ran, String> {
     let mut cmd = Command::new(program);
+    if let Some(t) = tmp {
+        // temporary files (pip downloads, Blender renders) stay in the model tools' own folder, never the system drive
+        cmd.env("TEMP", t).env("TMP", t).env("TMPDIR", t);
+    }
     cmd.args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -210,9 +214,22 @@ pub fn check_png(b: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// The name of the model tools' own folder inside a folder the user picks, so Set up never touches their other files.
+pub const OWN_FOLDER: &str = "Amazing3D model tools";
+
+/// The folder the model tools go in when the user picks one: an existing absolute folder, our own folder inside it.
+pub fn chosen_dir(folder: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(folder.trim());
+    if !p.is_absolute() || !p.is_dir() {
+        return Err("give the full path of an existing folder for the model tools".into());
+    }
+    Ok(p.join(OWN_FOLDER))
+}
+
 /// The model tools: where they live and what the app carries for them.
+#[derive(Clone)]
 pub struct Tools {
-    /// <data>/model-tools: the environment and its state file.
+    /// <data>/model-tools, or our own folder inside one the user picked: the environment, its state file and temp.
     pub dir: PathBuf,
     /// The app's model-tools folder (checks.json and the locks).
     pub kit: PathBuf,
@@ -238,6 +255,10 @@ impl Tools {
         )
         .map_err(|e| e.to_string())
     }
+    /// The model tools' own temporary folder, emptied at each setup.
+    fn tmp(&self) -> PathBuf {
+        self.dir.join("tmp")
+    }
     /// The environment's Python when set up, else None.
     pub fn python(&self) -> Option<PathBuf> {
         let p = venv_python(&self.dir.join("venv"));
@@ -250,6 +271,7 @@ impl Tools {
         let s = self.state();
         json!({
             "ready": self.python().is_some(),
+            "folder": self.dir.display().to_string(),
             "supported": lock_name().is_some(),
             "python": m["python"], "bpy": m["bpy"],
             "setUpAt": s["at"], "from": s["from"],
@@ -266,7 +288,7 @@ impl Tools {
             let mut args: Vec<String> = pre.iter().map(|s| s.to_string()).collect();
             args.push("-c".into());
             args.push("import sys;print(sys.executable);print('%d.%d'%sys.version_info[:2])".into());
-            let r = run_for(p, &args, &std::env::temp_dir(), 30).ok()?;
+            let r = run_for(p, &args, &std::env::temp_dir(), None, 30).ok()?;
             let mut l = r.out.lines().map(str::trim);
             let exe = l.next()?.to_string();
             (r.code == Some(0) && l.next()? == want).then(|| PathBuf::from(exe))
@@ -304,10 +326,11 @@ impl Tools {
         let base = self.base_python(named)?;
         let venv = self.dir.join("venv");
         let _ = std::fs::remove_dir_all(&venv);
+        let _ = std::fs::remove_dir_all(self.tmp());
         self.save_state(&json!({ "ready": false }))?;
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(self.tmp()).map_err(|e| e.to_string())?;
         let step = |prog: &Path, args: Vec<String>, what: &str| -> Result<(), String> {
-            let r = run_for(prog, &args, &self.dir, SETUP_SECONDS)?;
+            let r = run_for(prog, &args, &self.dir, Some(&self.tmp()), SETUP_SECONDS)?;
             if r.code != Some(0) {
                 return Err(format!("{what} failed: {}", r.said()));
             }
@@ -327,6 +350,7 @@ impl Tools {
                 "install",
                 "--disable-pip-version-check",
                 "--no-input",
+                "--no-cache-dir",
                 "--require-hashes",
                 "--no-deps",
                 "--only-binary",
@@ -346,6 +370,7 @@ impl Tools {
                 "import bpy, numpy, scipy, PIL, trimesh, skimage; print(bpy.app.version_string)".into(),
             ],
             &self.dir,
+            Some(&self.tmp()),
             300,
         )?;
         if r.code != Some(0) {
@@ -356,6 +381,7 @@ impl Tools {
             };
             return Err(format!("the model tools do not start: {}{hint}", r.said()));
         }
+        let _ = std::fs::remove_dir_all(self.tmp());
         self.save_state(&json!({
             "ready": true, "at": crate::updates::iso(crate::updates::now_ms()),
             "from": base.display().to_string(), "bpy": last_line(&r.out),
@@ -414,7 +440,7 @@ impl Tools {
                     let mut all = vec![script.display().to_string()];
                     all.extend(args);
                     let secs = c["seconds"].as_u64().unwrap_or(600);
-                    match run_for(&py, &all, model_dir, secs) {
+                    match run_for(&py, &all, model_dir, Some(&self.tmp()), secs) {
                         Ok(r) => {
                             row["result"] = json!(r.verdict());
                             row["said"] = json!(if r.code.is_none() {
@@ -570,6 +596,16 @@ mod tests {
             (fault.verdict(), fault.said().as_str()),
             ("fault", "limbcheck: FAIL: 10 of 18")
         );
+    }
+
+    #[test]
+    fn a_picked_folder_must_be_real_and_gets_our_own_folder() {
+        let d = std::env::temp_dir().join(format!("a3d-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(chosen_dir(&d.display().to_string()).unwrap(), d.join(OWN_FOLDER));
+        assert!(chosen_dir("relative/folder").is_err());
+        assert!(chosen_dir(&d.join("not-there").display().to_string()).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

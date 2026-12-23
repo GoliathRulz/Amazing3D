@@ -3,6 +3,12 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.2.1 (2026-12-23)
+
+- The model tools can live on any drive: Models, Checks, **Folder for the model tools**. The app makes its own folder
+  inside the one you name and keeps its temporary files there, with no download cache, so nothing of the 1.2 GB lands
+  on the system drive. Set up again moves them; the old copy is removed once the new one works.
+
 ## 1.2.0 (2026-12-23)
 
 - Check a model against its art, inside the app (desktop): Models, Checks. Six checks look for loose pieces, holes in

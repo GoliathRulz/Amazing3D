@@ -157,9 +157,13 @@ does not apply, on its files as they are now.
 
 1. Press **Models**. Under **Checks**, press **Set up model tools**. The app finds Python 3.13 itself; if it can't,
    type the full path of its python program and press Set up again.
-2. Wait a few minutes. Every file is checked against the fingerprint (SHA-256) written into the app before it is used.
+2. To keep the 1.2 GB off your system drive, type the full path of an existing folder, for example `D:\Tools`, in
+   **Folder for the model tools**. The app makes its own folder, `Amazing3D model tools`, inside it, and keeps its
+   temporary files there too. Leave it empty to use the app's data folder.
+3. Wait a few minutes. Every file is checked against the fingerprint (SHA-256) written into the app before it is used.
 
-You should see: "Model tools are set up", with the Python and Blender versions.
+You should see: "Model tools are set up", with the Python and Blender versions and the folder they are in. To move
+them later, type another folder and press **Set up again**: the old copy is removed once the new one works.
 
 **Check a model.**
 
@@ -190,5 +194,6 @@ The web edition shows the Checks section with a note: the checks run in the desk
 | "refresh the page and try again" | The page's session token is old: reload the page. |
 | "no Python 3.13 was found" at Set up | Install Python 3.13 from python.org, or type the full path of its python program. |
 | "the model tools do not start" on Windows | Windows may have blocked Blender's files (Smart App Control). Do not turn that protection off: run the checks on another computer, or ask for help. |
+| Not enough room on your system drive for the model tools | Type a folder on another drive in **Folder for the model tools** and press Set up again. |
 | A check says "Could not run" | Read what it said; run the checks again. If it stays, send the words to support. |
 | Mark done stays grey | A check found a fault, or the results are older than the files: fix it and run the checks again. |
