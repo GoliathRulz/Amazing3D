@@ -145,6 +145,40 @@ Five wrong passwords lock that address out for a while.
 Your models, the Bin, your settings, your account and the record of changes live in the app's data folder, apart
 from the program. A restart, an update and a roll back keep all of them; the app's tests prove it on every change.
 
+## Lesson 12. Check a model against its art (desktop app)
+
+The checks look at your model the way a reviewer would: nothing floating loose, no holes in the skin, no faces pulled
+long and thin, a four-legged model's back legs joined to the body, the outline lying over the art from the front, side
+and back, and arms and legs as long and thick as drawn. A model can be marked **done** only when every check passes or
+does not apply, on its files as they are now.
+
+**Set up once.** The checks run on Python 3.13 with Blender's own module (bpy 5.3.1) and a few libraries, about
+1.2 GB. Install Python 3.13 from python.org if you have none.
+
+1. Press **Models**. Under **Checks**, press **Set up model tools**. The app finds Python 3.13 itself; if it can't,
+   type the full path of its python program and press Set up again.
+2. Wait a few minutes. Every file is checked against the fingerprint (SHA-256) written into the app before it is used.
+
+You should see: "Model tools are set up", with the Python and Blender versions.
+
+**Check a model.**
+
+1. Pick the **Model**.
+2. Give its art views as `.png` pictures: **Front**, **Side**, **Back**. If the side view shows the character's right
+   side, tick **The side view shows the character's right side**.
+3. Press **Run checks**. Each check takes up to a few minutes.
+
+You should see one row per check, each with its verdict in words: **Passed**, **Fault**, **Does not apply** (for
+example, the back-leg check on a two-legged model) or **Could not run**, what the check said, and its pictures beside
+the art. In the outline pictures the art is red, the model blue and where they agree grey.
+
+4. Fix what a check found and run the checks again. When every row is Passed or Does not apply, **Mark done** lights
+   up. A model marked done says "(done)" in the list; **Not done** takes the mark off.
+
+Change any file of the model, or its art, and the last results go stale: run the checks again before Mark done.
+
+The web edition shows the Checks section with a note: the checks run in the desktop app for now.
+
 ## When something goes wrong
 
 | What you see | What to do |
@@ -154,3 +188,7 @@ from the program. A restart, an update and a roll back keep all of them; the app
 | Security shows the date of an old scan | The last scan could not reach OSV.dev; it tries again, or press Scan now. |
 | Sign-in refused with a correct code | The code was already used; wait for the next one. |
 | "refresh the page and try again" | The page's session token is old: reload the page. |
+| "no Python 3.13 was found" at Set up | Install Python 3.13 from python.org, or type the full path of its python program. |
+| "the model tools do not start" on Windows | Windows may have blocked Blender's files (Smart App Control). Do not turn that protection off: run the checks on another computer, or ask for help. |
+| A check says "Could not run" | Read what it said; run the checks again. If it stays, send the words to support. |
+| Mark done stays grey | A check found a fault, or the results are older than the files: fix it and run the checks again. |

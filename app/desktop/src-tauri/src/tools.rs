@@ -1,0 +1,640 @@
+//! Model tools and model checks: the rules pack's Python checks (checks/), run on the person's own models with a
+//! Python the app sets up once, so a model is checked against its art before it counts as done.
+//!
+//! SETTING UP. The checks need Python 3.13 with Blender's bpy module and a few libraries. Setting up makes a private
+//! Python environment under <data>/model-tools/venv from a Python 3.13 already on the computer (the one the person
+//! names, else the Windows py launcher, else python3.13 on the PATH) and installs the exact packages in the app's lock
+//! file for this system (model-tools/lock-<system>.txt). pip runs with --require-hashes, --no-deps and
+//! --only-binary, so every file is checked against the SHA-256 in the lock before it is used and nothing is built
+//! or fetched that the lock does not name. Nothing is set up until the person presses Set up.
+//!
+//! CHECKING. Only the checks in model-tools/checks.json run, each with its fixed arguments filled from the model's
+//! own files (never from anything typed), with no shell, a time limit, and its output cut to the last 64 KB. Exit 0 is
+//! a pass, 1 or 3 a fault, 2 a check that does not apply (or a view it needs is missing); anything else is a check
+//! that could not run. The results go in the model's folder (checks.json) with the time and each file's hash, so a
+//! changed file makes them stale.
+//!
+//! DONE. A model is marked done only when every check passed or does not apply, on the files it has now.
+//! Works with: lib.rs (the tools_* and checks_* commands), project.rs (the models folder, art views), app/shell.
+//! Flow: status() says what is set up; setup() makes the environment; run() runs the checks for one model and writes
+//! its results; done() reads them back and marks the library entry.
+
+use serde_json::{json, Value};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The art views a model can have, and the largest art picture kept.
+pub const VIEWS: [&str; 3] = ["front", "side", "back"];
+pub const MAX_ART: usize = 30 * 1024 * 1024;
+/// The most of a check's output kept, and how long setting up may take.
+const MAX_OUT: usize = 64 * 1024;
+const SETUP_SECONDS: u64 = 60 * 60;
+
+/// The lock file for this computer's system, or None where no lock exists.
+pub fn lock_name() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("lock-windows-x64.txt"),
+        ("linux", "x86_64") => Some("lock-linux-x64.txt"),
+        ("macos", "aarch64") => Some("lock-macos-arm64.txt"),
+        _ => None,
+    }
+}
+
+/// The Python inside the environment, by system.
+fn venv_python(venv: &Path) -> PathBuf {
+    if cfg!(windows) {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// How a program ended: its exit code (None when stopped for running too long) and the end of its output.
+pub struct Ran {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
+}
+
+impl Ran {
+    /// What the person reads: the last line printed, else the last error line.
+    pub fn said(&self) -> String {
+        let l = last_line(&self.out);
+        if l.is_empty() {
+            last_line(&self.err)
+        } else {
+            l
+        }
+    }
+    /// The check's verdict: a Python crash (a traceback) is a check that could not run, whatever its exit code.
+    pub fn verdict(&self) -> &'static str {
+        if self.err.contains("Traceback (most recent call last)") {
+            "error"
+        } else {
+            verdict(self.code)
+        }
+    }
+}
+
+/// Runs a program with the given arguments, no shell, in the given folder, for at most the given seconds.
+pub fn run_for(program: &Path, args: &[String], dir: &Path, seconds: u64) -> Result<Ran, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONNOUSERSITE", "1");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console window flashes up for each check
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{} could not start: {e}", program.display()))?;
+    let mut so = child.stdout.take().expect("stdout is piped");
+    let mut se = child.stderr.take().expect("stderr is piped");
+    let a = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = so.read_to_end(&mut b);
+        b
+    });
+    let b = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = se.read_to_end(&mut b);
+        b
+    });
+    let start = Instant::now();
+    let code = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st.code().or(Some(-1));
+        }
+        if start.elapsed() > Duration::from_secs(seconds) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let tail = |v: Vec<u8>| String::from_utf8_lossy(&v[v.len().saturating_sub(MAX_OUT)..]).into_owned();
+    Ok(Ran {
+        code,
+        out: tail(a.join().unwrap_or_default()),
+        err: tail(b.join().unwrap_or_default()),
+    })
+}
+
+/// The last line a check printed that has words on it: what the person reads.
+pub fn last_line(out: &str) -> String {
+    out.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(300)
+        .collect()
+}
+
+/// What an exit code means for a check: pass, fault, n/a (does not apply) or error.
+pub fn verdict(code: Option<i32>) -> &'static str {
+    match code {
+        Some(0) => "pass",
+        Some(1) | Some(3) => "fault",
+        Some(2) => "n/a",
+        _ => "error",
+    }
+}
+
+/// Fills a check's arguments: {model}, {out}, {sideturn} and the views. An argument that starts with ? is left out
+/// when a view it names is missing. Returns None when a view the check needs is missing.
+pub fn fill_args(
+    check: &Value,
+    model: &Path,
+    out: &Path,
+    art: &[(String, PathBuf)],
+    side_turn: u32,
+) -> Option<Vec<String>> {
+    let view = |v: &str| art.iter().find(|(n, _)| n == v).map(|(_, p)| p.display().to_string());
+    for need in check["needs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        view(need)?;
+    }
+    let mut args = Vec::new();
+    'arg: for a in check["args"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let (optional, a) = match a.strip_prefix('?') {
+            Some(rest) => (true, rest),
+            None => (false, a),
+        };
+        let mut s = a
+            .replace("{model}", &model.display().to_string())
+            .replace("{out}", &out.display().to_string())
+            .replace("{sideturn}", &side_turn.to_string());
+        for v in VIEWS {
+            let key = format!("{{{v}}}");
+            if s.contains(&key) {
+                match view(v) {
+                    Some(p) => s = s.replace(&key, &p),
+                    None if optional => continue 'arg,
+                    None => return None,
+                }
+            }
+        }
+        args.push(s);
+    }
+    Some(args)
+}
+
+/// Errs unless the bytes are a PNG picture of a sensible size.
+pub fn check_png(b: &[u8]) -> Result<(), String> {
+    if b.len() < 24 || &b[0..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
+        return Err("an art view is a .png picture".into());
+    }
+    if b.len() > MAX_ART {
+        return Err("an art view may be at most 30 MB".into());
+    }
+    let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
+    let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
+    if !(64..=8192).contains(&w) || !(64..=8192).contains(&h) {
+        return Err("an art view is 64 to 8192 pixels on each side".into());
+    }
+    Ok(())
+}
+
+/// The model tools: where they live and what the app carries for them.
+pub struct Tools {
+    /// <data>/model-tools: the environment and its state file.
+    pub dir: PathBuf,
+    /// The app's model-tools folder (checks.json and the locks).
+    pub kit: PathBuf,
+    /// The rules folder in use, whose checks/ the checks run from.
+    pub rules: PathBuf,
+}
+
+impl Tools {
+    /// The list of checks the app carries.
+    pub fn manifest(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.kit.join("checks.json")).unwrap_or_default()).unwrap_or(Value::Null)
+    }
+    /// Reads the setup state file, or an empty object when there is none.
+    fn state(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.dir.join("state.json")).unwrap_or_default()).unwrap_or(json!({}))
+    }
+    /// Writes the setup state file into the model tools' folder.
+    fn save_state(&self, v: &Value) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::write(
+            self.dir.join("state.json"),
+            serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())
+    }
+    /// The environment's Python when set up, else None.
+    pub fn python(&self) -> Option<PathBuf> {
+        let p = venv_python(&self.dir.join("venv"));
+        (self.state()["ready"] == true && p.is_file()).then_some(p)
+    }
+
+    /// What the bar shows: set up or not, the versions, and what is needed.
+    pub fn status(&self) -> Value {
+        let m = self.manifest();
+        let s = self.state();
+        json!({
+            "ready": self.python().is_some(),
+            "supported": lock_name().is_some(),
+            "python": m["python"], "bpy": m["bpy"],
+            "setUpAt": s["at"], "from": s["from"],
+            "checks": m["checks"].as_array().into_iter().flatten()
+                .map(|c| json!({ "id": c["id"], "name": c["name"], "what": c["what"], "needs": c["needs"] }))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    /// Finds a Python 3.13 to make the environment from: the named one, else the py launcher's, else one on the PATH.
+    fn base_python(&self, named: Option<&str>) -> Result<PathBuf, String> {
+        let want = self.manifest()["python"].as_str().unwrap_or("3.13").to_string();
+        let probe = |p: &Path, pre: &[&str]| -> Option<PathBuf> {
+            let mut args: Vec<String> = pre.iter().map(|s| s.to_string()).collect();
+            args.push("-c".into());
+            args.push("import sys;print(sys.executable);print('%d.%d'%sys.version_info[:2])".into());
+            let r = run_for(p, &args, &std::env::temp_dir(), 30).ok()?;
+            let mut l = r.out.lines().map(str::trim);
+            let exe = l.next()?.to_string();
+            (r.code == Some(0) && l.next()? == want).then(|| PathBuf::from(exe))
+        };
+        if let Some(n) = named.map(str::trim).filter(|n| !n.is_empty()) {
+            let p = PathBuf::from(n);
+            let file = p.file_name().and_then(|f| f.to_str()).unwrap_or("").to_lowercase();
+            if !p.is_absolute() || !p.is_file() || !file.starts_with("python") {
+                return Err("name the full path of a python program, such as C:\\Python313\\python.exe".into());
+            }
+            return probe(&p, &[]).ok_or_else(|| format!("that Python is not version {want}"));
+        }
+        if cfg!(windows) {
+            if let Some(p) = probe(Path::new("py"), &[&format!("-{want}")]) {
+                return Ok(p);
+            }
+        }
+        for n in [format!("python{want}"), "python3".into(), "python".into()] {
+            if let Some(p) = probe(Path::new(&n), &[]) {
+                return Ok(p);
+            }
+        }
+        Err(format!(
+            "no Python {want} was found: install Python {want} from python.org, or name its python program here"
+        ))
+    }
+
+    /// Makes the environment and installs the locked packages. Long: run it off the main thread.
+    pub fn setup(&self, named: Option<&str>) -> Result<Value, String> {
+        let lock = lock_name().ok_or("model tools are not offered on this system yet")?;
+        let lock = self.kit.join(lock);
+        if !lock.is_file() {
+            return Err("the app's lock file for this system is missing".into());
+        }
+        let base = self.base_python(named)?;
+        let venv = self.dir.join("venv");
+        let _ = std::fs::remove_dir_all(&venv);
+        self.save_state(&json!({ "ready": false }))?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let step = |prog: &Path, args: Vec<String>, what: &str| -> Result<(), String> {
+            let r = run_for(prog, &args, &self.dir, SETUP_SECONDS)?;
+            if r.code != Some(0) {
+                return Err(format!("{what} failed: {}", r.said()));
+            }
+            Ok(())
+        };
+        step(
+            &base,
+            vec!["-m".into(), "venv".into(), venv.display().to_string()],
+            "making the environment",
+        )?;
+        let py = venv_python(&venv);
+        step(
+            &py,
+            [
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--no-input",
+                "--require-hashes",
+                "--no-deps",
+                "--only-binary",
+                ":all:",
+                "-r",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([lock.display().to_string()])
+            .collect(),
+            "installing the model tools",
+        )?;
+        let r = run_for(
+            &py,
+            &[
+                "-c".into(),
+                "import bpy, numpy, scipy, PIL, trimesh, skimage; print(bpy.app.version_string)".into(),
+            ],
+            &self.dir,
+            300,
+        )?;
+        if r.code != Some(0) {
+            let hint = if cfg!(windows) && r.err.contains("DLL") {
+                " (Windows may have blocked Blender's files: see Help, Model checks)"
+            } else {
+                ""
+            };
+            return Err(format!("the model tools do not start: {}{hint}", r.said()));
+        }
+        self.save_state(&json!({
+            "ready": true, "at": crate::updates::iso(crate::updates::now_ms()),
+            "from": base.display().to_string(), "bpy": last_line(&r.out),
+        }))?;
+        Ok(self.status())
+    }
+
+    /// Runs every check on one model and writes its results to the model's checks.json.
+    pub fn run(&self, model_dir: &Path, entry: &str) -> Result<Value, String> {
+        let py = self
+            .python()
+            .ok_or("set up the model tools first (Models, Checks, Set up)")?;
+        let model = model_dir.join(entry);
+        if !model.is_file() {
+            return Err("the model's Original file is missing".into());
+        }
+        let art: Vec<(String, PathBuf)> = VIEWS
+            .iter()
+            .map(|v| (v.to_string(), model_dir.join("art").join(format!("{v}.png"))))
+            .filter(|(_, p)| p.is_file())
+            .collect();
+        let side_turn = if art_settings(model_dir)["sideRight"] == true {
+            270
+        } else {
+            90
+        };
+        let shots = model_dir.join("checks");
+        let _ = std::fs::remove_dir_all(&shots);
+        let mut rows = Vec::new();
+        for c in self.manifest()["checks"].as_array().into_iter().flatten() {
+            let id = c["id"].as_str().unwrap_or("check");
+            let script = self.rules.join(c["script"].as_str().unwrap_or(""));
+            let out = shots.join(format!("run-{id}"));
+            let mut row = json!({ "id": id, "name": c["name"], "what": c["what"] });
+            match fill_args(c, &model, &out, &art, side_turn) {
+                None => {
+                    row["result"] = json!("n/a");
+                    row["said"] = json!(format!(
+                        "needs the {} art view",
+                        c["needs"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .filter(|v| !art.iter().any(|(n, _)| n == v))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                Some(_) if !script.is_file() => {
+                    row["result"] = json!("error");
+                    row["said"] = json!("this rules pack has no such check: update the rules");
+                }
+                Some(args) => {
+                    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+                    let mut all = vec![script.display().to_string()];
+                    all.extend(args);
+                    let secs = c["seconds"].as_u64().unwrap_or(600);
+                    match run_for(&py, &all, model_dir, secs) {
+                        Ok(r) => {
+                            row["result"] = json!(r.verdict());
+                            row["said"] = json!(if r.code.is_none() {
+                                format!("stopped after {secs} seconds")
+                            } else {
+                                r.said()
+                            });
+                        }
+                        Err(e) => {
+                            row["result"] = json!("error");
+                            row["said"] = json!(e);
+                        }
+                    }
+                    // the pictures move up beside the results as <check>-<name>.png: the page reads a model's
+                    // files at most two folders deep
+                    let mut pics: Vec<String> = Vec::new();
+                    for e in std::fs::read_dir(&out).into_iter().flatten().flatten() {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        let ok = n.ends_with(".png") && n.len() <= 60 && !n.starts_with('.');
+                        let to = format!("{id}-{n}");
+                        if ok && std::fs::rename(e.path(), shots.join(&to)).is_ok() {
+                            pics.push(to);
+                        }
+                    }
+                    pics.sort();
+                    let _ = std::fs::remove_dir_all(&out);
+                    if !pics.is_empty() {
+                        row["pictures"] = json!(pics);
+                    }
+                }
+            }
+            rows.push(row);
+        }
+        let res = json!({
+            "at": crate::updates::iso(crate::updates::now_ms()),
+            "files": fingerprint(model_dir),
+            "checks": rows,
+        });
+        std::fs::write(
+            model_dir.join("checks.json"),
+            serde_json::to_vec_pretty(&res).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(res)
+    }
+}
+
+/// A model's art settings (art/art.json): sideRight when its side view shows the character's right side.
+pub fn art_settings(model_dir: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(model_dir.join("art").join("art.json")).unwrap_or_default())
+        .unwrap_or(json!({}))
+}
+
+/// The SHA-256 of each model file and art view in a model's folder, to tell when results are stale.
+pub fn fingerprint(model_dir: &Path) -> Value {
+    let mut m = serde_json::Map::new();
+    let mut add = |rel: String, p: PathBuf| {
+        if let Ok(b) = std::fs::read(&p) {
+            m.insert(rel, json!(crate::updates::sha256(&b)));
+        }
+    };
+    for e in std::fs::read_dir(model_dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.ends_with(".glb") {
+            add(n, e.path());
+        }
+    }
+    for v in VIEWS {
+        add(format!("art/{v}.png"), model_dir.join("art").join(format!("{v}.png")));
+    }
+    add("art/art.json".into(), model_dir.join("art").join("art.json"));
+    Value::Object(m)
+}
+
+/// Reads a model's results and says whether it may be marked done: every check passed or does not apply, on its
+/// files as they are now. Returns the results with "current" and "clear" added.
+pub fn review(model_dir: &Path) -> Value {
+    let mut r: Value =
+        serde_json::from_slice(&std::fs::read(model_dir.join("checks.json")).unwrap_or_default()).unwrap_or(json!({}));
+    let current = r.is_object() && r["files"] == fingerprint(model_dir);
+    let rows = r["checks"].as_array().cloned().unwrap_or_default();
+    let clear = current && !rows.is_empty() && rows.iter().all(|c| c["result"] == "pass" || c["result"] == "n/a");
+    let ran_any = rows.iter().any(|c| c["result"] == "pass");
+    if let Some(o) = r.as_object_mut() {
+        o.insert("current".into(), json!(current));
+        o.insert("clear".into(), json!(clear && ran_any));
+    } else {
+        r = json!({ "current": false, "clear": false });
+    }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(args: &[&str], needs: &[&str]) -> Value {
+        json!({ "args": args, "needs": needs })
+    }
+
+    #[test]
+    fn arguments_come_from_the_models_own_files() {
+        let art = vec![("front".to_string(), PathBuf::from("/m/art/front.png"))];
+        let c = check(&["--", "{model}", "{out}", "front={front}", "?side={side}"], &["front"]);
+        let a = fill_args(&c, Path::new("/m/m.glb"), Path::new("/m/checks/x"), &art, 90).unwrap();
+        assert_eq!(a, vec!["--", "/m/m.glb", "/m/checks/x", "front=/m/art/front.png"]);
+        let need_side = check(&["{model}", "side={side}"], &["side"]);
+        assert!(fill_args(&need_side, Path::new("/m/m.glb"), Path::new("/o"), &art, 90).is_none());
+        let forced = check(&["side={side}"], &[]);
+        assert!(fill_args(&forced, Path::new("/m/m.glb"), Path::new("/o"), &art, 90).is_none());
+    }
+
+    #[test]
+    fn exit_codes_read_as_the_kit_writes_them() {
+        assert_eq!(verdict(Some(0)), "pass");
+        assert_eq!(verdict(Some(1)), "fault");
+        assert_eq!(verdict(Some(3)), "fault");
+        assert_eq!(verdict(Some(2)), "n/a");
+        assert_eq!(verdict(Some(-1)), "error");
+        assert_eq!(verdict(None), "error");
+        assert_eq!(
+            last_line("a\nlayover: FAIL: front 0.92\n\n"),
+            "layover: FAIL: front 0.92"
+        );
+        let crash = Ran {
+            code: Some(1),
+            out: String::new(),
+            err: "Traceback (most recent call last):\n  x\nKeyError: 'a'".into(),
+        };
+        assert_eq!((crash.verdict(), crash.said().as_str()), ("error", "KeyError: 'a'"));
+        let fault = Ran {
+            code: Some(3),
+            out: "limbcheck: FAIL: 10 of 18\n".into(),
+            err: "a warning\n".into(),
+        };
+        assert_eq!(
+            (fault.verdict(), fault.said().as_str()),
+            ("fault", "limbcheck: FAIL: 10 of 18")
+        );
+        let crash = Ran {
+            code: Some(1),
+            out: String::new(),
+            err: "Traceback (most recent call last):\n  x\nKeyError: 'a'".into(),
+        };
+        assert_eq!(crash.verdict(), "error");
+        assert_eq!(crash.said(), "KeyError: 'a'");
+        let fault = Ran {
+            code: Some(3),
+            out: "limbcheck: FAIL: 10 of 18\n".into(),
+            err: "a warning\n".into(),
+        };
+        assert_eq!(
+            (fault.verdict(), fault.said().as_str()),
+            ("fault", "limbcheck: FAIL: 10 of 18")
+        );
+    }
+
+    #[test]
+    fn only_a_real_png_is_kept_as_art() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(512u32.to_be_bytes());
+        png.extend(768u32.to_be_bytes());
+        assert!(check_png(&png).is_ok());
+        assert!(check_png(b"GIF89a not a png at all......").is_err());
+        let mut tiny = png.clone();
+        tiny[16..20].copy_from_slice(&8u32.to_be_bytes());
+        assert!(check_png(&tiny).is_err());
+    }
+
+    #[test]
+    fn done_needs_current_results_with_no_fault() {
+        let d = std::env::temp_dir().join(format!("a3d-review-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("art")).unwrap();
+        std::fs::write(d.join("m.glb"), b"one").unwrap();
+        let write = |rows: Value| {
+            let r = json!({ "files": fingerprint(&d), "checks": rows });
+            std::fs::write(d.join("checks.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+        };
+        write(json!([{ "result": "pass" }, { "result": "n/a" }]));
+        assert_eq!(review(&d)["clear"], true);
+        write(json!([{ "result": "pass" }, { "result": "fault" }]));
+        assert_eq!(review(&d)["clear"], false);
+        write(json!([{ "result": "n/a" }]));
+        assert_eq!(review(&d)["clear"], false, "nothing that applies was checked");
+        write(json!([{ "result": "pass" }]));
+        std::fs::write(d.join("m.glb"), b"changed").unwrap();
+        let r = review(&d);
+        assert_eq!(r["current"], false);
+        assert_eq!(r["clear"], false);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// With A3D_TEST_VENV (a Python 3.13 environment holding the locked packages) and A3D_TEST_MODEL (a folder with
+    /// m.glb and art/front.png, side.png, back.png), runs the real checks: every one ends in a verdict, none in error.
+    #[test]
+    fn the_real_checks_run_on_a_real_model() {
+        let (Ok(venv), Ok(model)) = (std::env::var("A3D_TEST_VENV"), std::env::var("A3D_TEST_MODEL")) else {
+            return;
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let d = std::env::temp_dir().join(format!("a3d-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&venv, d.join("venv")).unwrap();
+        std::fs::write(d.join("state.json"), r#"{"ready":true}"#).unwrap();
+        let t = Tools {
+            dir: d.clone(),
+            kit: root.join("app/model-tools"),
+            rules: root.clone(),
+        };
+        let r = t.run(Path::new(&model), "m.glb").unwrap();
+        let rows = r["checks"].as_array().unwrap();
+        assert_eq!(rows.len(), t.manifest()["checks"].as_array().unwrap().len());
+        for c in rows {
+            eprintln!("{} {} {}", c["id"], c["result"], c["said"]);
+            assert_ne!(c["result"], "error", "{c}");
+        }
+        assert_eq!(review(Path::new(&model))["current"], true);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

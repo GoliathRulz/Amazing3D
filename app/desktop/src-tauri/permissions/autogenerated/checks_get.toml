@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-checks-get"
+description = "Enables the checks_get command without any pre-configured scope."
+commands.allow = ["checks_get"]
+
+[[permission]]
+identifier = "deny-checks-get"
+description = "Denies the checks_get command without any pre-configured scope."
+commands.deny = ["checks_get"]

@@ -13,6 +13,7 @@
 
 mod project;
 mod serve;
+mod tools;
 mod updates;
 
 use serde_json::{json, Value};
@@ -31,6 +32,8 @@ struct App {
     next_window: AtomicU32,
     /// One install at a time.
     busy: AtomicBool,
+    /// One model-tools job (setting up, or a model's checks) at a time.
+    tools_busy: AtomicBool,
     /// The studio's Bin calls carry this as their bearer token (made at start, never saved).
     bin_token: String,
 }
@@ -76,6 +79,7 @@ fn state_of(app: &AppHandle) -> Value {
             "folder": a.paths.project().to_string_lossy(),
             "categories": lib["categories"].as_array().into_iter().flatten().map(|c| json!({ "id": c["id"], "name": c["name"] })).collect::<Vec<_>>(),
             "count": lib["items"].as_array().map(|i| i.len()).unwrap_or(0),
+            "items": lib["items"].as_array().into_iter().flatten().map(|it| json!({ "id": it["id"], "name": it["name"], "done": it["done"] })).collect::<Vec<_>>(),
         },
     })
 }
@@ -254,6 +258,115 @@ fn models_add(
     let mut st = state_of(&app);
     st["added"] = json!({ "id": it["id"], "name": it["name"] });
     Ok(st)
+}
+
+/// The model tools for this app: its manifest and locks, the environment under the data folder, and the checks the
+/// app carries.
+fn tools_of(a: &App) -> tools::Tools {
+    tools::Tools {
+        dir: a.paths.data.join("model-tools"),
+        kit: a.paths.bundle.join("model-tools"),
+        rules: a.paths.bundle.clone(),
+    }
+}
+
+/// Model checks' state: whether the model tools are set up, and the checks they run.
+#[tauri::command]
+fn tools_status(app: AppHandle) -> Value {
+    tools_of(&app.state::<App>()).status()
+}
+
+/// Set up: makes the model tools' environment from a Python 3.13 (the named one, else one found), installing only the
+/// locked, hash-checked packages. Takes minutes; one model-tools job at a time.
+#[tauri::command]
+async fn tools_setup(app: AppHandle, python: Option<String>) -> Result<Value, String> {
+    let h = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = h.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        tools_of(&a).setup(python.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One art view of a model, sent as raw bytes with the model's id and the view in headers.
+#[tauri::command]
+fn model_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the picture as bytes".into());
+    };
+    let h = |k: &str| {
+        request
+            .headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string()
+    };
+    let (id, view) = (h("a3d-model"), h("a3d-view"));
+    let p = project::Project::new(app.state::<App>().paths.project());
+    p.put_art(&id, &view, bytes).map_err(|e| e.1)?;
+    checks_get(app, id)
+}
+
+/// Saves which way the model's side view faces, and returns its check results (now stale if they used the side).
+#[tauri::command]
+fn model_art_side(app: AppHandle, id: String, side_right: bool) -> Result<Value, String> {
+    project::Project::new(app.state::<App>().paths.project())
+        .put_art_settings(&id, side_right)
+        .map_err(|e| e.1)?;
+    checks_get(app, id)
+}
+
+/// A model's last check results, with whether they still match its files and whether it may be marked done.
+#[tauri::command]
+fn checks_get(app: AppHandle, id: String) -> Result<Value, String> {
+    let (dir, _) = project::Project::new(app.state::<App>().paths.project())
+        .find(&id)
+        .map_err(|e| e.1)?;
+    let mut r = tools::review(&dir);
+    r["sideRight"] = json!(tools::art_settings(&dir)["sideRight"] == true);
+    r["art"] = json!(tools::VIEWS
+        .iter()
+        .filter(|v| dir.join("art").join(format!("{v}.png")).is_file())
+        .collect::<Vec<_>>());
+    Ok(r)
+}
+
+/// Run checks: runs every check on one model with the model tools; one model-tools job at a time.
+#[tauri::command]
+async fn checks_run(app: AppHandle, id: String) -> Result<Value, String> {
+    let h = app.clone();
+    let i = id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = h.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        let (dir, entry) = project::Project::new(a.paths.project()).find(&i).map_err(|e| e.1)?;
+        tools_of(&a).run(&dir, &entry)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    checks_get(app, id)
+}
+
+/// Mark done: only when the model's checks passed (or do not apply) on its files as they are now. Not done clears it.
+#[tauri::command]
+fn model_done(app: AppHandle, id: String, done: bool) -> Result<Value, String> {
+    let p = project::Project::new(app.state::<App>().paths.project());
+    if done {
+        let (dir, _) = p.find(&id).map_err(|e| e.1)?;
+        let r = tools::review(&dir);
+        if r["clear"] != true {
+            return Err(if r["current"] == true {
+                "not every check passed: fix the model and run the checks again".into()
+            } else {
+                "run the checks on the model's files as they are now first".into()
+            });
+        }
+    }
+    let today = updates::iso(updates::now_ms())[..10].to_string();
+    p.set_done(&id, done, &today).map_err(|e| e.1)
 }
 
 /// Opens the project folder (the models and library.json) in the system's file manager.
@@ -504,6 +617,7 @@ pub fn run() {
                 paths,
                 next_window: AtomicU32::new(next),
                 busy: AtomicBool::new(false),
+                tools_busy: AtomicBool::new(false),
                 bin_token: fresh_token(),
             });
             for l in &windows {
@@ -533,7 +647,14 @@ pub fn run() {
             models_upload,
             models_add,
             project_open,
-            rules_rollback
+            rules_rollback,
+            tools_status,
+            tools_setup,
+            model_art,
+            model_art_side,
+            checks_get,
+            checks_run,
+            model_done
         ])
         .run(tauri::generate_context!())
         .expect("Amazing3D could not start");

@@ -18,6 +18,13 @@ fn main() {
             "models_add",
             "project_open",
             "rules_rollback",
+            "tools_status",
+            "tools_setup",
+            "model_art",
+            "model_art_side",
+            "checks_get",
+            "checks_run",
+            "model_done",
         ])),
     )
     .expect("tauri build script");

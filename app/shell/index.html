@@ -50,6 +50,27 @@
     <div class="row"><button type="submit" class="go" id="m-add">Add to the library</button></div>
   </form>
   <p class="msg" id="m-msg" role="status"></p>
+  <section id="mc" aria-labelledby="mc-title">
+    <h3 id="mc-title">Checks</h3>
+    <p class="muted" id="mc-tools"></p>
+    <div class="row" id="mc-setup-row" hidden>
+      <input type="text" id="mc-python" placeholder="Python 3.13 program (optional)" aria-label="Python 3.13 program (optional)">
+      <button type="button" id="mc-setup">Set up model tools</button>
+    </div>
+    <div id="mc-body" hidden>
+      <label>Model <select id="mc-model"></select></label>
+      <fieldset class="art"><legend>Art views (.png)</legend>
+        <label>Front <input type="file" id="mc-front" accept=".png,image/png"></label>
+        <label>Side <input type="file" id="mc-side" accept=".png,image/png"></label>
+        <label>Back <input type="file" id="mc-back" accept=".png,image/png"></label>
+        <label class="check"><input type="checkbox" id="mc-sideright"> The side view shows the character's right side</label>
+      </fieldset>
+      <div class="row"><button type="button" class="go" id="mc-run">Run checks</button><button type="button" id="mc-done">Mark done</button><button type="button" id="mc-undone" hidden>Not done</button></div>
+      <p class="muted" id="mc-when"></p>
+      <ol id="mc-list" class="checks"></ol>
+    </div>
+    <p class="msg" id="mc-msg" role="status"></p>
+  </section>
   <div class="row"><button type="button" id="m-open" hidden>Open project folder</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
@@ -70,7 +91,7 @@
 <dialog id="d-help" aria-labelledby="h-title">
   <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
-    <details id="h-walk"><summary>Walkthrough: every feature in eleven short lessons</summary>
+    <details id="h-walk"><summary>Walkthrough: every feature in twelve short lessons</summary>
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
@@ -83,6 +104,7 @@
         <li><b>Account</b> (web edition). Change password; Set up codes with an authenticator app; Recent sign-ins and changes; Sign out. A code works once.</li>
         <li><b>Windows</b> (desktop app). New window opens another; each comes back where you left it.</li>
         <li><b>Your data is kept.</b> Models, the Bin, settings and your account stay through a restart, an update and a roll back.</li>
+        <li><b>Check a model against its art</b> (desktop app). Models, Checks: Set up model tools once, pick the model, give its front, side and back art as .png, Run checks. Each check says Passed, Fault, Does not apply or Could not run, with its pictures. Mark done only lights up when every check passed or does not apply on the files as they are now.</li>
       </ol>
       <p class="muted">The full walkthrough, with what you should see at each step, is WALKTHROUGH.md in the app folder of the <a href="https://github.com/GoliathRulz/Amazing3D/blob/main/app/WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Amazing3D repository</a>. The studio's How to Use covers every workspace in depth.</p>
     </details>

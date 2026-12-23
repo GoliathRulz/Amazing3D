@@ -1,0 +1,94 @@
+{
+ "about": "The model checks the app runs (Models, Checks). Each runs one script from the rules pack's checks/ folder with the model tools' Python, with the arguments below and nothing else: {model} is the model's Original .glb, {front} {side} {back} its art views, {out} a fresh folder for the pictures a check makes. An argument that starts with ? is left out when the view it names is missing. Exit 0 passes, 1 or 3 is a fault, 2 means the check does not apply to this model or a view it needs is missing; anything else, or running past the time limit, is a check that could not run. The last line the check prints is what the person reads. {sideturn} is 90, or 270 when the side view shows the character's right side (the model's art settings).",
+ "python": "3.13",
+ "bpy": "5.3.1",
+ "checks": [
+  {
+   "id": "loose",
+   "name": "Loose pieces",
+   "what": "Every part is joined to the body: nothing floats free.",
+   "script": "checks/loosecheck.py",
+   "args": [
+    "--",
+    "{model}"
+   ],
+   "needs": [],
+   "seconds": 300
+  },
+  {
+   "id": "holes",
+   "name": "Holes in the skin",
+   "what": "The body's skin is closed: no gaps you could see through.",
+   "script": "checks/skinholes.py",
+   "args": [
+    "{model}"
+   ],
+   "needs": [],
+   "seconds": 300
+  },
+  {
+   "id": "stretch",
+   "name": "Stretched faces",
+   "what": "No faces pulled long and thin, which show as streaks of paint.",
+   "script": "checks/stretchcheck.py",
+   "args": [
+    "--",
+    "{model}"
+   ],
+   "needs": [],
+   "seconds": 300
+  },
+  {
+   "id": "hind",
+   "name": "Back legs joined",
+   "what": "A four-legged model's back legs stay joined to the body as they move.",
+   "script": "checks/hindcheck.py",
+   "args": [
+    "{model}"
+   ],
+   "needs": [],
+   "seconds": 600
+  },
+  {
+   "id": "art",
+   "name": "Matches the art",
+   "what": "The model's outline from the front, side and back lies over the art's.",
+   "script": "checks/layover.py",
+   "args": [
+    "--",
+    "{model}",
+    "{out}",
+    "--art",
+    "front={front}",
+    "side={side}",
+    "back={back}",
+    "--turn",
+    "side={sideturn}"
+   ],
+   "needs": [
+    "front",
+    "side",
+    "back"
+   ],
+   "seconds": 600
+  },
+  {
+   "id": "limbs",
+   "name": "Arms and legs as drawn",
+   "what": "Arms, hands and legs are as long and thick as in the art.",
+   "script": "checks/limbcheck.py",
+   "args": [
+    "--",
+    "{model}",
+    "{out}",
+    "--art",
+    "front={front}",
+    "?side={side}"
+   ],
+   "needs": [
+    "front"
+   ],
+   "seconds": 600
+  }
+ ]
+}

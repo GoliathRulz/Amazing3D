@@ -25,6 +25,13 @@
         openProject: () => tauri.invoke('project_open'),
         rulesBack: () => tauri.invoke('rules_rollback'),
         openLink: (url) => tauri.invoke('open_link', { url }),
+        tools: () => tauri.invoke('tools_status'),
+        toolsSetup: (python) => tauri.invoke('tools_setup', { python: python || null }),
+        art: (id, view, bytes) => tauri.invoke('model_art', bytes, { headers: { 'a3d-model': id, 'a3d-view': view } }),
+        artSide: (id, sideRight) => tauri.invoke('model_art_side', { id, sideRight }),
+        checks: (id) => tauri.invoke('checks_get', { id }),
+        checksRun: (id) => tauri.invoke('checks_run', { id }),
+        done: (id, done) => tauri.invoke('model_done', { id, done }),
       }
     : {
         state: () => web('GET', '/app/api/state'),
@@ -577,6 +584,9 @@
     $('m-msg').textContent = '';
     paintModels();
     $('d-models').showModal();
+    paintChecks().catch((e) => {
+      $('mc-msg').textContent = err(e);
+    });
   };
   $('m-open').onclick = async () => {
     try {
@@ -619,6 +629,147 @@
       btn.disabled = false;
     }
   };
+
+  // ----- Models: checks against the art, and done -----
+  // What each verdict reads as: a word beside its mark, never colour alone.
+  const VERDICT = { pass: 'Passed', fault: 'Fault', 'n/a': 'Does not apply', error: 'Could not run' };
+  let tools = null;
+  // Shows whether the model tools are set up, the model list and the chosen model's last results.
+  async function paintChecks() {
+    $('mc-msg').textContent = '';
+    if (!api.tools) {
+      $('mc-tools').textContent =
+        'Model checks run in the desktop app: it checks each model against its art before it can be marked done.';
+      $('mc-setup-row').hidden = true;
+      $('mc-body').hidden = true;
+      return;
+    }
+    tools = await api.tools();
+    $('mc-tools').textContent = !tools.supported
+      ? 'Model checks are not offered on this system yet.'
+      : tools.ready
+        ? 'Model tools are set up (Python ' +
+          tools.python +
+          ', Blender ' +
+          tools.bpy +
+          '), set up ' +
+          when(tools.setUpAt) +
+          '.'
+        : 'Model checks need the model tools: Python ' +
+          tools.python +
+          ' with Blender ' +
+          tools.bpy +
+          ' and a few libraries, about 1.2 GB. Set up installs them once, each file checked against its fingerprint.';
+    $('mc-setup-row').hidden = !tools.supported || tools.ready;
+    $('mc-body').hidden = !tools.ready;
+    const sel = $('mc-model');
+    const was = sel.value;
+    sel.replaceChildren();
+    for (const it of (state.models && state.models.items) || []) {
+      const o = el('option', null, it.name + (it.done ? ' (done)' : ''));
+      o.value = it.id;
+      sel.append(o);
+    }
+    if (was && [...sel.options].some((o) => o.value === was)) sel.value = was;
+    if (tools.ready && sel.value) paintResults(await api.checks(sel.value));
+  }
+  // Shows one model's check results: each verdict in words, what it said, and its pictures.
+  function paintResults(r) {
+    const id = $('mc-model').value;
+    const list = $('mc-list');
+    list.replaceChildren();
+    $('mc-sideright').checked = !!r.sideRight;
+    const art = r.art || [];
+    $('mc-when').textContent =
+      (art.length ? 'Art views: ' + art.join(', ') + '. ' : 'No art views yet: add them above. ') +
+      (r.at
+        ? 'Last checked ' + when(r.at) + (r.current ? '.' : ', before the files changed: run the checks again.')
+        : 'Not checked yet.');
+    for (const c of r.checks || []) {
+      const li = el('li', 'check ' + String(c.result).replace('/', ''));
+      const h = el('h4', null, c.name + ': ');
+      h.append(el('b', null, VERDICT[c.result] || c.result));
+      li.append(h, el('p', 'muted', c.what), el('p', null, c.said));
+      for (const pic of c.pictures || []) {
+        const img = el('img');
+        img.src = '/assets/models/' + id + '/checks/' + pic + '?t=' + encodeURIComponent(r.at || '');
+        img.alt = c.name + ': ' + pic.replace(/\.png$/, '').replace(/-/g, ' ');
+        img.loading = 'lazy';
+        li.append(img);
+      }
+      list.append(li);
+    }
+    $('mc-done').disabled = !r.clear;
+    const item = ((state.models && state.models.items) || []).find((x) => x.id === id);
+    $('mc-undone').hidden = !(item && item.done);
+  }
+  $('mc-setup').onclick = async () => {
+    const b = $('mc-setup');
+    b.disabled = true;
+    $('mc-msg').textContent = 'Setting up the model tools. This downloads about 1.2 GB and takes several minutes...';
+    try {
+      await api.toolsSetup($('mc-python').value.trim());
+      await paintChecks();
+      $('mc-msg').textContent = 'Model tools are set up.';
+    } catch (e) {
+      $('mc-msg').textContent = 'Not set up: ' + err(e);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  $('mc-model').onchange = async () => {
+    try {
+      paintResults(await api.checks($('mc-model').value));
+    } catch (e) {
+      $('mc-msg').textContent = err(e);
+    }
+  };
+  for (const view of ['front', 'side', 'back'])
+    $('mc-' + view).onchange = async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      try {
+        if (f.size > 30 * 1024 * 1024) throw new Error(f.name + ' is over 30 MB');
+        paintResults(await api.art($('mc-model').value, view, new Uint8Array(await f.arrayBuffer())));
+        $('mc-msg').textContent = 'Kept the ' + view + ' view.';
+      } catch (e) {
+        $('mc-msg').textContent = 'Not kept: ' + err(e);
+      }
+      ev.target.value = '';
+    };
+  $('mc-sideright').onchange = async (ev) => {
+    try {
+      paintResults(await api.artSide($('mc-model').value, ev.target.checked));
+    } catch (e) {
+      $('mc-msg').textContent = err(e);
+    }
+  };
+  $('mc-run').onclick = async () => {
+    const b = $('mc-run');
+    b.disabled = true;
+    $('mc-msg').textContent = 'Running the checks. Each takes up to a few minutes...';
+    try {
+      paintResults(await api.checksRun($('mc-model').value));
+      $('mc-msg').textContent = 'Checks finished.';
+    } catch (e) {
+      $('mc-msg').textContent = 'Checks did not run: ' + err(e);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  // Marks the chosen model done (refused unless its checks are clear) or not done.
+  async function setDone(done) {
+    try {
+      await api.done($('mc-model').value, done);
+      await refresh();
+      await paintChecks();
+      $('mc-msg').textContent = done ? 'Marked done.' : 'No longer marked done.';
+    } catch (e) {
+      $('mc-msg').textContent = 'Not marked done: ' + err(e);
+    }
+  }
+  $('mc-done').onclick = () => setDone(true);
+  $('mc-undone').onclick = () => setDone(false);
 
   $('a-logout').onclick = async () => {
     try {

@@ -297,3 +297,49 @@ input[type='file'] {
 .finding.notice {
   border-left-color: var(--mut);
 }
+
+/* Models, Checks: one row per check, its verdict in words, its pictures beside the art */
+/* a row in the Checks section hides when the app says so, though .row sets its own display */
+#mc [hidden] {
+  display: none;
+}
+#mc {
+  border-top: 1px solid var(--mut);
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+}
+#mc fieldset.art {
+  border: 1px solid var(--mut);
+  padding: 0.5rem;
+  margin: 0.5rem 0;
+  min-width: 0;
+}
+#mc fieldset.art input[type='file'] {
+  max-width: 100%;
+}
+ol.checks {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+ol.checks li.check {
+  border-left: 4px solid var(--mut);
+  padding: 0.25rem 0.75rem;
+  margin: 0.5rem 0;
+}
+ol.checks li.check.pass {
+  border-left-color: var(--green);
+}
+ol.checks li.check.fault,
+ol.checks li.check.error {
+  border-left-color: var(--red);
+}
+ol.checks h4 {
+  margin: 0.25rem 0;
+}
+ol.checks img {
+  max-width: 45%;
+  max-height: 260px;
+  margin: 0.25rem 0.5rem 0.25rem 0;
+  background: #fff;
+}

@@ -319,6 +319,75 @@ impl Project {
         Ok(item)
     }
 
+    /// Finds one model of the library that is not in the Bin: its folder and its Original file's name.
+    pub fn find(&self, id: &str) -> Result<(PathBuf, String), Fail> {
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return fail(400, "unknown model");
+        }
+        if self.bin()?.contains_key(id) {
+            return fail(409, "that model is in the Bin: restore it first");
+        }
+        let lib = self.library();
+        let it = lib["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|it| it["id"] == id)
+            .ok_or(Fail(404, "unknown model".into()))?;
+        let entry = it["entry"].as_str().unwrap_or("").to_string();
+        let dir = self.models().join(id);
+        if entry.is_empty() || entry.contains('/') || entry.contains('\\') || !dir.join(&entry).is_file() {
+            return fail(404, "that model's files are not in this project");
+        }
+        Ok((dir, entry))
+    }
+
+    /// Keeps one art view (front, side or back) of a model as art/<view>.png in its folder.
+    pub fn put_art(&self, id: &str, view: &str, b: &[u8]) -> Result<(), Fail> {
+        if !crate::tools::VIEWS.contains(&view) {
+            return fail(400, "an art view is front, side or back");
+        }
+        crate::tools::check_png(b).map_err(|e| Fail(400, e))?;
+        let (dir, _) = self.find(id)?;
+        std::fs::create_dir_all(dir.join("art")).map_err(io)?;
+        let f = dir.join("art").join(format!("{view}.png"));
+        let tmp = f.with_extension("png.tmp");
+        std::fs::write(&tmp, b).map_err(io)?;
+        std::fs::rename(&tmp, &f).map_err(io)
+    }
+
+    /// Saves a model's art settings (art/art.json): sideRight when its side view shows the character's right side.
+    pub fn put_art_settings(&self, id: &str, side_right: bool) -> Result<(), Fail> {
+        let (dir, _) = self.find(id)?;
+        std::fs::create_dir_all(dir.join("art")).map_err(io)?;
+        Self::write(&dir.join("art").join("art.json"), &json!({ "sideRight": side_right }))
+    }
+
+    /// Marks a model done (or not done) in library.json, with the date.
+    pub fn set_done(&self, id: &str, done: bool, today: &str) -> Result<Value, Fail> {
+        self.find(id)?;
+        let mut lib = self.library();
+        let items = lib["items"]
+            .as_array_mut()
+            .ok_or(Fail(500, "the library has no items".into()))?;
+        let it = items
+            .iter_mut()
+            .find(|it| it["id"] == id)
+            .ok_or(Fail(404, "unknown model".into()))?;
+        if done {
+            it["done"] = json!(today);
+        } else if let Some(o) = it.as_object_mut() {
+            o.remove("done");
+        }
+        let out = it.clone();
+        Self::write(&self.lib_file(), &lib)?;
+        Ok(out)
+    }
+
     /// Returns the Bin's models with the days each has left, for the studio's Bin.
     pub fn bin_rows(&self, now: u64) -> Result<Value, Fail> {
         let rows: Vec<Value> = self
