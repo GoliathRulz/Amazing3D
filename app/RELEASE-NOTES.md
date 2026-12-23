@@ -3,6 +3,17 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.4.0 (2026-12-23)
+
+- **Make PC and Phone**: in Models, pick the Original, say whether it is a person or creature or something else, and
+  press it. Both versions are cut on your own machine in a few seconds: at most 60,000 triangles for PC, and 20,000
+  (people and creatures) or 30,000 (everything else) for Phone. The eyes are never cut, and the window says whether
+  the rest of the face was thinned. When a version cannot get that light without the cuts showing, it says so and
+  leaves that one to you. Works in both editions.
+- **Rig it** (desktop, with the model tools set up): gives a standing figure with no skeleton its bones, then shows it
+  at rest and with a knee up and both arms swung, for you to keep or leave. Its shape, size and paint stay as they
+  were. It needs both arms held away from the body, and the fingers of each hand move as one.
+
 ## 1.3.0 (2026-12-23)
 
 - Accept a fault with your reason: a check's fault you have decided is right for the model (an approved art

@@ -50,8 +50,14 @@ game version and a **Phone** game version, each no heavier (no more triangles) t
 
 1. Press **Models** in the bar.
 2. Type a **Name**, pick a **Category** and, if you like, a **Kind** (such as bird or house).
-3. Pick the three files: **Original**, **PC version**, **Phone version**.
-4. Press **Add to the library**.
+3. Pick the **Original** file.
+4. Say what **It is** (a person or creature, or a vehicle, machine, building or prop) and press **Make PC and
+   Phone**. Or pick your own **PC version** and **Phone version** files; a file you pick is used instead.
+5. Press **Add to the library**.
+
+Make PC and Phone tells you each version's triangles and whether the face is as built or lightly thinned. If it was
+thinned, look at it close up in the studio. "Not made" means the model cannot get that light without the cuts
+showing: make that version by hand and pick its file.
 
 You should see: "Added <name>. The studio is reloading to show it." The studio's **Ours** shelf count goes up by one.
 
@@ -64,6 +70,16 @@ Try these to see the checks at work, and read what each says:
 
 Desktop app: **Open project folder** shows where the files are kept. Web edition: the Models window names the folder
 on the server.
+
+**Rig it** (desktop app, once the model tools of lesson 12 are set up) gives a figure with no skeleton its bones:
+
+1. Pick the **Original**: one figure standing on two legs, facing front, with both arms held away from the body.
+2. Press **Rig it** and wait, from one to twenty minutes. The studio stays usable.
+3. Look at the two pictures: the model at rest, and with a knee up and both arms swung.
+4. Press **Use the rigged model** to make it the Original, or **Leave it as it was**. Then make PC and Phone.
+
+The model's shape, size and paint do not change. The fingers of each hand move as one, and it comes with no moves:
+the studio's Rig workspace covers fingers and faces. When it can't be rigged, the message says why.
 
 ## Lesson 4. Your model in the studio, and ready for a game
 
@@ -195,6 +211,8 @@ The web edition shows the Checks section with a note: the checks run in the desk
 | "Not added: ..." in Models | Read the reason; fix that file and add again. Nothing half-added is kept. |
 | Updates shows an error after Check now | Check the internet connection and try again; the app works on without it. |
 | Security shows the date of an old scan | The last scan could not reach OSV.dev; it tries again, or press Scan now. |
+| "No skeleton could be read from its shape" at Rig it | The arms touch the body, or it does not stand on two legs. Use a model with its arms held out. |
+| "the body does not bend cleanly" at Rig it | Long skirts and wide coats can do this. Rig it in the studio's Rig workspace, which lets you place the bones. |
 | Sign-in refused with a correct code | The code was already used; wait for the next one. |
 | "refresh the page and try again" | The page's session token is old: reload the page. |
 | "no Python 3.13 was found" at Set up | Install Python 3.13 from python.org, or type the full path of its python program. |

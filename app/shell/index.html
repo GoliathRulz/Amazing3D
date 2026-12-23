@@ -44,9 +44,20 @@
     <label>Category <select id="m-cat"></select></label>
     <label>Kind (optional, such as bird or house) <input type="text" id="m-kind" maxlength="30"></label>
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
-    <label>PC version (.glb, required) <input type="file" id="m-pc" accept=".glb,model/gltf-binary" required></label>
-    <label>Phone version (.glb, required) <input type="file" id="m-phone" accept=".glb,model/gltf-binary" required></label>
-    <p class="muted">Every model has three versions: the detailed Original, a PC game version and a Phone game version (the library's three-versions rule). Each file is checked to be a real glTF 2.0 model, up to 200 MB. The studio's library checks then say what the new entry still needs.</p>
+    <fieldset id="m-make">
+      <legend>Make the rest from the Original</legend>
+      <div class="row"><button type="button" id="m-rig" hidden>Rig it</button><button type="button" id="m-tiers">Make PC and Phone</button>
+      <label>It is <select id="m-shape"><option value="figure">a person or creature</option><option value="object">a vehicle, machine, building or prop</option></select></label></div>
+      <p class="muted" id="m-made" role="status"></p>
+      <div id="m-rigged" hidden>
+        <p>The rigged model at rest, and with a knee up and both arms swung:</p>
+        <div class="row"><img id="m-rest" alt="The rigged model at rest"><img id="m-posed" alt="The rigged model posed"></div>
+        <div class="row"><button type="button" class="go" id="m-keep">Use the rigged model</button><button type="button" id="m-drop">Leave it as it was</button></div>
+      </div>
+    </fieldset>
+    <label>PC version (.glb) <input type="file" id="m-pc" accept=".glb,model/gltf-binary"></label>
+    <label>Phone version (.glb) <input type="file" id="m-phone" accept=".glb,model/gltf-binary"></label>
+    <p class="muted">Every model has three versions: the detailed Original, a PC game version and a Phone game version (the library's three-versions rule). Make PC and Phone cuts both from the Original on this machine, keeping the eyes as built; a file you pick yourself is used instead. Each file is checked to be a real glTF 2.0 model, up to 200 MB. The studio's library checks then say what the new entry still needs.</p>
     <div class="row"><button type="submit" class="go" id="m-add">Add to the library</button></div>
   </form>
   <p class="msg" id="m-msg" role="status"></p>
@@ -96,7 +107,7 @@
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
-        <li><b>Add your own model.</b> Models: a name, a category, and the Original, PC and Phone .glb files, each no heavier than the one before it. Add to the library. A wrong file or order is refused with the reason.</li>
+        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
         <li><b>See it, ready for a game.</b> Library, Ours, open it: the inspector shows its facts. Versions shows its Original, PC and Phone files as Made. Its library entry is the one a game reads.</li>
         <li><b>Delete and Restore.</b> Open the inspector's Files section. Delete puts it on the Bin shelf for 30 days; Restore brings it back.</li>
         <li><b>The other shelves.</b> Kit rules (pick a building and a part), Lands (sculpt, paint, water, walk) and Surfaces. The free shelf is empty in the app.</li>
@@ -123,7 +134,7 @@
     <table>
       <thead><tr><th>Source</th><th>What it covers here</th></tr></thead>
       <tbody>
-        <tr><td><a href="https://osv.dev/" target="_blank" rel="noopener noreferrer">OSV.dev</a> (Open Source Vulnerabilities, a free, open database)</td><td>Known vulnerabilities for each part, matched by its package name and exact version: three.js (the 3D engine), Howler.js, ZzFX, three.quarks and quarks.core (sound and effects), and in the desktop app every Rust crate it is built from, Tauri included. OSV.dev brings together the GitHub Advisory Database, the RustSec Advisory Database (Rust crates), the National Vulnerability Database's CVEs for open source, and others. Its list of sources: <a href="https://google.github.io/osv.dev/data" target="_blank" rel="noopener noreferrer">google.github.io/osv.dev/data</a>.</td></tr>
+        <tr><td><a href="https://osv.dev/" target="_blank" rel="noopener noreferrer">OSV.dev</a> (Open Source Vulnerabilities, a free, open database)</td><td>Known vulnerabilities for each part, matched by its package name and exact version: three.js (the 3D engine), Howler.js, ZzFX, three.quarks and quarks.core (sound and effects), meshoptimizer (cuts the PC and Phone versions), and in the desktop app every Rust crate it is built from, Tauri included. OSV.dev brings together the GitHub Advisory Database, the RustSec Advisory Database (Rust crates), the National Vulnerability Database's CVEs for open source, and others. Its list of sources: <a href="https://google.github.io/osv.dev/data" target="_blank" rel="noopener noreferrer">google.github.io/osv.dev/data</a>.</td></tr>
         <tr><td><a href="https://nodejs.org/dist/index.json" target="_blank" rel="noopener noreferrer">nodejs.org release list</a></td><td>Web edition only: whether a newer security release is out for the Node.js line the server runs, and whether that line is still in the list. Node runs on your server, so the update is yours to install. Amazing3D says which version to install.</td></tr>
         <tr><td><a href="https://github.com/GoliathRulz/Amazing3D/releases" target="_blank" rel="noopener noreferrer">GoliathRulz/Amazing3D releases</a></td><td>New versions of the app and of the rules pack, with their signed notes.</td></tr>
       </tbody>

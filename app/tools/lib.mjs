@@ -26,8 +26,12 @@ export function walk(dir, base = dir) {
   return out.sort();
 }
 
-/** The amazing3d/ files of this tree, each checked against the tree's SHA256SUMS: [{ path, data }]. */
-export function rulesFiles() {
+/**
+ * The released files of this tree the app carries, each checked against the tree's SHA256SUMS: [{ path, data }]. The
+ * studio (amazing3d/) and the model checks (checks/), plus any folder named in more (the desktop app adds kit/).
+ */
+export function rulesFiles(more = []) {
+  const dirs = ['amazing3d', 'checks', ...more];
   const sums = new Map(
     fs
       .readFileSync(path.join(ROOT, 'SHA256SUMS'), 'utf8')
@@ -38,15 +42,14 @@ export function rulesFiles() {
         return [m[2], m[1]];
       }),
   );
-  // the studio (amazing3d/) and the model checks the app runs (checks/), each file as released
-  const files = ['amazing3d', 'checks'].flatMap((dir) =>
+  const files = dirs.flatMap((dir) =>
     walk(path.join(ROOT, dir)).map((f) => ({ path: dir + '/' + f, data: fs.readFileSync(path.join(ROOT, dir, f)) })),
   );
   for (const f of files)
     if (sums.get(f.path) !== sha(f.data))
       throw new Error(f.path + ' does not match SHA256SUMS: the rules in this tree are not the released ones');
-  const listed = [...sums.keys()].filter((p) => p.startsWith('amazing3d/') || p.startsWith('checks/'));
-  if (listed.length !== files.length) throw new Error('amazing3d/, checks/ and SHA256SUMS list different files');
+  const listed = [...sums.keys()].filter((p) => dirs.some((dir) => p.startsWith(dir + '/')));
+  if (listed.length !== files.length) throw new Error(dirs.join('/, ') + '/ and SHA256SUMS list different files');
   return files;
 }
 

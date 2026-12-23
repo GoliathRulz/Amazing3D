@@ -6,11 +6,23 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['**/node_modules/**', 'desktop/bundle/**', 'desktop/src-tauri/target/**', 'desktop/src-tauri/gen/**'] },
+  {
+    ignores: [
+      '**/node_modules/**',
+      'desktop/bundle/**',
+      'desktop/src-tauri/target/**',
+      'desktop/src-tauri/gen/**',
+      'shell/meshopt-simplifier.js',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['shell/**/*.js', 'web/pages/**/*.js'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
+    files: ['shell/glb.js', 'shell/tiers.js', 'shell/tiers-worker.js'],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.worker } },
   },
   {
     files: ['**/*.mjs'],

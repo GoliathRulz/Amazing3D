@@ -39,7 +39,7 @@ the last scan. A part with a known vulnerability makes the update that replaces 
 only be put off a day at a time. The repository runs the same scan every Monday (`.github/workflows/app-security.yml`)
 and opens an issue when it finds anything.
 
-The parts checked are listed in `components.pins.json` (the browser libraries), the rules pack's `source.json`
+The parts checked are listed in `components.pins.json` (the browser libraries and the app's own meshoptimizer), the rules pack's `source.json`
 (three.js), the desktop app's `Cargo.lock` and, for the web edition, the server's Node.js.
 
 ## Layout
@@ -50,7 +50,7 @@ The parts checked are listed in `components.pins.json` (the browser libraries), 
 | `RELEASE-NOTES.md` | One section per version: what the update window shows, signed with the app key. |
 | `keys/` | The two public keys and how the app key is made ([`keys/README.md`](./keys/README.md)). |
 | `components.pins.json` | Open-source parts the rules pack carries, with their versions, for the security scan. |
-| `shell/` | The screen both editions share: the bar, Update, Security, Help, and the studio below. |
+| `shell/` | The screen both editions share: the bar, Update, Security, Help, and the studio below; and the PC and Phone version maker (`tiers.js`, with meshoptimizer's simplifier, MIT). |
 | `desktop/` | The Tauri app (`src-tauri/`). |
 | `web/` | The web server (`server.mjs`, `lib/`), its sign-in pages, the launcher (`launcher/start.mjs`) and its tests. |
 | `tools/` | `stage-desktop.mjs` and `pack-web.mjs` build the editions, `release-block.mjs` writes the README's Download section, `scan.mjs` is the weekly repository scan, `clean-code.mjs` and `same-code.mjs` hold the clean code standard. |

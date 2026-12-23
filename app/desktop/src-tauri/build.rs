@@ -24,6 +24,8 @@ fn main() {
             "model_art_side",
             "checks_get",
             "checks_accept",
+            "model_rig",
+            "rig_file",
             "checks_run",
             "model_done",
         ])),

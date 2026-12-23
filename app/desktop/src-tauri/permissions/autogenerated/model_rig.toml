@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-rig"
+description = "Enables the model_rig command without any pre-configured scope."
+commands.allow = ["model_rig"]
+
+[[permission]]
+identifier = "deny-model-rig"
+description = "Denies the model_rig command without any pre-configured scope."
+commands.deny = ["model_rig"]

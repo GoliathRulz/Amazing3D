@@ -7,8 +7,8 @@
 //   node app/tools/stage-desktop.mjs --dev      a local build: with no key, a throwaway one is made, so updates are
 //                                               refused (nothing can be signed for it), which is the safe failure
 //
-// bundle/: shell/ (the bar), amazing3d/ and checks/ (each file checked against the tree's SHA256SUMS), model-tools/
-// (the checks the app runs and the hash-pinned package locks), keys/, VERSION.json and
+// bundle/: shell/ (the bar), amazing3d/, checks/ and kit/ (each file checked against the tree's SHA256SUMS),
+// model-tools/ (the checks the app runs, Rig it and the hash-pinned package locks), keys/, VERSION.json and
 // components.json (the rules pack's parts plus every crates.io crate in Cargo.lock, for the security scan).
 // Flow: read the versions, copy the bar, the checked rules files and the keys into bundle/, write VERSION.json and
 // components.json, then write tauri.stage.json.
@@ -53,7 +53,7 @@ const put = (p, data) => {
   fs.writeFileSync(f, data);
 };
 for (const f of walk(path.join(APP, 'shell'))) put('shell/' + f, fs.readFileSync(path.join(APP, 'shell', f)));
-for (const f of rulesFiles()) put(f.path, f.data);
+for (const f of rulesFiles(['kit'])) put(f.path, f.data);
 for (const f of walk(path.join(APP, 'model-tools')))
   put('model-tools/' + f, fs.readFileSync(path.join(APP, 'model-tools', f)));
 put('keys/update.pub', pub);
