@@ -36,9 +36,10 @@ a bare switch. This is how a self-run try changes a setting (Amazing3D's self-ru
 
 Writes <work>/recipe-run.json: each step's command, seconds, exit code and the report it left (headfit.json,
 outlinefit.json, roundsides.json, layover.json), the settings used and the verdict; each step's log is
-<work>/logs/NN-tool.log. A recipe that exports always runs `limbs` (tools/limbcheck.py, L1059: forearms and hands against
-the art, front and side), added after the export when the recipe leaves it out. Exit 0: built, the layover and the limbs
-passed. 3: built, a layover bar or a limb reading missed. 1: a step failed (its
+<work>/logs/NN-tool.log. A recipe that exports always runs `repair` right after it (tools/repair.py, L1220: each failed
+check met with its known fix, the rest named in recipe-run.json's repair.fixes for the self-run), and `limbs` (tools/limbcheck.py, L1059: forearms and hands against
+the art, front and side), added after the export when the recipe leaves it out. Exit 0: built, the layover, the limbs and
+the checks passed. 3: built, a layover bar, a limb reading or a check missed. 1: a step failed (its
 log's last lines are printed). 2: a bad recipe. A script step runs only a .py file inside the recipe's folder."""
 import os
 import sys
@@ -58,10 +59,11 @@ TOOLS = {
     'creature': ('rig/creature.py', True, 'blend', 'blend'),
     'skel': ('rig/skel.py', True, 'blend', 'blend'),
     'export': ('rig/export.py', True, 'blend', 'glb'),
+    'repair': ('tools/repair.py', False, 'glb', 'glb'),
     'layover': ('tools/layover.py', True, 'glb', None),
     'limbs': ('tools/limbcheck.py', True, 'glb', None),
 }
-REPORTS = ('headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json')
+REPORTS = ('headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json', 'repair.json')
 
 
 def die(msg, code=2):
@@ -140,6 +142,9 @@ def main():
     if 'export' in [s['tool'] for s in R['steps']] and 'limbs' not in [s['tool'] for s in R['steps']]:
         last = max(i for i, s in enumerate(R['steps']) if s['tool'] == 'export')
         R['steps'].insert(last + 1, {'tool': 'limbs', 'args': [], 'auto': 'L1059'})
+    if 'export' in [s['tool'] for s in R['steps']] and 'repair' not in [s['tool'] for s in R['steps']]:
+        last = max(i for i, s in enumerate(R['steps']) if s['tool'] == 'export')
+        R['steps'].insert(last + 1, {'tool': 'repair', 'args': [], 'auto': 'L1220'})
     spec_ = next((os.path.join(rdir, s['spec']) for s in R['steps'] if s['tool'] == 'creature' and s.get('spec')), None)
     if spec_ and os.path.exists(spec_) and any(str(l_.get('name', '')).startswith('arm') for l_ in json.load(open(spec_)).get('limbs', [])):
         for s in R['steps']:
@@ -180,6 +185,9 @@ def main():
         elif tool == 'export':
             cmd = [py, os.path.join(KIT, script), '--', state['blend'] or '', os.path.join(out, R['piece'] + '.glb')] + args
             os.makedirs(out, exist_ok=True)
+        elif tool == 'repair':
+            os.makedirs(out, exist_ok=True)
+            cmd = [py, os.path.join(KIT, script), state['glb'] or '', os.path.join(out, R['piece'] + '.glb'), '--record', os.path.join(out, 'repair.json')] + args
         elif tool == 'limbs':
             cmd = [py, os.path.join(KIT, script), '--', state['glb'] or '', out, '--art'] + ['%s=%s' % (v, views[v]) for v in ('front', 'side') if v in views]
             if R.get('turns', {}).get('side'): cmd += ['--turn', 'side=%s' % R['turns']['side']]
@@ -211,6 +219,7 @@ def main():
             print('%02d %-10s %6.1f s  exit %s' % (n, tool, rec['seconds'], code))
             if tool == 'layover' and code == 3: verdict = 'layover-missed'
             elif tool == 'limbs' and code == 3: verdict = 'limbs-missed' if verdict == 'built' else verdict
+            elif tool == 'repair' and code == 3: verdict = 'checks-missed' if verdict == 'built' else verdict
             elif code != 0:
                 verdict = 'failed'; rec['tail'] = open(log, errors='replace').read()[-1500:]
                 print(rec['tail']); run['steps'].append(rec); break
@@ -221,12 +230,14 @@ def main():
     run['glb'] = state['glb']
     lim = next((s.get('limbcheck') for s in run['steps'] if s.get('limbcheck')), None)
     if lim: run['limbs'] = {'readings': len(lim.get('rows', [])), 'fails': lim.get('fails', [])}
+    rep = next((s.get('repair') for s in run['steps'] if s.get('repair')), None)
+    if rep: run['repair'] = {'changed': rep.get('changed'), 'left': rep.get('left', []), 'fixes': [r for r in rep.get('checks', []) if r.get('fix')]}
     lay = next((s.get('layover') for s in run['steps'] if s.get('layover')), None)
     if lay: run['layover'] = {'views': {k: v['layover'] for k, v in lay['views'].items()}, 'mean': lay.get('mean'), 'fails': lay.get('fails', [])}
     run['finished'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     json.dump(run, open(os.path.join(work, 'recipe-run.json'), 'w'), indent=1)
     print('recipe: %s (%s)' % (run['verdict'], os.path.join(work, 'recipe-run.json')))
-    sys.exit({'built': 0, 'dry': 0, 'layover-missed': 3, 'limbs-missed': 3}.get(verdict, 1))
+    sys.exit({'built': 0, 'dry': 0, 'layover-missed': 3, 'limbs-missed': 3, 'checks-missed': 3}.get(verdict, 1))
 
 
 main()

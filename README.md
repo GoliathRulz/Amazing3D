@@ -24,7 +24,7 @@ anyone else. Go to the game to see the results and try it out for yourself:
 | App version | 1.2.2 (`app-v1.2.2`) |
 | Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.2.2_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.2.2_amd64.AppImage` or `Amazing3D_1.2.2_amd64.deb`. Works with no internet. |
 | Web edition | `amazing3d-web-1.2.2.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
-| Rules pack | 1.7.0 (1076 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
+| Rules pack | 1.7.1 (1079 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
 | Help chat | Avalon 1.0.3 (no network, no key) |
@@ -47,6 +47,7 @@ by hand. `SOURCE.json` names the kit commit every file came from, with each file
 |---|---|
 | `amazing3d/` | The rules (`rules.json`, one row per rule: what it says, the kinds of model it is for, what holds it), the art audit (`artaudit.mjs`), the rules desk (`desk.mjs`), the studio, the self-run loop and the engine. Its own `README.md` says how to use each. |
 | `checks/` | The checks run on a built model against its art (below). |
+| `kit/` | The build tools (1.7.0): `kit/tools/` and `kit/rig/`, every Python tool the checks and the studio call to carve, rig, dress, paint and export a model, with the free (CC0) cloth textures in `kit/rig/textures/` (below). |
 
 Rules that name the kit author's own characters or places are left out whole, never rewritten, so every rule here is
 for any project.
@@ -107,6 +108,22 @@ The docstrings inside each check still name them by their kit path (`tools/...`)
 
 Needs: Python 3 with numpy, Pillow and scipy (`shapetrim.py` and `holefill.py` also trimesh; `facelike.py`, `faceshape.py` and `skinholes.py` need no Blender); Blender 4.x for the checks that render
 (`limbcheck.py`, `layover.py`, `orthoshot.py`). `amazing3d/selfrun.mjs` also needs the Harness Kit's `vr/chrome.mjs`.
+
+## The build tools (`kit/`)
+
+From 1.7.0, `kit/` holds the build side of the Character Rig Kit, so an app or a project can run a whole build, not
+only the checks: `kit/tools/*.py` (123 files in 1.7.1) and `kit/rig/*.py` (28 files), laid out as in the kit so the tools find
+each other by their relative paths. Comments are left out and kit-author names are replaced, as in `checks/`; every
+file compiles.
+
+- Needs: Python 3.11 or later with `bpy` 5.2.3 (`pip install bpy==5.2.3`) or Blender 5.2, with numpy, Pillow and
+  scipy (the carve also needs scikit-image; `gameready.py` also needs `xatlas`). No GPU is needed.
+- `kit/rig/textures/` holds only the Poly Haven textures under CC0, with their `SOURCES.json` (page, file links,
+  licence). The kit's own painted textures are not published.
+- Left out: the picture tools (the kit's image painting and view sheet tools; no text to image is in any kit), the
+  kit's texture library folder (`library.py build`, then `library.py fetch`, fills it from the free libraries' own APIs), the kit's own rules file (the public
+  rules are `amazing3d/rules.json` and `amazing3d/studio/rules.js`), and the kit's viewer and moves files (the studio
+  and `amazing3d/studio/moves.js` cover them).
 
 ## Updates and releases
 
