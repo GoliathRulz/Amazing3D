@@ -23,7 +23,8 @@ Flow: read the skinned skin, weld it, name its pieces, then cut and swing each l
 The limits come from 20 models read on 2026-12-22: ten accepted four-legged animals and ten griffins, six of
 them with the fault. Sound legs: thinnest place 0.78 of the shin or more, skin near the hip growing 0.028 of the height
 or less. Faulty: down to 0.13, and 0.036 or more.
-Works with: tools/loosecheck.py (pieces standing clear), tools/gaitcheck.mjs (smooth clips), tools/glbio.py.
+Works with: tools/loosecheck.py (pieces standing clear), tools/gaitcheck.mjs (smooth clips), tools/glbio.py,
+tools/limbjoin.py (joins a separate leg into the body).
 """
 
 import hashlib
@@ -318,7 +319,7 @@ def faults(legs):
         if not k.startswith('hind'):
             continue
         if not m['joined']:
-            out.append(k + ': the leg is a separate piece, not one skin with the body')
+            out.append(k + ': the leg is a separate piece, not one skin with the body (fix: tools/limbjoin.py, L1210)')
         if m['pinch'] < PINCH:
             out.append(k + ': pinched to %.2f of the shin on the way up to the hip (least %.2f)' % (m['pinch'], PINCH))
         if m['ledge'] > LEDGE:

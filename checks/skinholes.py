@@ -9,6 +9,7 @@ NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
 
 
 def load(path):
+    """Return the glTF JSON and its binary buffers, from a .glb or a .gltf beside its files."""
     raw = open(path, 'rb').read()
     if raw[:4] == b'glTF':
         jl = struct.unpack('<I', raw[12:16])[0]
@@ -23,6 +24,7 @@ def load(path):
 
 
 def acc(J, bins, i):
+    """Return the elements of one accessor as tuples of numbers."""
     a = J['accessors'][i]
     bv = J['bufferViews'][a['bufferView']]
     f, s = CT[a['componentType']]
@@ -33,8 +35,22 @@ def acc(J, bins, i):
     return [struct.unpack_from('<%d%s' % (n, f), b, off + k * st) for k in range(a['count'])]
 
 
+def biggest(J):
+    """Return the mesh with the most points as a one-item list, or an empty list when the file has none."""
+    size = lambda m: sum(
+        J['accessors'][p['attributes']['POSITION']]['count']
+        for p in m.get('primitives', [])
+        if 'POSITION' in p.get('attributes', {})
+    )
+    meshes = J.get('meshes', [])
+    return [max(meshes, key=size)] if meshes else []
+
+
 def holes(J, bins, skin='body', tol=1e-5):
+    """Return the skin's holes (edge count and middle of each), or None when there is no such mesh."""
     meshes = [m for m in J.get('meshes', []) if m.get('name') == skin]
+    if skin == 'auto':
+        meshes = [m for m in J.get('meshes', []) if m.get('name') == 'body'] or biggest(J)
     if not meshes:
         return None
     key = {}
@@ -42,6 +58,7 @@ def holes(J, bins, skin='body', tol=1e-5):
     P = []
 
     def vid(p):
+        """Return one id for every point at the same position."""
         k = tuple(round(c / tol) for c in p)
         if k not in key:
             key[k] = len(P)

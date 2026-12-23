@@ -2,6 +2,16 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.7.1 (2026-12-23)
+
+- Rules from Character Rig Kit commit 941a006: 1079 rules (from 1076): a leg that is a mesh of its own is joined into
+  the body (L1210); a failed check meets its known fix before a person sees it, and the fix stays only if it helps
+  (L1220); a skin check that cannot find the skin is no pass (L1221).
+- `checks/skinholes.py` takes `--skin auto`: the mesh named body, else the biggest mesh, so a model whose meshes have no
+  names is checked instead of skipped.
+- `kit/tools/repair.py` (new): runs the checks on a finished model file, applies each fault's known fix and keeps it
+  only when it helps; `kit/tools/recipe.py` gains a repair step; `kit/tools/limbjoin.py` takes `--limbs auto`.
+
 ## 1.7.0 (2026-12-23)
 
 - New folder `kit/`: the rig kit's build tools, `kit/tools/*.py` (121) and `kit/rig/*.py` (28), from Character Rig
