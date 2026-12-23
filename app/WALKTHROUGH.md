@@ -78,7 +78,8 @@ on the server.
 3. Look at the two pictures: the model at rest, and with a knee up and both arms swung.
 4. Press **Use the rigged model** to make it the Original, or **Leave it as it was**. Then make PC and Phone.
 
-The model's shape, size and paint do not change. The fingers of each hand move as one, and it comes with no moves:
+Look closely at the posed picture: a bag or coat tail that touches a hand or leg can be pulled along with it. The
+model's shape, size and paint do not change. The fingers of each hand move as one, and it comes with no moves:
 the studio's Rig workspace covers fingers and faces. When it can't be rigged, the message says why.
 
 ## Lesson 4. Your model in the studio, and ready for a game
@@ -212,7 +213,7 @@ The web edition shows the Checks section with a note: the checks run in the desk
 | Updates shows an error after Check now | Check the internet connection and try again; the app works on without it. |
 | Security shows the date of an old scan | The last scan could not reach OSV.dev; it tries again, or press Scan now. |
 | "No skeleton could be read from its shape" at Rig it | The arms touch the body, or it does not stand on two legs. Use a model with its arms held out. |
-| "the body does not bend cleanly" at Rig it | Long skirts and wide coats can do this. Rig it in the studio's Rig workspace, which lets you place the bones. |
+| "the body does not bend cleanly" or "the hands did not follow" at Rig it | Long skirts and wide coats can do this. Rig it in the studio's Rig workspace, which lets you place the bones. |
 | Sign-in refused with a correct code | The code was already used; wait for the next one. |
 | "refresh the page and try again" | The page's session token is old: reload the page. |
 | "no Python 3.13 was found" at Set up | Install Python 3.13 from python.org, or type the full path of its python program. |

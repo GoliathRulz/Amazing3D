@@ -12,7 +12,9 @@ window names the version; write the rest for the person deciding whether to inst
   leaves that one to you. Works in both editions.
 - **Rig it** (desktop, with the model tools set up): gives a standing figure with no skeleton its bones, then shows it
   at rest and with a knee up and both arms swung, for you to keep or leave. Its shape, size and paint stay as they
-  were. It needs both arms held away from the body, and the fingers of each hand move as one.
+  were. It needs both arms held away from the body, and the fingers of each hand move as one. It keeps
+  a rig only when the body bends cleanly and the hands follow the arms, so gowns and wide coats are often refused; a
+  bag hanging beside a hand can be pulled along, which the posed picture shows.
 
 ## 1.3.0 (2026-12-23)
 

@@ -1,8 +1,8 @@
 # app/model-tools/autorig.py - Rig it: one unrigged standing figure in, the same figure with a skeleton out.
-# Flow: main() stands the model up (meshprep), guesses its bones from its shape (joints, addbones), and works out how each
-# bone pulls a working copy of its skin (meshblend, skel). wear() then puts those bones and pulls on the model itself, so
+# Flow: main() stands the model up (meshprep), finds its bones from its shape (joints, find_arms, addbones), and works out
+# how each bone pulls a working copy of its skin (meshblend, skel). wear() then puts those bones and pulls on the model itself, so
 # its own shape and paint stay as they were, and writes it. draw() pictures it at rest and posed for a person to look at.
-# Works with: tools.rs (runs it with the model tools' Python), the rules pack's kit/tools and kit/rig (does the work).
+# Works with: armfind.py (the arms), tools.rs (runs it with the model tools' Python), the rules pack's kit/tools and kit/rig (does the work).
 # Usage: autorig.py <kit folder> <model.glb> <out folder>. Writes rigged.glb, rest.png and posed.png in the out folder.
 # The last line printed is what the person reads. Exit 0 rigged, 3 the figure cannot be rigged this way, 1 anything else.
 import json
@@ -12,6 +12,8 @@ import struct
 import subprocess
 import sys
 import time
+
+from armfind import find_arms
 
 # The most triangles of the working copy the pulls are worked out on. The model itself is never thinned.
 MOST_TRIS = 60000
@@ -31,6 +33,8 @@ MOST_SECONDS = 20 * 60
 # The pose of the second picture: bone, turn in degrees about its own x axis. One knee up, both arms swung.
 POSE = (('thigh.L', -60), ('shin.L', 60), ('upper_arm.L', 35), ('upper_arm.R', -35), ('head', 10))
 
+# The least share of a hand's points that must follow their own arm for the rig to be kept.
+HAND_FOLLOWS = 0.9
 # When this run began.
 STARTED = time.monotonic()
 
@@ -82,6 +86,26 @@ def share_helpers(mesh):
                 for t in to if pull > 0 else ():
                     t.add([v.index], pull / 2, 'ADD')
             mesh.vertex_groups.remove(group)
+
+
+def hands_follow(parts, rig):
+    """Tells whether the points round each hand bone are pulled by that arm and not by a leg or the body beside it."""
+    import numpy as np
+
+    for side in ('.L', '.R'):
+        bone = rig.data.bones['hand' + side]
+        root, tip = np.array(bone.head_local), np.array(bone.tail_local)
+        reach = np.linalg.norm(tip - root)
+        near = follows = 0
+        for o in parts:
+            arm = {o.vertex_groups[b + side].index for b in ('hand', 'forearm')}
+            for v in o.data.vertices:
+                if np.linalg.norm(np.array(v.co) - (root + tip) / 2) < 0.6 * reach:
+                    near += 1
+                    follows += sum(g.weight for g in v.groups if g.group in arm) > 0.5
+        if near == 0 or follows < HAND_FOLLOWS * near:
+            return False
+    return True
 
 
 def wear(rigged, model, stood, out):
@@ -141,6 +165,8 @@ def wear(rigged, model, stood, out):
             bone.use_deform = True
     rig.data.transform(back)
     bpy.ops.object.mode_set(mode='OBJECT')
+    if not hands_follow(parts, rig):
+        stop('A skeleton was found, but the hands did not follow the arms, so it was not kept.')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_animations=False, export_yup=True)
 
 
@@ -210,6 +236,9 @@ def main():
             'No skeleton could be read from its shape. Rig it needs a figure standing on two legs with both arms held '
             'away from the body. (' + said + ')'
         )
+    why = find_arms(at('carve/carve.obj'), at('joints.json'))
+    if why:
+        stop('No skeleton could be read from its shape: ' + why + '. Rig it needs both arms held away from the body.')
     code, said = step(os.path.join(tools, 'meshblend.py'), '--', at('carve'), at('carved.blend'))
     if code:
         stop('Its own look could not be carried over: ' + said)
