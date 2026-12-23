@@ -1,0 +1,50 @@
+{
+ "cotton-poplin": {
+  "library": "Poly Haven",
+  "asset": "stretch_poplin",
+  "page": "https://polyhaven.com/a/stretch_poplin",
+  "licence": "CC0",
+  "size_m": 0.291,
+  "files": {
+   "Diffuse": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_diff_2k.jpg",
+   "nor_gl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stretch_poplin/stretch_poplin_nor_gl_2k.jpg"
+  },
+  "date": "2026-11-10"
+ },
+ "leather-brown": {
+  "library": "Poly Haven",
+  "asset": "brown_leather",
+  "page": "https://polyhaven.com/a/brown_leather",
+  "licence": "CC0",
+  "size_m": 0.4,
+  "files": {
+   "Diffuse": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_leather/brown_leather_albedo_2k.jpg",
+   "nor_gl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_leather/brown_leather_nor_gl_2k.jpg"
+  },
+  "date": "2026-11-10"
+ },
+ "satin-crepe": {
+  "library": "Poly Haven",
+  "asset": "crepe_satin",
+  "page": "https://polyhaven.com/a/crepe_satin",
+  "licence": "CC0",
+  "size_m": 0.263,
+  "files": {
+   "Diffuse": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/crepe_satin/crepe_satin_diff_2k.jpg",
+   "nor_gl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/crepe_satin/crepe_satin_nor_gl_2k.jpg"
+  },
+  "date": "2026-11-10"
+ },
+ "velvet-velour": {
+  "library": "Poly Haven",
+  "asset": "velour_velvet",
+  "page": "https://polyhaven.com/a/velour_velvet",
+  "licence": "CC0",
+  "size_m": 0.284,
+  "files": {
+   "Diffuse": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/velour_velvet/velour_velvet_diff_2k.jpg",
+   "nor_gl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/velour_velvet/velour_velvet_nor_gl_2k.jpg"
+  },
+  "date": "2026-11-10"
+ }
+}

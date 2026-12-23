@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.7.0 (2026-12-23)
+
+- New folder `kit/`: the rig kit's build tools, `kit/tools/*.py` (121) and `kit/rig/*.py` (28), from Character Rig
+  Kit commit ac8dfd5, so an app can run a whole build as well as the checks. Published with comments left out and
+  kit-author names replaced; every file compiles; a secret scan of the tree found nothing.
+- `kit/rig/textures/`: the four Poly Haven cloth textures under CC0 with their sources file. The kit's own painted
+  textures, its picture tools, its own rules file, viewer and moves file are left out (the README says why).
+- Rules unchanged: 1076.
+
 ## 1.6.0 (2026-12-22)
 
 - The Node checks join `checks/`: `glbcheck.mjs` (the hand-over check for any model file, glTF 2.0 rules, budgets
