@@ -10,21 +10,25 @@ The record beside the model carries the file's own sha256, so one made for anoth
 
 Usage: $BPY tools/facegate.py model.glb [model.pc.glb model.phone.glb] --side side.png --band x0,y0,x1,y1
            --facing left|right [--turn 90] [--front front.png --fband x0,y0,x1,y1] [--hide REGEX] [--size 900]
-           [--looked picture.png "what the picture shows"]
+           [--marks marks.json [--mhide REGEX]] [--looked picture.png "what the picture shows"]
        $BPY tools/facegate.py --self-test
   --side     the art's side figure, cut from its sheet (RGBA, the background clear)
   --band     the face on that picture as fractions: brow line to chin, back of the jaw to the nose tip
   --facing   which way the face points in that picture; --turn the side render's angle (90 or 270) to match it
   --front    the art's front figure and --fband its face (brow to chin, ear to ear): also checked when given
   --hide     meshes left out of the render: by default hair, manes, hats, veils, glasses and props
+  --marks    the front art's eyes, brows, nose and mouth as boxes (tools/facemarks.py --propose writes a first set): each
+             is looked for on the model, with nothing hidden but what --mhide names (a prop shown only in its acts)
   --looked   a person's answer to a fail the outline cannot read (hair or a veil across the art's profile): the picture
              and the words go in the record and the result is "looked", never "pass". Never for a short snout or a
              sunk chin: those are rebuilt.
   Runs in Blender's python (bpy), as tools/layover.py does; tools/faceshape.py needs only numpy and Pillow.
 
-Flow: layover renders each view and lays it on the art, faceshape reads the face rows (--align on the side), the
+Flow: layover renders each view and lays it on the art, faceshape reads the face rows (--align on the side), facemarks
+finds each marked feature on the front when marks are given, the
 answers are read strictly, <model>.face.json is written for each file, exit 1 when any file fails.
 Works with: tools/layover.py (L1047), tools/faceshape.py (L1130, L1140, L1141), tools/snoutcheck.py (L913),
+tools/facemarks.py (L1240),
 tools/glbcheck.mjs --deliver (S154, refuses a character without a passed record).
 """
 
@@ -105,6 +109,20 @@ def face(art, laid, view, band, facing, out):
     return {'pass': False, 'why': 'faceshape gave no answer (exit %d)' % p.returncode}
 
 
+def marks(model, a, size, out):
+    """Look for the front art's marked features on the model with tools/facemarks.py and return its answer."""
+    art = opt(a, '--front')
+    if not art:
+        return {'pass': False, 'fails': ['--marks needs --front, the art they are drawn on']}
+    laid = lay(model, 'front', art, '0', opt(a, '--mhide', '(?!)'), size, out)
+    cmd = [sys.executable, os.path.join(HERE, 'facemarks.py'), art, laid, out, '--marks', opt(a, '--marks'), '--json']
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    for line in p.stdout.splitlines():
+        if line.startswith('{'):
+            return json.loads(line)
+    return {'pass': False, 'fails': ['facemarks gave no answer (exit %d): %s' % (p.returncode, p.stdout[-200:])]}
+
+
 def gate(model, a):
     """Check one file and write its record; return the record."""
     out = tempfile.mkdtemp(prefix='facegate-')
@@ -134,6 +152,10 @@ def gate(model, a):
                     ),
                 )
             )
+    if '--marks' in a:
+        r = marks(model, a, size, out)
+        rec['marks'] = {'pass': r['pass'], 'whole': r.get('whole'), 'marks': r.get('marks')}
+        rec['fails'] += ['front mark, ' + f for f in r['fails']]
     looked = a[a.index('--looked') + 1 : a.index('--looked') + 3] if '--looked' in a else None
     rec['result'] = (
         'pass'
