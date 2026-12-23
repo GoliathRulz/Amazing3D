@@ -7,6 +7,6 @@
     "allow-app-state", "allow-updates-check", "allow-updates-later", "allow-updates-install", "allow-security-scan",
     "allow-settings-set", "allow-window-new", "allow-open-link", "allow-models-upload", "allow-models-add",
     "allow-project-open", "allow-rules-rollback", "allow-tools-status", "allow-tools-setup", "allow-model-art", "allow-model-art-side",
-    "allow-checks-get", "allow-checks-run", "allow-model-done"
+    "allow-checks-get", "allow-checks-accept", "allow-checks-run", "allow-model-done"
   ]
 }

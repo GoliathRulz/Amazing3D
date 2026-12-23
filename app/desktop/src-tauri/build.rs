@@ -23,6 +23,7 @@ fn main() {
             "model_art",
             "model_art_side",
             "checks_get",
+            "checks_accept",
             "checks_run",
             "model_done",
         ])),

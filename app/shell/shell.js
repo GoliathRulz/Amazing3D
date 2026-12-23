@@ -32,6 +32,7 @@
         checks: (id) => tauri.invoke('checks_get', { id }),
         checksRun: (id) => tauri.invoke('checks_run', { id }),
         done: (id, done) => tauri.invoke('model_done', { id, done }),
+        accept: (id, check, reason) => tauri.invoke('checks_accept', { id, check, reason: reason || null }),
       }
     : {
         state: () => web('GET', '/app/api/state'),
@@ -706,6 +707,7 @@
       const h = el('h4', null, c.name + ': ');
       h.append(el('b', null, VERDICT[c.result] || c.result));
       li.append(h, el('p', 'muted', c.what), el('p', null, c.said));
+      if (c.result === 'fault') li.append(acceptBox(id, c));
       for (const pic of c.pictures || []) {
         const img = el('img');
         img.src = '/assets/models/' + id + '/checks/' + pic + '?t=' + encodeURIComponent(r.at || '');
@@ -718,6 +720,43 @@
     $('mc-done').disabled = !r.clear;
     const item = ((state.models && state.models.items) || []).find((x) => x.id === id);
     $('mc-undone').hidden = !(item && item.done);
+  }
+  // A fault's acceptance: the owner's reason and a Take back button, or Accept this fault, which asks for the reason.
+  function acceptBox(id, c) {
+    const box = el('div', 'accept');
+    if (c.accepted) {
+      box.append(el('p', null, 'Accepted ' + when(c.accepted.at) + ': ' + c.accepted.reason));
+      const back = el('button', null, 'Take back');
+      back.type = 'button';
+      back.onclick = () => saveAccept(id, c.id, null);
+      box.append(back);
+      return box;
+    }
+    const open = el('button', null, 'Accept this fault');
+    open.type = 'button';
+    open.onclick = () => {
+      const why = el('input');
+      why.type = 'text';
+      why.maxLength = 500;
+      why.placeholder = 'Why this fault is right for this model';
+      why.setAttribute('aria-label', 'Why the ' + c.name + ' fault is accepted');
+      const save = el('button', 'go', 'Accept');
+      save.type = 'button';
+      save.onclick = () => saveAccept(id, c.id, why.value.trim());
+      box.replaceChildren(why, save);
+      why.focus();
+    };
+    box.append(open);
+    return box;
+  }
+  // Saves or takes back one acceptance and repaints the results.
+  async function saveAccept(id, check, reason) {
+    try {
+      paintResults(await api.accept(id, check, reason));
+      $('mc-msg').textContent = reason ? 'Accepted, with your reason.' : 'Taken back.';
+    } catch (e) {
+      $('mc-msg').textContent = 'Not accepted: ' + err(e);
+    }
   }
   $('mc-setup').onclick = async () => {
     const b = $('mc-setup');

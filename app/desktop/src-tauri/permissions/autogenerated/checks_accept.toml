@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-checks-accept"
+description = "Enables the checks_accept command without any pre-configured scope."
+commands.allow = ["checks_accept"]
+
+[[permission]]
+identifier = "deny-checks-accept"
+description = "Denies the checks_accept command without any pre-configured scope."
+commands.deny = ["checks_accept"]

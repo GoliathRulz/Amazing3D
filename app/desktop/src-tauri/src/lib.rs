@@ -351,13 +351,29 @@ fn checks_get(app: AppHandle, id: String) -> Result<Value, String> {
     let (dir, _) = project::Project::new(app.state::<App>().paths.project())
         .find(&id)
         .map_err(|e| e.1)?;
-    let mut r = tools::review(&dir);
-    r["sideRight"] = json!(tools::art_settings(&dir)["sideRight"] == true);
+    Ok(results_of(&dir))
+}
+
+/// Accept a fault: keeps the owner's written reason for one check's fault (or takes it back with no reason), so Mark
+/// done can count it.
+#[tauri::command]
+fn checks_accept(app: AppHandle, id: String, check: String, reason: Option<String>) -> Result<Value, String> {
+    let (dir, _) = project::Project::new(app.state::<App>().paths.project())
+        .find(&id)
+        .map_err(|e| e.1)?;
+    tools::accept(&dir, &check, reason.as_deref(), &updates::iso(updates::now_ms()))?;
+    Ok(results_of(&dir))
+}
+
+/// One model's results as the Checks panel shows them: the review, the side setting and which art views it has.
+fn results_of(dir: &std::path::Path) -> Value {
+    let mut r = tools::review(dir);
+    r["sideRight"] = json!(tools::art_settings(dir)["sideRight"] == true);
     r["art"] = json!(tools::VIEWS
         .iter()
         .filter(|v| dir.join("art").join(format!("{v}.png")).is_file())
         .collect::<Vec<_>>());
-    Ok(r)
+    r
 }
 
 /// Run checks: runs every check on one model with the model tools; one model-tools job at a time.
@@ -385,7 +401,8 @@ fn model_done(app: AppHandle, id: String, done: bool) -> Result<Value, String> {
         let r = tools::review(&dir);
         if r["clear"] != true {
             return Err(if r["current"] == true {
-                "not every check passed: fix the model and run the checks again".into()
+                "not every check passed: fix the model, or accept the fault with your reason, and run the checks again"
+                    .into()
             } else {
                 "run the checks on the model's files as they are now first".into()
             });
@@ -679,6 +696,7 @@ pub fn run() {
             model_art,
             model_art_side,
             checks_get,
+            checks_accept,
             checks_run,
             model_done
         ])
