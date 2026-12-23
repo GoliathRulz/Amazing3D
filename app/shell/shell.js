@@ -26,7 +26,7 @@
         rulesBack: () => tauri.invoke('rules_rollback'),
         openLink: (url) => tauri.invoke('open_link', { url }),
         tools: () => tauri.invoke('tools_status'),
-        toolsSetup: (python) => tauri.invoke('tools_setup', { python: python || null }),
+        toolsSetup: (python, folder) => tauri.invoke('tools_setup', { python: python || null, folder: folder || null }),
         art: (id, view, bytes) => tauri.invoke('model_art', bytes, { headers: { 'a3d-model': id, 'a3d-view': view } }),
         artSide: (id, sideRight) => tauri.invoke('model_art_side', { id, sideRight }),
         checks: (id) => tauri.invoke('checks_get', { id }),
@@ -654,13 +654,19 @@
           tools.bpy +
           '), set up ' +
           when(tools.setUpAt) +
+          ', in ' +
+          tools.folder +
           '.'
         : 'Model checks need the model tools: Python ' +
           tools.python +
           ' with Blender ' +
           tools.bpy +
-          ' and a few libraries, about 1.2 GB. Set up installs them once, each file checked against its fingerprint.';
-    $('mc-setup-row').hidden = !tools.supported || tools.ready;
+          ' and a few libraries, about 1.2 GB, in ' +
+          tools.folder +
+          ' unless you name another folder. Set up installs them once, each file checked against its fingerprint.';
+    // stays offered once set up, to move the tools to another folder or set them up again
+    $('mc-setup-row').hidden = !tools.supported;
+    $('mc-setup').textContent = tools.ready ? 'Set up again' : 'Set up model tools';
     $('mc-body').hidden = !tools.ready;
     const sel = $('mc-model');
     const was = sel.value;
@@ -708,7 +714,7 @@
     b.disabled = true;
     $('mc-msg').textContent = 'Setting up the model tools. This downloads about 1.2 GB and takes several minutes...';
     try {
-      await api.toolsSetup($('mc-python').value.trim());
+      await api.toolsSetup($('mc-python').value.trim(), $('mc-folder').value.trim());
       await paintChecks();
       $('mc-msg').textContent = 'Model tools are set up.';
     } catch (e) {

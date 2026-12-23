@@ -263,8 +263,12 @@ fn models_add(
 /// The model tools for this app: its manifest and locks, the environment under the data folder, and the checks the
 /// app carries.
 fn tools_of(a: &App) -> tools::Tools {
+    let chosen = a.paths.settings()["toolsDir"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute());
     tools::Tools {
-        dir: a.paths.data.join("model-tools"),
+        dir: chosen.unwrap_or_else(|| a.paths.data.join("model-tools")),
         kit: a.paths.bundle.join("model-tools"),
         rules: a.paths.bundle.clone(),
     }
@@ -279,12 +283,34 @@ fn tools_status(app: AppHandle) -> Value {
 /// Set up: makes the model tools' environment from a Python 3.13 (the named one, else one found), installing only the
 /// locked, hash-checked packages. Takes minutes; one model-tools job at a time.
 #[tauri::command]
-async fn tools_setup(app: AppHandle, python: Option<String>) -> Result<Value, String> {
+async fn tools_setup(app: AppHandle, python: Option<String>, folder: Option<String>) -> Result<Value, String> {
     let h = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let a = h.state::<App>();
         let _guard = Busy::take(&a.tools_busy)?;
-        tools_of(&a).setup(python.as_deref())
+        let before = tools_of(&a);
+        let Some(dir) = folder.as_deref().filter(|f| !f.trim().is_empty()) else {
+            return before.setup(python.as_deref());
+        };
+        // a folder the user picked: the tools go in our own folder inside it, kept in the settings for every later run
+        let dir = tools::chosen_dir(dir)?;
+        if dir.starts_with(&before.dir) {
+            return Err("pick a folder outside the model tools' own folder".into());
+        }
+        let after = tools::Tools {
+            dir: dir.clone(),
+            ..before.clone()
+        };
+        after.setup(python.as_deref())?;
+        // kept only once the tools work there, so a failed setup leaves the old ones in use
+        let mut s = a.paths.settings();
+        s["toolsDir"] = json!(dir.display().to_string());
+        a.paths.write("settings.json", &s)?;
+        // the old place held only our own tools (its state file says so): it goes, so they are not kept twice
+        if before.dir != after.dir && before.dir.join("state.json").is_file() {
+            let _ = std::fs::remove_dir_all(&before.dir);
+        }
+        Ok(tools_of(&a).status())
     })
     .await
     .map_err(|e| e.to_string())?
