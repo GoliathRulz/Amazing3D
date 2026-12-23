@@ -619,6 +619,8 @@
       state = Object.assign(state, r.models ? { models: r.models } : {});
       await refresh();
       paintModels();
+      // the new model joins the Checks list at once
+      await paintChecks();
       $('m-form').reset();
       $('m-msg').textContent =
         'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
@@ -677,6 +679,14 @@
       sel.append(o);
     }
     if (was && [...sel.options].some((o) => o.value === was)) sel.value = was;
+    // with no model there is nothing to give art to, run or mark done
+    const none = !sel.value;
+    for (const b of ['mc-run', 'mc-done', 'mc-sideright', 'mc-front', 'mc-side', 'mc-back']) $(b).disabled = none;
+    if (none) {
+      $('mc-list').replaceChildren();
+      $('mc-undone').hidden = true;
+      $('mc-when').textContent = 'Add a model above first.';
+    }
     if (tools.ready && sel.value) paintResults(await api.checks(sel.value));
   }
   // Shows one model's check results: each verdict in words, what it said, and its pictures.
