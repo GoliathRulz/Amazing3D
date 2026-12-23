@@ -3,6 +3,13 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.3.0 (2026-12-23)
+
+- Accept a fault with your reason: a check's fault you have decided is right for the model (an approved art
+  exception) can be accepted on its row with a written reason, which is kept with the model and shown beside the
+  check. Mark done counts it like a pass. It holds only for the files it was given on, and a check that could not run
+  can never be accepted. Take back removes it.
+
 ## 1.2.2 (2026-12-23)
 
 - A model you add shows in the Checks list at once; before, it showed only after the app was opened again, and art or

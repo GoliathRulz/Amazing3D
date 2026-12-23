@@ -515,14 +515,77 @@ pub fn fingerprint(model_dir: &Path) -> Value {
     Value::Object(m)
 }
 
-/// Reads a model's results and says whether it may be marked done: every check passed or does not apply, on its
-/// files as they are now. Returns the results with "current" and "clear" added.
+/// The shortest and longest reason the owner may give for accepting a fault.
+const REASON_CHARS: (usize, usize) = (8, 500);
+
+/// Reads the faults the owner accepted, each with its reason, its time and the files it was accepted on.
+fn accepted(model_dir: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(model_dir.join("accepted.json")).unwrap_or_default()).unwrap_or(json!({}))
+}
+
+/// Accepts one fault of a model with the owner's written reason, or takes an acceptance back (reason None). Only a
+/// fault in results on the files as they are now can be accepted; a check that could not run never can.
+pub fn accept(model_dir: &Path, check: &str, reason: Option<&str>, at: &str) -> Result<(), String> {
+    let mut all = accepted(model_dir);
+    if !all.is_object() {
+        all = json!({});
+    }
+    match reason {
+        None => {
+            all.as_object_mut().expect("an object").remove(check);
+        }
+        Some(why) => {
+            let why = why.trim();
+            let n = why.chars().count();
+            if n < REASON_CHARS.0 || n > REASON_CHARS.1 || why.chars().any(char::is_control) {
+                return Err(format!(
+                    "write why this fault is accepted, in {} to {} characters on one line",
+                    REASON_CHARS.0, REASON_CHARS.1
+                ));
+            }
+            let r = review(model_dir);
+            if r["current"] != true {
+                return Err("run the checks on the model's files as they are now first".into());
+            }
+            let row = r["checks"].as_array().into_iter().flatten().find(|c| c["id"] == check);
+            if row.map(|c| c["result"] != "fault").unwrap_or(true) {
+                return Err("only a check that found a fault can be accepted".into());
+            }
+            all[check] = json!({ "reason": why, "at": at, "files": fingerprint(model_dir) });
+        }
+    }
+    std::fs::write(
+        model_dir.join("accepted.json"),
+        serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Reads a model's results and says whether it may be marked done: every check passed, does not apply, or found a
+/// fault the owner accepted in writing, on its files as they are now. Returns the results with "current" and "clear"
+/// added, and each accepted fault's reason on its row.
 pub fn review(model_dir: &Path) -> Value {
     let mut r: Value =
         serde_json::from_slice(&std::fs::read(model_dir.join("checks.json")).unwrap_or_default()).unwrap_or(json!({}));
-    let current = r.is_object() && r["files"] == fingerprint(model_dir);
-    let rows = r["checks"].as_array().cloned().unwrap_or_default();
-    let clear = current && !rows.is_empty() && rows.iter().all(|c| c["result"] == "pass" || c["result"] == "n/a");
+    let now = fingerprint(model_dir);
+    let current = r.is_object() && r["files"] == now;
+    let ok = accepted(model_dir);
+    let mut rows = r["checks"].as_array().cloned().unwrap_or_default();
+    for c in rows.iter_mut() {
+        let a = &ok[c["id"].as_str().unwrap_or("")];
+        // an acceptance holds only for the files it was given on: a changed model or art needs it again
+        if c["result"] == "fault" && a.is_object() && a["files"] == now {
+            c["accepted"] = json!({ "reason": a["reason"], "at": a["at"] });
+        }
+    }
+    let clear = current
+        && !rows.is_empty()
+        && rows
+            .iter()
+            .all(|c| c["result"] == "pass" || c["result"] == "n/a" || c["accepted"].is_object());
+    if r.is_object() {
+        r["checks"] = json!(rows);
+    }
     let ran_any = rows.iter().any(|c| c["result"] == "pass");
     if let Some(o) = r.as_object_mut() {
         o.insert("current".into(), json!(current));
@@ -596,6 +659,47 @@ mod tests {
             (fault.verdict(), fault.said().as_str()),
             ("fault", "limbcheck: FAIL: 10 of 18")
         );
+    }
+
+    #[test]
+    fn an_accepted_fault_needs_a_reason_and_the_same_files() {
+        let d = std::env::temp_dir().join(format!("a3d-accept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("m.glb"), b"glb").unwrap();
+        let rows = json!([
+            { "id": "loose", "result": "pass" },
+            { "id": "art", "result": "fault" },
+            { "id": "limbs", "result": "error" }
+        ]);
+        let r = json!({ "files": fingerprint(&d), "checks": rows });
+        std::fs::write(d.join("checks.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+        assert!(accept(&d, "art", Some("short"), "t").is_err());
+        assert!(accept(&d, "limbs", Some("it is fine as it is"), "t").is_err());
+        assert!(accept(&d, "loose", Some("it is fine as it is"), "t").is_err());
+        accept(&d, "art", Some("approved by the owner with this outline"), "t").unwrap();
+        assert_eq!(
+            review(&d)["checks"][1]["accepted"]["reason"],
+            "approved by the owner with this outline"
+        );
+        assert_eq!(
+            review(&d)["clear"],
+            false,
+            "a check that could not run still blocks done"
+        );
+        let r = json!({ "files": fingerprint(&d), "checks": [rows[0], rows[1]] });
+        std::fs::write(d.join("checks.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(review(&d)["clear"], true);
+        std::fs::write(d.join("m.glb"), b"changed").unwrap();
+        let r = json!({ "files": fingerprint(&d), "checks": [rows[0], rows[1]] });
+        std::fs::write(d.join("checks.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(
+            review(&d)["clear"],
+            false,
+            "a changed model needs the fault accepted again"
+        );
+        accept(&d, "art", None, "t").unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

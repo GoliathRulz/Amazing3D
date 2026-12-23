@@ -317,6 +317,16 @@ input[type='file'] {
 #mc fieldset.art input[type='file'] {
   max-width: 100%;
 }
+ol.checks li.check .accept {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+ol.checks li.check .accept input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
 ol.checks {
   list-style: none;
   padding: 0;

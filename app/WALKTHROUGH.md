@@ -178,8 +178,13 @@ the art. In the outline pictures the art is red, the model blue and where they a
 
 4. Fix what a check found and run the checks again. When every row is Passed or Does not apply, **Mark done** lights
    up. A model marked done says "(done)" in the list; **Not done** takes the mark off.
+5. A fault you have decided is right for this model (an approved art exception, say) can be accepted: press **Accept
+   this fault** on its row, write why in one line (8 to 500 characters) and press **Accept**. The row shows your reason
+   and when you gave it; **Take back** removes it. An accepted fault counts like a pass for Mark done. A check that
+   could not run can never be accepted.
 
-Change any file of the model, or its art, and the last results go stale: run the checks again before Mark done.
+Change any file of the model, or its art, and the last results go stale: run the checks again before Mark done. An
+acceptance holds only for the files it was given on, so a changed model needs its faults accepted again.
 
 The web edition shows the Checks section with a note: the checks run in the desktop app for now.
 
