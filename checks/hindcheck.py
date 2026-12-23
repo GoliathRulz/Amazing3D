@@ -10,12 +10,14 @@ This check reads the skinned file itself, three ways, for each hind leg and for 
   movement    each leg is swung 25 degrees forward and back from the hip and the knee with the file's own weights:
               skins that touch at rest stay together, and no skin edge near the hip tears long
 
-Usage: python3 tools/hindcheck.py <model.glb> [more.glb ...] [--record] [--hind REGEX] [--front REGEX]
+Usage: python3 tools/hindcheck.py <model.glb> [more.glb ...] [--record] [--hind REGEX] [--front REGEX] [--every]
            [--looked PICTURE "what the back legs show"]
        python3 tools/hindcheck.py --self-test
   --record  write <model>.hind.json beside the file, with its sha256: glbcheck --deliver asks for it (S155)
   --looked  the back leg sheet (tools/hindshots.py) and what a person or agent saw on it. A record needs it, because the
             numbers cannot tell a rump that is one skin but the wrong shape; it never answers a failed number
+  --every   a many-legged model (an insect, a spider, L1222): every leg chain leg1_*, leg2_*, leg3_* ... is checked
+            for attachment and movement only, since a thin jointed leg has no thigh or rump to read
   --hind    the hind leg bones, hip first (default leg2_1.L, leg2_2.L ... and .R); --front the same for the front legs
 Exit 0 pass, 1 fail, 2 the file has no hind leg bones by that name.
 
@@ -284,18 +286,22 @@ def read_leg(S, bones, rest, W2, T2, lab, trunk, skip):
     return out
 
 
-def measure(path, hind, front):
-    """Return {'hind L': numbers, ...} for a file, or None when it has no hind leg bones."""
+def measure(path, hind, front, every=False):
+    """Return {'hind L': numbers, ...} for a file (every leg chain, 'leg3 L', with every), or None when none is there."""
     S = read_skin(path)
     if not S:
         return None
     legs = {}
-    for kind, rx in (('hind', hind), ('front', front)):
+    kinds = (('hind', hind), ('front', front))
+    if every:
+        nums = sorted({int(m.group(1)) for n in S['names'] for m in [re.match(EVERY, n)] if m})
+        kinds = tuple(('leg%d' % k, r'^leg%d_\d' % k) for k in nums)
+    for kind, rx in kinds:
         for side in 'LR':
             c = chain(S['names'], rx, side)
             if len(c) > 1:
                 legs[kind + ' ' + side] = c
-    if not any(k.startswith('hind') for k in legs):
+    if not legs or not (every or any(k.startswith('hind') for k in legs)):
         return None
     rest = S['pose']()
     w, T2, _ = weld(rest, S['T'])
@@ -312,14 +318,20 @@ def measure(path, hind, front):
     return {k: read_leg(S, c, rest, w, T2, lab, trunk, skip) for k, c in legs.items()}
 
 
-def faults(legs):
-    """Return what is wrong with the hind legs, in words, empty when nothing is."""
+def faults(legs, every=False):
+    """Return what is wrong with the hind legs (every leg, attachment and movement only, with every), in words."""
     out = []
     for k, m in legs.items():
-        if not k.startswith('hind'):
+        if not (every or k.startswith('hind')):
             continue
         if not m['joined']:
             out.append(k + ': the leg is a separate piece, not one skin with the body (fix: tools/limbjoin.py, L1210)')
+        if every:
+            if m['parts'] > PARTS:
+                out.append(
+                    k + ': comes %.3f of the height away from the body when it moves (most %.3f)' % (m['parts'], PARTS)
+                )
+            continue
         if m['pinch'] < PINCH:
             out.append(k + ': pinched to %.2f of the shin on the way up to the hip (least %.2f)' % (m['pinch'], PINCH))
         if m['ledge'] > LEDGE:
@@ -413,6 +425,7 @@ def block_animal(path, broken):
 
 
 HIND, FRONT = r'^leg2_\d', r'^leg1_\d'
+EVERY = r'^leg(\d+)_\d'
 
 
 def self_test():
@@ -437,7 +450,7 @@ def main(argv):
     """Check each file, print the verdict and keep the record when asked. Returns the exit code."""
     if '--self-test' in argv:
         return self_test()
-    hind, front, looked, files, record = HIND, FRONT, None, [], False
+    hind, front, looked, files, record, every = HIND, FRONT, None, [], False, False
     a = list(argv)
     while a:
         x = a.pop(0)
@@ -449,6 +462,8 @@ def main(argv):
             looked = {'picture': a.pop(0), 'shows': a.pop(0)}
         elif x == '--record':
             record = True
+        elif x == '--every':
+            every = True
         else:
             files.append(x)
     if not files or (looked and not os.path.exists(looked['picture'])):
@@ -456,12 +471,15 @@ def main(argv):
         return 2
     worst = 0
     for f in files:
-        legs = measure(f, hind, front)
+        legs = measure(f, hind, front, every)
         if not legs:
-            print('hindcheck: %s: no hind leg bones by %s' % (os.path.basename(f), hind))
+            print(
+                'hindcheck: %s: no %s leg bones by %s'
+                % (os.path.basename(f), 'jointed' if every else 'hind', EVERY if every else hind)
+            )
             worst = max(worst, 2)
             continue
-        bad = faults(legs)
+        bad = faults(legs, every)
         print('hindcheck: %s: %s' % (os.path.basename(f), 'FAIL' if bad else 'pass the numbers'))
         for line in bad:
             print('   ' + line)

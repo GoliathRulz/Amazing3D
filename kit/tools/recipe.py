@@ -25,6 +25,10 @@ Run it with the Python that has bpy (the Blender steps run in it, as `python rig
        {"tool": "export", "args": []},
        {"tool": "layover", "args": ["--bar", "0.96"]}]}
 
+A recipe may begin with {"tool": "makeshape", "args": []} in place of the carve step: tools/makeshape.py makes the shape
+from the recipe's views on the local graphics card (L1230). It leaves a carve folder for tools/joints.py and a .glb the
+layover can score; the fitters that read a carve's own cut pictures (headfit, outlinefit, roundsides, paint) need `carve`.
+
 Each step reads what the one before it made (a carve folder, then a .blend, then the .glb) and writes its own folder
 under the work directory (default <recipe dir>/out/<piece>): 01-carve/, 02-headfit/, ... In args, {recipe} is the
 recipe's folder, {work} the work folder, {kit} this kit, {view:NAME} a view's path. Paths in the recipe are read from the
@@ -51,6 +55,7 @@ import subprocess
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = {
     'carve': ('tools/carve.py', False, 'views', 'carve'),
+    'makeshape': ('tools/makeshape.py', False, 'views', 'glb'),
     'headfit': ('tools/headfit.py', False, 'carve', 'carve'),
     'outlinefit': ('tools/outlinefit.py', False, 'carve', 'carve'),
     'roundsides': ('tools/roundsides.py', False, 'carve', 'carve'),
@@ -63,7 +68,7 @@ TOOLS = {
     'layover': ('tools/layover.py', True, 'glb', None),
     'limbs': ('tools/limbcheck.py', True, 'glb', None),
 }
-REPORTS = ('headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json', 'repair.json')
+REPORTS = ('makeshape.json', 'headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json', 'repair.json')
 
 
 def die(msg, code=2):
@@ -168,6 +173,10 @@ def main():
         args = [fill(x, ctx) for x in apply(step.get('args', []), o['settings'].get(tool, {}))]
         if tool == 'carve':
             cmd = [py, os.path.join(KIT, script), views['front'], views['side'], views['back'], out] + args
+        elif tool == 'makeshape':
+            cmd = [py, os.path.join(KIT, script), out, '--art'] + ['%s=%s' % kv for kv in views.items()]
+            if R.get('height'): cmd += ['--height', str(R['height'])]
+            cmd += args
         elif tool in ('headfit', 'outlinefit', 'roundsides'):
             cmd = [py, os.path.join(KIT, script), state['carve'] or '', out] + args
             if tool == 'outlinefit' and '--art' not in args:
@@ -221,8 +230,9 @@ def main():
             elif tool == 'limbs' and code == 3: verdict = 'limbs-missed' if verdict == 'built' else verdict
             elif tool == 'repair' and code == 3: verdict = 'checks-missed' if verdict == 'built' else verdict
             elif code != 0:
-                verdict = 'failed'; rec['tail'] = open(log, errors='replace').read()[-1500:]
+                verdict = 'no-room' if tool == 'makeshape' and code == 4 else 'failed'; rec['tail'] = open(log, errors='replace').read()[-1500:]
                 print(rec['tail']); run['steps'].append(rec); break
+        if tool == 'makeshape': made, state['carve'] = ('glb', os.path.join(out, 'shape.glb')), out
         if made: state[made[0]] = made[1]
         if tool == 'creature': state['joints'] = out + '-joints.json'
         run['steps'].append(rec)

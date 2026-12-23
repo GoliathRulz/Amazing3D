@@ -17,7 +17,7 @@ in the record). 1: a check or fix could not run. 2: bad input.
 Flow: run each check in order on the current file; on a fault whose words match a file fix, run the fix to a new file,
 run that check and every check that passed before on it, and take it as the current file when it passes and nothing
 went back; then copy the current file to out.glb and write the record.
-Works with: tools/recipe.py (its repair step runs this after the export), tools/hindcheck.py, tools/limbjoin.py,
+Works with: tools/recipe.py (its repair step runs this after the export), tools/hindcheck.py (and --every), tools/limbjoin.py,
 tools/skinholes.py, tools/glbfix.mjs, tools/loosecheck.py, tools/stretchcheck.py.
 """
 
@@ -43,6 +43,19 @@ FIXES = {
                 'after': 'cut the PC and Phone versions again keeping the hip ring (lod.mjs --keep-join)',
             },
             {'when': '', 'step': 'rebuild the back legs from a sound shape on all fours', 'lesson': 'L1206'},
+        ],
+    },
+    'legs': {
+        'run': [PY, 'tools/hindcheck.py', '{glb}', '--every'],
+        'fixes': [
+            {
+                'when': 'separate piece',
+                'run': [PY, 'tools/limbjoin.py', '--', '{out}', '{in}', '--limbs', 'auto', '--limb-bones', r'^leg\d+_'],
+                'tries': [[], ['--sink', '0.006'], ['--sink', '0.006', '--band', '0.10']],
+                'lesson': 'L1222',
+                'after': 'cut the PC and Phone versions again keeping each leg ring (lod.mjs --keep-join)',
+            },
+            {'when': '', 'step': 'rebuild the legs as one skin with the body', 'lesson': 'L1222'},
         ],
     },
     'holes': {
