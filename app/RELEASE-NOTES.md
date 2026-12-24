@@ -3,6 +3,14 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.6.0 (2026-12-24)
+
+- **Paint it** (desktop, with the model tools set up; no graphics card needed): in Models, lays your front, side and
+  back art on a model that has no paint, such as one Make the model just made. It shows your art beside the painted
+  model from each view, and the model from the front corner, for you to keep or leave. Skin your art does not show
+  takes the paint beside it, so look under the chin, inside sleeves and between the fingers. One side picture paints
+  both sides. Paint before Rig it. Nothing is sent anywhere.
+
 ## 1.5.0 (2026-12-23)
 
 - **Make the model** (desktop, Windows, with an NVIDIA graphics card of 8 GB or more): in Models, give the front, side

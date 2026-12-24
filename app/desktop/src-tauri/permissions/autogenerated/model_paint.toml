@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-paint"
+description = "Enables the model_paint command without any pre-configured scope."
+commands.allow = ["model_paint"]
+
+[[permission]]
+identifier = "deny-model-paint"
+description = "Denies the model_paint command without any pre-configured scope."
+commands.deny = ["model_paint"]

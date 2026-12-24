@@ -38,6 +38,9 @@
         shapeMake: (height) => tauri.invoke('shape_make', { height }),
         shapeFile: (name) => tauri.invoke('shape_file', { name }),
         shapeStop: () => tauri.invoke('shape_stop'),
+        paintArt: (view, bytes) => tauri.invoke('paint_art', bytes, { headers: { 'a3d-view': view } }),
+        paint: (bytes) => tauri.invoke('model_paint', bytes),
+        paintFile: (name) => tauri.invoke('paint_file', { name }),
         rigFile: (name) => tauri.invoke('rig_file', { name }),
         done: (id, done) => tauri.invoke('model_done', { id, done }),
         accept: (id, check, reason) => tauri.invoke('checks_accept', { id, check, reason: reason || null }),
@@ -589,6 +592,8 @@
     }
     $('m-open').hidden = !tauri;
   }
+  // The three views of a figure's art.
+  const VIEWS = ['front', 'side', 'back'];
   // The largest model file taken, in bytes.
   const MOST_BYTES = 200 * 1024 * 1024;
   // What the Make buttons produced for the Original now picked: { original (rigged), pc, phone }, each a file's bytes.
@@ -603,6 +608,7 @@
     madeArt = {};
     $('m-made').textContent = '';
     $('m-rigged').hidden = true;
+    $('m-painted').hidden = true;
   }
   // Returns the bytes to use for one version: the file picked (or the rigged one for an Original), else the made one.
   async function versionBytes(slot) {
@@ -678,6 +684,50 @@
     paintOriginal();
   };
   $('m-tiers').onclick = () => making(makeTiers);
+  // The largest art picture taken, in bytes.
+  const MOST_ART = 30 * 1024 * 1024;
+  // The art the last painting was made from, kept with the model when the painting is.
+  let paintedFrom = {};
+  // Whether that art's side view shows the figure's right side, as the painter found.
+  let paintedSideRight = false;
+  // Returns the art to paint from: the three pictures picked beside Paint it, else those the shape was made from.
+  async function paintArt() {
+    const picked = VIEWS.map((v) => $('m-art-' + v).files[0]);
+    if (!picked.some(Boolean) && madeArt.side) return madeArt;
+    const art = {};
+    for (const [k, v] of VIEWS.entries()) {
+      if (!picked[k]) throw new Error('Pick the ' + v + ' art first.');
+      if (picked[k].size > MOST_ART) throw new Error(picked[k].name + ' is over 30 MB');
+      art[v] = new Uint8Array(await picked[k].arrayBuffer());
+    }
+    return art;
+  }
+  $('m-paint').onclick = () =>
+    making(async (bytes) => {
+      $('m-painted').hidden = true;
+      paintedFrom = await paintArt();
+      $('m-made').textContent = 'Painting. This takes a minute or more; the studio stays usable...';
+      for (const v of VIEWS) await api.paintArt(v, paintedFrom[v]);
+      const r = await api.paint(bytes);
+      $('m-made').textContent = r.said;
+      if (!r.painted) return;
+      paintedSideRight = r.sideRight;
+      for (const v of [...VIEWS, 'corner']) await showPicture('m-p-' + v, await api.paintFile(v + '.png'));
+      $('m-painted').hidden = false;
+    });
+  $('m-paint-keep').onclick = () =>
+    making(async () => {
+      // the PC and Phone versions made before have no paint, so they are made again
+      made = { original: new Uint8Array(await api.paintFile('painted.glb')) };
+      madeArt = paintedFrom;
+      madeSideRight = paintedSideRight;
+      $('m-painted').hidden = true;
+      $('m-made').textContent = 'The painted model is now the Original. Next: Rig it, or Make PC and Phone.';
+    });
+  $('m-paint-drop').onclick = () => {
+    $('m-painted').hidden = true;
+    $('m-made').textContent = 'Left as it was.';
+  };
   $('m-rig').onclick = () =>
     making(async (bytes) => {
       $('m-rigged').hidden = true;
@@ -702,8 +752,6 @@
   };
 
   // ----- Models: make one from its art (desktop) -----
-  // The three views a shape is made from.
-  const SHAPE_VIEWS = ['front', 'side', 'back'];
   // How often a running job is asked how far it is, in milliseconds.
   const ASK_EVERY = 3000;
   // Whether a shape job of this window is running: the form keeps its shape until it ends.
@@ -775,20 +823,20 @@
     shapeJob(async () => {
       $('sh-made').hidden = true;
       const art = {};
-      for (const v of SHAPE_VIEWS) {
+      for (const v of VIEWS) {
         const f = $('sh-' + v).files[0];
         if (!f) throw new Error('Pick the ' + v + ' view first.');
-        if (f.size > 30 * 1024 * 1024) throw new Error(f.name + ' is over 30 MB');
+        if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
         art[v] = new Uint8Array(await f.arrayBuffer());
       }
       const height = Number($('sh-height').value);
       if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
       $('sh-said').textContent = 'Starting. This takes several minutes...';
-      for (const v of SHAPE_VIEWS) await api.shapeArt(v, art[v]);
+      for (const v of VIEWS) await api.shapeArt(v, art[v]);
       const r = await api.shapeMake(height);
       $('sh-said').textContent = r.said;
       if (!r.made) return;
-      for (const v of SHAPE_VIEWS) await showPicture('sh-p-' + v, await api.shapeFile(v + '.png'));
+      for (const v of VIEWS) await showPicture('sh-p-' + v, await api.shapeFile(v + '.png'));
       $('sh-keep').onclick = () => keepShape(art, r.sideRight);
       $('sh-made').hidden = false;
     });
@@ -803,7 +851,7 @@
       madeSideRight = sideRight;
       paintOriginal();
       $('sh-made').hidden = true;
-      $('sh-said').textContent = 'The shape is now the Original. Next: Rig it, or Make PC and Phone.';
+      $('sh-said').textContent = 'The shape is now the Original. Next: Paint it.';
     } catch (e) {
       $('sh-said').textContent = err(e);
     }
@@ -909,6 +957,7 @@
     // stays offered once set up, to move the tools to another folder or set them up again
     $('mc-setup-row').hidden = !tools.supported;
     $('m-rig').hidden = !tools.ready;
+    $('m-paint-row').hidden = !tools.ready;
     $('mc-setup').textContent = tools.ready ? 'Set up again' : 'Set up model tools';
     $('mc-body').hidden = !tools.ready;
     const sel = $('mc-model');
@@ -1025,7 +1074,7 @@
       const f = ev.target.files[0];
       if (!f) return;
       try {
-        if (f.size > 30 * 1024 * 1024) throw new Error(f.name + ' is over 30 MB');
+        if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
         paintResults(await api.art($('mc-model').value, view, new Uint8Array(await f.arrayBuffer())));
         $('mc-msg').textContent = 'Kept the ' + view + ' view.';
       } catch (e) {

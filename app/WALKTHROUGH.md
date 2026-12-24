@@ -81,10 +81,22 @@ on the server.
 3. Press **Make the model** and wait several minutes. The studio stays usable.
 4. Look at the three pictures: grey is where the shape and your art agree, red is art the shape misses and blue is
    shape your art does not have. The line above them gives each view's match; the art check needs 96%.
-5. Press **Use as the Original**, or **Leave it**. Then Rig it, or Make PC and Phone.
+5. Press **Use as the Original**, or **Leave it**. Then Paint it.
 
-The shape has no paint and no skeleton. Its three views are kept with the model, so lesson 12's checks can run at once.
+The shape has no paint and no skeleton yet: Paint it comes next. Its three views are kept with the model, so lesson 12's checks can run at once.
 Your art stays on your computer.
+
+**Paint it** (desktop app, once the model tools of lesson 12 are set up) lays your art on a model with no paint:
+
+1. Use the shape just made, or pick an **Original**: one figure standing up, facing front, with no skeleton.
+2. After Make the model, leave the art pictures empty: it uses the same art. Otherwise pick the **Front art**,
+   **Side art** and **Back art**: `.png` pictures of that figure, each alone on a clear background.
+3. Press **Paint it** and wait a minute or more. The studio stays usable.
+4. Look at the pictures: your art beside the painted model from each view, then the model from the front corner. Skin
+   your art does not show takes the paint beside it: look under the chin, inside sleeves and between the fingers.
+5. Press **Use the painted model**, or **Leave it unpainted**. Then Rig it, or make PC and Phone.
+
+Any paint the model had is replaced. One side picture paints both sides, so a mark on one side shows on the other.
 
 **Rig it** (desktop app, once the model tools of lesson 12 are set up) gives a figure with no skeleton its bones:
 

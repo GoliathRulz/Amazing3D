@@ -31,10 +31,30 @@ pub const MAX_ART: usize = 30 * 1024 * 1024;
 /// The most of a check's output kept, and how long setting up may take.
 const MAX_OUT: usize = 64 * 1024;
 const SETUP_SECONDS: u64 = 60 * 60;
-/// How long Rig it may take: a little more than autorig.py's own limit, so it normally ends itself and says why.
-const RIG_SECONDS: u64 = 22 * 60;
-/// The files Rig it leaves for the page: the rigged model and its two pictures.
-pub const RIG_FILES: [&str; 3] = ["rigged.glb", "rest.png", "posed.png"];
+
+/// Something made from a model by one script: the folder it works in (also what it is called when a file is asked for
+/// too early), how long it may take, a little more than the script's own limit so it normally ends itself and says why,
+/// and the files it leaves for the page.
+struct Job {
+    folder: &'static str,
+    script: &'static str,
+    seconds: u64,
+    files: &'static [&'static str],
+}
+/// Rig it: leaves the rigged model and two pictures of it.
+const RIG: Job = Job {
+    folder: "rig",
+    script: "autorig.py",
+    seconds: 22 * 60,
+    files: &["rigged.glb", "rest.png", "posed.png"],
+};
+/// Paint it: leaves the painted model, a picture of each view beside the art, and one from the front corner.
+const PAINT: Job = Job {
+    folder: "paint",
+    script: "autopaint.py",
+    seconds: 17 * 60,
+    files: &["painted.glb", "front.png", "side.png", "back.png", "corner.png"],
+};
 
 /// The lock file for this computer's system, or None where no lock exists.
 pub fn lock_name() -> Option<&'static str> {
@@ -398,45 +418,90 @@ impl Tools {
         Ok(self.status())
     }
 
-    /// The folder Rig it works in.
-    fn rig_dir(&self) -> PathBuf {
-        self.dir.join("rig")
-    }
-
-    /// Rig it: gives one unrigged model (checked .glb bytes) a skeleton with the rules pack's own rig tools, through
-    /// autorig.py. Returns whether it worked and what to tell the person; rig_file hands over the results.
-    pub fn rig(&self, model: &[u8]) -> Result<Value, String> {
+    /// Runs one of the scripts that make something from a model (checked .glb bytes) in a fresh folder of its own, given
+    /// the rules pack, the model, what else it reads and the folder to write in. Returns whether every file it should
+    /// leave is there, and what to tell the person.
+    fn make(&self, job: &Job, model: &[u8], more: &[PathBuf]) -> Result<(bool, String), String> {
         let py = self
             .python()
             .ok_or("set up the model tools first (Models, Checks, Set up)")?;
-        let dir = self.rig_dir();
+        let dir = self.dir.join(job.folder);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let input = dir.join("model.glb");
         std::fs::write(&input, model).map_err(|e| e.to_string())?;
-        let args = [
-            self.kit.join("autorig.py"),
-            self.rules.join("kit"),
-            input,
-            dir.join("out"),
-        ]
-        .map(|p| p.display().to_string());
-        let ran = run_for(&py, &args, &dir, Some(&self.tmp()), RIG_SECONDS)?;
-        let rigged = ran.code == Some(0) && RIG_FILES.iter().all(|f| dir.join("out").join(f).is_file());
-        // autorig.py says in plain words why a figure cannot be rigged (exit 3); anything else is a fault of the tools
+        let args: Vec<String> = [self.kit.join(job.script), self.rules.join("kit"), input]
+            .iter()
+            .chain(more)
+            .chain([&dir.join("out")])
+            .map(|p| p.display().to_string())
+            .collect();
+        let ran = run_for(&py, &args, &dir, Some(&self.tmp()), job.seconds)?;
+        let made = ran.code == Some(0) && job.files.iter().all(|f| dir.join("out").join(f).is_file());
+        // the scripts say in plain words why it cannot be done (exit 3); anything else is a fault of the tools
         let said = match ran.code {
             Some(0) | Some(3) => last_line(&ran.out),
-            _ => format!("The rig tools stopped: {}", ran.said()),
+            _ => format!("The model tools stopped: {}", ran.said()),
         };
+        Ok((made, said))
+    }
+
+    /// One file a job left the last time it ran, by its fixed name.
+    fn made_file(&self, job: &Job, name: &str) -> Result<Vec<u8>, String> {
+        if !job.files.contains(&name) {
+            return Err(format!("unknown {} file", job.folder));
+        }
+        std::fs::read(self.dir.join(job.folder).join("out").join(name))
+            .map_err(|_| format!("{} a model first", job.folder))
+    }
+
+    /// Rig it: gives one unrigged model a skeleton with the rules pack's own rig tools, through autorig.py. Returns
+    /// whether it worked and what to tell the person; rig_file hands over the results.
+    pub fn rig(&self, model: &[u8]) -> Result<Value, String> {
+        let (rigged, said) = self.make(&RIG, model, &[])?;
         Ok(json!({ "rigged": rigged, "said": said }))
     }
 
     /// One file of the last rig, by its fixed name.
     pub fn rig_file(&self, name: &str) -> Result<Vec<u8>, String> {
-        if !RIG_FILES.contains(&name) {
-            return Err("unknown rig file".into());
+        self.made_file(&RIG, name)
+    }
+
+    /// The folder that keeps the art for Paint it.
+    fn paint_art(&self) -> PathBuf {
+        self.dir.join("paint-art")
+    }
+
+    /// Keeps one art view for the next painting.
+    pub fn put_paint_art(&self, view: &str, png: &[u8]) -> Result<(), String> {
+        if !VIEWS.contains(&view) {
+            return Err("a view is front, side or back".into());
         }
-        std::fs::read(self.rig_dir().join("out").join(name)).map_err(|_| "rig a model first".to_string())
+        check_png(png)?;
+        std::fs::create_dir_all(self.paint_art()).map_err(|e| e.to_string())?;
+        std::fs::write(self.paint_art().join(format!("{view}.png")), png).map_err(|e| e.to_string())
+    }
+
+    /// Paint it: lays the three art views kept here on one model that has no skeleton yet, through autopaint.py. Returns
+    /// whether it worked and what to tell the person; paint_file hands over the results.
+    pub fn paint(&self, model: &[u8]) -> Result<Value, String> {
+        let art = self.paint_art();
+        if let Some(v) = VIEWS.iter().find(|v| !art.join(format!("{v}.png")).is_file()) {
+            return Err(format!("give the {v} view first"));
+        }
+        let ran = self.make(&PAINT, model, std::slice::from_ref(&art));
+        // the next painting is given its own art, never what an earlier one left
+        let _ = std::fs::remove_dir_all(&art);
+        let (painted, said) = ran?;
+        // which side of the figure the side art shows: the painter worked it out, and the checks need to know
+        let report = std::fs::read(self.dir.join(PAINT.folder).join("out/shapepaint.json")).unwrap_or_default();
+        let report: Value = serde_json::from_slice(&report).unwrap_or(Value::Null);
+        Ok(json!({ "painted": painted, "said": said, "sideRight": report["side"] == "right" }))
+    }
+
+    /// One file of the last painting, by its fixed name.
+    pub fn paint_file(&self, name: &str) -> Result<Vec<u8>, String> {
+        self.made_file(&PAINT, name)
     }
 
     /// Runs every check on one model and writes its results to the model's checks.json.
@@ -815,6 +880,22 @@ mod tests {
             assert_eq!(t.rig_file(name).unwrap_err(), "unknown rig file");
         }
         assert!(t.rig(b"x").unwrap_err().starts_with("set up the model tools first"));
+        // Paint it: three real views first, its own files only, and the art goes once it was used
+        assert_eq!(t.paint(b"x").unwrap_err(), "give the front view first");
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(512u32.to_be_bytes());
+        png.extend(768u32.to_be_bytes());
+        for view in ["../front", "top", ""] {
+            assert!(t.put_paint_art(view, &png).is_err());
+        }
+        assert!(t.put_paint_art("front", b"not a picture").is_err());
+        for view in VIEWS {
+            t.put_paint_art(view, &png).unwrap();
+        }
+        assert!(t.paint(b"x").unwrap_err().starts_with("set up the model tools first"));
+        assert_eq!(t.paint(b"x").unwrap_err(), "give the front view first");
+        assert_eq!(t.paint_file("painted.glb").unwrap_err(), "paint a model first");
+        assert_eq!(t.paint_file("rigged.glb").unwrap_err(), "unknown paint file");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -841,6 +922,38 @@ mod tests {
             .map_err(|e| e.1)
             .unwrap();
         check_png(&t.rig_file("posed.png").unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// With A3D_TEST_VENV and A3D_TEST_UNPAINTED (a folder with shape.glb, front.png, side.png and back.png), paints it
+    /// for real.
+    #[test]
+    fn a_real_shape_gets_its_paint() {
+        let (Ok(venv), Ok(from)) = (std::env::var("A3D_TEST_VENV"), std::env::var("A3D_TEST_UNPAINTED")) else {
+            return;
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let d = std::env::temp_dir().join(format!("a3d-paints-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&venv, d.join("venv")).unwrap();
+        std::fs::write(d.join("state.json"), r#"{"ready":true}"#).unwrap();
+        let t = Tools {
+            dir: d.clone(),
+            kit: root.join("app/model-tools"),
+            rules: root,
+        };
+        let from = Path::new(&from);
+        for v in VIEWS {
+            t.put_paint_art(v, &std::fs::read(from.join(format!("{v}.png"))).unwrap())
+                .unwrap();
+        }
+        let r = t.paint(&std::fs::read(from.join("shape.glb")).unwrap()).unwrap();
+        assert_eq!(r["painted"], true, "{r}");
+        crate::project::check_glb(&t.paint_file("painted.glb").unwrap())
+            .map_err(|e| e.1)
+            .unwrap();
+        check_png(&t.paint_file("corner.png").unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 

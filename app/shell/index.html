@@ -71,9 +71,23 @@
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
     <fieldset id="m-make">
       <legend>Make the rest from the Original</legend>
+      <div id="m-paint-row" hidden>
+        <p class="muted">Paint it lays your front, side and back art on a model that has no paint yet. Leave the pictures empty to use the ones the shape was just made from.</p>
+        <div class="row">
+          <label>Front art <input type="file" id="m-art-front" accept=".png,image/png"></label>
+          <label>Side art <input type="file" id="m-art-side" accept=".png,image/png"></label>
+          <label>Back art <input type="file" id="m-art-back" accept=".png,image/png"></label>
+          <button type="button" id="m-paint">Paint it</button>
+        </div>
+      </div>
       <div class="row"><button type="button" id="m-rig" hidden>Rig it</button><button type="button" id="m-tiers">Make PC and Phone</button>
       <label>It is <select id="m-shape"><option value="figure">a person or creature</option><option value="object">a vehicle, machine, building or prop</option></select></label></div>
       <p class="muted" id="m-made" role="status"></p>
+      <div id="m-painted" hidden>
+        <p>Your art and the painted model side by side, then the model from the front corner:</p>
+        <div class="row"><img id="m-p-front" alt="The front art beside the painted model"><img id="m-p-side" alt="The side art beside the painted model"><img id="m-p-back" alt="The back art beside the painted model"><img id="m-p-corner" alt="The painted model from the front corner"></div>
+        <div class="row"><button type="button" class="go" id="m-paint-keep">Use the painted model</button><button type="button" id="m-paint-drop">Leave it unpainted</button></div>
+      </div>
       <div id="m-rigged" hidden>
         <p>The rigged model at rest, and with a knee up and both arms swung:</p>
         <div class="row"><img id="m-rest" alt="The rigged model at rest"><img id="m-posed" alt="The rigged model posed"></div>
@@ -132,7 +146,7 @@
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
-        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Make the model (desktop app on Windows with an NVIDIA card) makes the Original from its front, side and back art. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
+        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Make the model (desktop app on Windows with an NVIDIA card) makes the Original from its front, side and back art. Paint it (desktop app, model tools set up) lays that art on a model with no paint and shows both side by side. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
         <li><b>See it, ready for a game.</b> Library, Ours, open it: the inspector shows its facts. Versions shows its Original, PC and Phone files as Made. Its library entry is the one a game reads.</li>
         <li><b>Delete and Restore.</b> Open the inspector's Files section. Delete puts it on the Bin shelf for 30 days; Restore brings it back.</li>
         <li><b>The other shelves.</b> Kit rules (pick a building and a part), Lands (sculpt, paint, water, walk) and Surfaces. The free shelf is empty in the app.</li>
