@@ -364,6 +364,7 @@ ol.checks img {
   border-radius: 6px;
 }
 /* The made shape's three pictures: one height, so the figure is the same size in each */
+#m-painted img,
 #sh-made img {
   height: 280px;
   max-width: 38%;

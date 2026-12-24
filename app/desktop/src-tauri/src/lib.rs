@@ -418,6 +418,43 @@ fn rig_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String
         .map(tauri::ipc::Response::new)
 }
 
+/// One art view for the next painting, sent as raw bytes with the view in a header.
+#[tauri::command]
+fn paint_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the picture as bytes".into());
+    };
+    let view = request.headers().get("a3d-view").and_then(|v| v.to_str().ok());
+    let a = app.state::<App>();
+    let _guard = Busy::take(&a.tools_busy)?;
+    tools_of(&a).put_paint_art(view.unwrap_or(""), bytes)
+}
+
+/// Paint it: paints the model sent as raw bytes from the three views sent before; one model-tools job at a time.
+#[tauri::command]
+async fn model_paint(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the model file as bytes".into());
+    };
+    let bytes = bytes.clone();
+    project::check_glb(&bytes).map_err(|e| e.1)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        tools_of(&a).paint(&bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One result of the last painting (the painted model or one of its pictures), as raw bytes.
+#[tauri::command]
+fn paint_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    tools_of(&app.state::<App>())
+        .paint_file(&name)
+        .map(tauri::ipc::Response::new)
+}
+
 /// The shape tools for this app: in the folder the person picked for them, else under the data folder.
 fn shape_of(a: &App) -> shape::Shape {
     let chosen = a.paths.settings()["shapeDir"]
@@ -810,6 +847,9 @@ pub fn run() {
             checks_run,
             model_rig,
             rig_file,
+            paint_art,
+            model_paint,
+            paint_file,
             shape_status,
             shape_setup,
             shape_art,
