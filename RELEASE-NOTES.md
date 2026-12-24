@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.9.1 (2026-12-24)
+
+- `amazing3d/help/avalon.js` no longer links a private web page from a comment; it points to `docs/AVALON.md`. The
+  publish now refuses any file that links a private page, so the repository stands on its own. Rules unchanged: 1090.
+
 ## 1.9.0 (2026-12-24)
 
 - Rules from Character Rig Kit commit 79d68c8: 1090 rules (from 1084): a rebuilt shape is measured against the real one
