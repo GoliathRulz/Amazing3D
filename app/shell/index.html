@@ -17,6 +17,7 @@
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
+  <button type="button" id="b-screens" hidden>Screens</button>
   <button type="button" id="b-window" hidden>New window</button>
   <button type="button" id="b-account" hidden>Account</button>
 </header>
@@ -58,10 +59,16 @@
           <label>Height in metres <input type="number" id="sh-height" min="0.1" max="20" step="0.01" value="1.75"></label>
         </div>
         <p class="muted">Three .png pictures of the same figure standing up, each alone on a clear background.</p>
-        <button type="button" class="go" id="sh-make">Make the model</button>
+        <div class="row">
+          <button type="button" class="go" id="sh-all">Make it all</button>
+          <button type="button" id="sh-make">Make the model only</button>
+          <label class="check"><input type="checkbox" id="sh-look"> Stop to look after each step</label>
+        </div>
+        <p class="muted">Make it all goes from this art to a finished model: the shape, Paint it, Rig it for a figure, the PC and Phone versions, Add to the library and its checks. Give it a name above first. You can also drop pictures named front, side and back anywhere on this window.</p>
       </div>
       <button type="button" id="sh-stop" hidden>Stop</button>
       <p class="muted" id="sh-said" role="status"></p>
+      <p class="muted clock" id="sh-clock"></p>
       <div id="sh-made" hidden>
         <p>The shape laid over each view of your art. Grey: both agree. Red: art the shape misses. Blue: shape your art does not have.</p>
         <div class="row"><img id="sh-p-front" alt="The shape over the front view"><img id="sh-p-side" alt="The shape over the side view"><img id="sh-p-back" alt="The shape over the back view"></div>
@@ -83,6 +90,7 @@
       <div class="row"><button type="button" id="m-rig" hidden>Rig it</button><button type="button" id="m-tiers">Make PC and Phone</button>
       <label>It is <select id="m-shape"><option value="figure">a person or creature</option><option value="object">a vehicle, machine, building or prop</option></select></label></div>
       <p class="muted" id="m-made" role="status"></p>
+      <p class="muted clock" id="m-clock"></p>
       <div id="m-painted" hidden>
         <p>Your art and the painted model side by side, then the model from the front corner:</p>
         <div class="row"><img id="m-p-front" alt="The front art beside the painted model"><img id="m-p-side" alt="The side art beside the painted model"><img id="m-p-back" alt="The back art beside the painted model"><img id="m-p-corner" alt="The painted model from the front corner"></div>
@@ -139,6 +147,14 @@
   <div class="row"><button type="button" id="s-scan" class="go">Scan now</button><button type="button" id="s-help">How scans work</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
+<dialog id="d-screens" aria-labelledby="sc-title">
+  <h2 id="sc-title">Screens</h2>
+  <p class="muted">Move this window to any screen, or fill one. Each window opens again where it was, and a window on a screen that is unplugged comes back to the main screen by itself. New window opens another, to put on another screen.</p>
+  <ol id="sc-list" class="screens"></ol>
+  <p class="msg" id="sc-msg" role="status"></p>
+  <div class="row"><button type="button" id="sc-full">Full screen (F11)</button><button type="button" id="sc-again">Look again</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
 <dialog id="d-help" aria-labelledby="h-title">
   <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
@@ -146,14 +162,14 @@
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
-        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Make the model (desktop app on Windows with an NVIDIA card) makes the Original from its front, side and back art. Paint it (desktop app, model tools set up) lays that art on a model with no paint and shows both side by side. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
+        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Make the model (desktop app on Windows with an NVIDIA card) makes the Original from its front, side and back art. Make it all goes from that art to a finished model in one press: shape, paint, rig, PC and Phone, Add and checks. Pictures dropped on the window go into the matching boxes. Paint it (desktop app, model tools set up) lays that art on a model with no paint and shows both side by side. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
         <li><b>See it, ready for a game.</b> Library, Ours, open it: the inspector shows its facts. Versions shows its Original, PC and Phone files as Made. Its library entry is the one a game reads.</li>
         <li><b>Delete and Restore.</b> Open the inspector's Files section. Delete puts it on the Bin shelf for 30 days; Restore brings it back.</li>
         <li><b>The other shelves.</b> Kit rules (pick a building and a part), Lands (sculpt, paint, water, walk) and Surfaces. The free shelf is empty in the app.</li>
         <li><b>Updates.</b> Check now. Each update shows what it changes and installs only when you press Install now; Roll back and Roll back rules return to what you had.</li>
         <li><b>Security.</b> Scan now sends only part names and versions. The switches turn the weekly scan and the daily update check on or off.</li>
         <li><b>Account</b> (web edition). Change password; Set up codes with an authenticator app; Recent sign-ins and changes; Sign out. A code works once.</li>
-        <li><b>Windows</b> (desktop app). New window opens another; each comes back where you left it.</li>
+        <li><b>Windows and screens</b> (desktop app). New window opens another. Screens moves this window to any screen or fills one; Full screen or F11 hides the rest. Each window comes back where you left it, and one on an unplugged screen comes back to the main screen.</li>
         <li><b>Your data is kept.</b> Models, the Bin, settings and your account stay through a restart, an update and a roll back.</li>
         <li><b>Check a model against its art</b> (desktop app). Models, Checks: Set up model tools once (name a folder on another drive to keep the 1.2 GB off the system drive), pick the model, give its front, side and back art as .png, Run checks. Each check says Passed, Fault, Does not apply or Could not run, with its pictures. Mark done only lights up when every check passed, does not apply, or found a fault you accepted with your reason, on the files as they are now.</li>
       </ol>

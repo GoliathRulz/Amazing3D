@@ -5,7 +5,7 @@
   "windows": ["main", "w-*"],
   "permissions": [
     "allow-app-state", "allow-updates-check", "allow-updates-later", "allow-updates-install", "allow-security-scan",
-    "allow-settings-set", "allow-window-new", "allow-open-link", "allow-models-upload", "allow-models-add",
+    "allow-settings-set", "allow-window-new", "allow-screens-list", "allow-window-to-screen", "allow-window-fullscreen", "allow-open-link", "allow-models-upload", "allow-models-add",
     "allow-project-open", "allow-rules-rollback", "allow-tools-status", "allow-tools-setup", "allow-model-art", "allow-model-art-side",
     "allow-checks-get", "allow-checks-accept", "allow-checks-run", "allow-model-rig", "allow-rig-file",
     "allow-paint-art", "allow-model-paint", "allow-paint-file", "allow-model-done",

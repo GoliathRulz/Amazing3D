@@ -79,10 +79,19 @@ on the server.
    folder on a roomier drive for you to take or change. It downloads about 13 GB. **Stop** ends it; pressing Set up again goes on from there.
 2. Pick the **Front**, **Side** and **Back** views: `.png` pictures of the same standing figure, each alone on a clear
    background. Give its **Height in metres**.
-3. Press **Make the model** and wait several minutes. The studio stays usable.
+   You can also drop the pictures anywhere on the Models window: files named with front, side or back go into the
+   matching box.
+3. Press **Make the model only** and wait several minutes. The studio stays usable, and the time it has run shows
+   under it.
 4. Look at the three pictures: grey is where the shape and your art agree, red is art the shape misses and blue is
    shape your art does not have. The line above them gives each view's match; the art check needs 96%.
 5. Press **Use as the Original**, or **Leave it**. Then Paint it.
+
+**Make it all** does every step in one press: type a **Name** first, pick the three views and the height, and press
+**Make it all**. It makes the shape, paints it, rigs a figure, makes the PC and Phone versions, adds the model to the
+library and runs its checks, then says which steps ran. Tick **Stop to look after each step** to see each result and
+press its Use or Leave yourself. If a step cannot be done (a Phone version that cannot get light enough, say), it
+stops there and says why under that step. Your height, what the model is and its category are kept for next time.
 
 The shape has no paint and no skeleton yet: Paint it comes next. Its three views are kept with the model, so lesson 12's checks can run at once.
 Your art stays on your computer.
@@ -183,7 +192,11 @@ Five wrong passwords lock that address out for a while.
 ## Lesson 10. Windows (desktop app)
 
 1. Press **New window**. Each window can show a different workspace, on any screen.
-2. Close Amazing3D and start it again: every window comes back where you left it.
+2. Press **Screens**. It lists every screen with its size and scaling and marks the one this window is on. **Move
+   here** puts the window in the middle of that screen; **Fill it** fills it. **Full screen** (or F11, also inside
+   the studio) hides everything but the window.
+3. Close Amazing3D and start it again: every window comes back where you left it, on the same screen.
+4. Unplug a screen with a window on it: within a few seconds that window comes back to the main screen.
 
 ## Lesson 11. Your data is kept
 

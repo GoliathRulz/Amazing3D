@@ -12,6 +12,7 @@
 //! weekly scan when switched on.
 
 mod project;
+mod screens;
 mod serve;
 mod shape;
 mod tools;
@@ -709,6 +710,24 @@ async fn window_new(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Screens: the computer's screens, the main one first, and which one this window is on.
+#[tauri::command]
+async fn screens_list(window: tauri::WebviewWindow) -> Result<Value, String> {
+    Ok(screens::list(&window))
+}
+
+/// Moves this window to a screen by its number, in the middle of it or filling it.
+#[tauri::command]
+async fn window_to_screen(window: tauri::WebviewWindow, number: usize, fill: bool) -> Result<(), String> {
+    screens::move_to(&window, number, fill)
+}
+
+/// Turns full screen on or off for this window, on the screen it is on.
+#[tauri::command]
+async fn window_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    screens::full(&window, on)
+}
+
 /// Opens a page in the person's browser: only the sources and the release pages named in the Help.
 #[tauri::command]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
@@ -830,6 +849,8 @@ pub fn run() {
             )
         })
         .setup(|app| {
+            // a window whose screen is unplugged comes back onto one that is still there
+            screens::watch(app.handle().clone());
             let bundle = app.path().resource_dir()?.join("bundle");
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(data.join("project").join("assets").join("models"))?;
@@ -874,6 +895,9 @@ pub fn run() {
             security_scan,
             settings_set,
             window_new,
+            screens_list,
+            window_to_screen,
+            window_fullscreen,
             open_link,
             models_upload,
             models_add,

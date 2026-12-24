@@ -3,6 +3,24 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.7.0 (2026-12-24)
+
+Easier from art to a finished model, and more than one screen.
+
+- Make it all: give the name, the three art views and the height, and one press makes the shape, paints it, rigs a
+  figure, makes the PC and Phone versions, adds it to the library and runs its checks. It says which steps ran, and
+  stops with the reason at a step that cannot be done. Stop to look after each step shows each result for you to use
+  or leave.
+- Drop files anywhere on the Models window: pictures named with front, side or back go into the matching boxes of the
+  part you drop them on, and a .glb becomes the Original.
+- The height, what the model is and its category are kept for next time.
+- Every long job shows how long it has run, and the window's title says Finished when one ends while you are in
+  another program.
+- Screens (desktop app): lists every screen with its size and scaling, marks the one the window is on, and moves the
+  window to any screen or fills one. Full screen, and F11 from the bar or the studio.
+- A window left on a screen that is unplugged or turned off comes back to the main screen within a few seconds.
+- Every pull request now runs the desktop tests on Windows too.
+
 ## 1.6.3 (2026-12-24)
 
 Fixes from the Windows walk of every screen. 1.6.2 was never published: its Windows build stopped on the folder fix
