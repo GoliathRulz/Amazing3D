@@ -35,7 +35,7 @@ import threefit as tf
 
 SMALL = 120
 BENT = 0.05
-LIGHTER = re.compile(r'([.-](pc|phone|lod\d?|light)|/(pc|phone|lod|light)/)', re.I)
+LIGHTER = re.compile(r'[.-](pc|phone|lod\d?|light)\.glb$|(^|/)(pc|phone|lod|light)/[^/]+$', re.I)
 
 
 def models(places, leave_out=None):
@@ -46,7 +46,7 @@ def models(places, leave_out=None):
             found.append(place)
         for folder, _, names in os.walk(place):
             found += [os.path.join(folder, n) for n in names if n.endswith('.glb')]
-    keep = [p for p in sorted(set(map(os.path.abspath, found))) if not LIGHTER.search(p)]
+    keep = [p for p in sorted(set(map(os.path.abspath, found))) if not LIGHTER.search(p.replace(os.sep, '/'))]
     return [p for p in keep if not (leave_out and re.search(leave_out, p))]
 
 
