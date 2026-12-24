@@ -1,11 +1,15 @@
 """Make the model's shape: a locked set of seven views becomes a measured 3D shape on this machine's graphics card (L1230).
 
 Usage: python tools/makeshape.py <out_dir> --art front=f.png side=s.png back=b.png q045=.. q315=.. q135=.. q225=..
-           [--from front] [--seeds 42,7] [--height 1.75] [--faces 60000] [--steps 50] [--guidance 7.0]
+           [--from front] [--also q045,q315] [--finish] [--seeds 42,7] [--height 1.75] [--faces 60000] [--steps 50] [--guidance 7.0]
            [--lock views.lock.json] [--allow-missing] [--min-free 8] [--min-gpu 7] [--busy-cmd "<command>"] [--wait 0]
            [--code DIR] [--weights DIR] [--python EXE] [--bpy EXE] [--verify] [--check]
   --from      the view the shape is made from. TripoSG reads ONE picture: the others lock the set and pick the best seed
               (a four-legged animal is made from a three-quarter view on all fours)
+  --also      more views to make shapes from, with the same seeds: three seeds with two more views are nine tries. A
+              view the set lacks is left out and said so (L1233)
+  --finish    finish the three shapes that lie best (tools/shapefinish.py) and keep a finish only when it beats the
+              shape it came from (L1234)
   --lock      a lock file from an earlier run: a view changed since then is refused
   --min-free  GB of the computer's own memory that must be free; --min-gpu the same for the graphics card
   --busy-cmd  a command that exits 0 only when no other heavy job runs. Any other exit, or no answer, counts as busy
@@ -21,9 +25,12 @@ refuse on memory and other jobs, start tools/triposgrun.py for the seeds, fit th
 tools/shapepick.py, stand every seed with its own fit (tools/meshprep.py), score each with tools/layover.py and keep the
 one with the highest mean layover (L1232). Writes <out>/carve.obj (what the rig tools read), <out>/shape.glb (in metres,
 feet on the floor), raw-s<seed>.glb (never changed), stand-s<seed>/ (each seed stood and scored), views.lock.json and
-makeshape.json (both scores of every seed).
-Exit 0 made, 1 a step failed, 2 bad input or a hash that does not match, 4 no room or another job is running.
-Works with: tools/triposgrun.py, tools/shapepick.py, tools/meshprep.py, tools/layover.py, tools/recipe.py (its step).
+makeshape.json (both scores of every seed). A shape from an --also view is named by it: raw-q045-s42.glb,
+stand-q045-s42/. `picked_run` names the run kept and `kept` holds the folder it came from, with its layover pictures.
+Exit 0 made, 1 a step failed, 2 bad input or a view changed since the lock, 4 no room or another job is running, 5 the
+tools are at fault, not the art: code, weights or a Python missing, not as pinned, or without bpy (L1235).
+Works with: tools/triposgrun.py, tools/shapepick.py, tools/meshprep.py, tools/shapefinish.py, tools/layover.py, tools/recipe.py
+(its step).
 """
 
 import argparse
@@ -69,6 +76,9 @@ WEIGHTS = {
     },
 }
 STAMP = os.path.join(os.path.expanduser('~'), '.cache', 'character-rig-kit', 'makeshape-weights.json')
+FINISHED = 3
+AHEAD = 0.005
+BAD_TOOLS = 5
 GUEST_FREE = 4.5
 
 
@@ -139,15 +149,17 @@ def check_model(o):
     """Hold TripoSG's code and weights to their pins; a weight file unchanged since a good check is not read again."""
     for label, folder in (('--code', o.code), ('--weights', o.weights)):
         if not folder or not os.path.isdir(folder):
-            stop('%s is not a folder: %s' % (label, folder), 2)
+            stop('%s is not a folder: %s' % (label, folder), BAD_TOOLS)
+    if not shutil.which(o.python):
+        stop('--python is not a program: %s' % o.python, BAD_TOOLS)
     got = code_digest(o.code)
     if got != CODE['sha256']:
-        stop('the TripoSG code is not commit %s unchanged (digest %s)' % (CODE['commit'][:8], got), 2)
+        stop('the TripoSG code is not commit %s unchanged (digest %s)' % (CODE['commit'][:8], got), BAD_TOOLS)
     seen = {}
     for name in WEIGHTS['files']:
         path = os.path.realpath(os.path.join(o.weights, name))
         if not os.path.isfile(path):
-            stop('the weights lack %s (revision %s)' % (name, WEIGHTS['revision'][:8]), 2)
+            stop('the weights lack %s (revision %s)' % (name, WEIGHTS['revision'][:8]), BAD_TOOLS)
         s = os.stat(path)
         seen[name] = [path, s.st_size, s.st_mtime_ns, WEIGHTS['files'][name]]
     try:
@@ -158,7 +170,7 @@ def check_model(o):
         if o.verify or known.get(name) != now:
             got = digest(now[0])
             if got != WEIGHTS['files'][name]:
-                stop('%s does not match its pinned SHA-256 (got %s)' % (name, got), 2)
+                stop('%s does not match its pinned SHA-256 (got %s)' % (name, got), BAD_TOOLS)
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)
     json.dump(seen, open(STAMP, 'w'), indent=1)
 
@@ -251,7 +263,7 @@ def check_bpy(o):
     except (OSError, subprocess.SubprocessError) as e:
         code = e
     if code:
-        stop('%s has no bpy, which scores the shapes (--bpy or MAKESHAPE_BPY): %s' % (o.bpy, code), 2)
+        stop('%s has no bpy, which scores the shapes (--bpy or MAKESHAPE_BPY): %s' % (o.bpy, code), BAD_TOOLS)
 
 
 def step(o, name, args, good=(0,), python=None, tag=''):
@@ -263,15 +275,15 @@ def step(o, name, args, good=(0,), python=None, tag=''):
     return said.stdout
 
 
-def stand(o, seed, body, fit, outline, side_turn):
-    """Stand one seed with its own fit in stand-s<seed>/ and return its layover: each view's score and their mean."""
-    folder = os.path.join(o.out, 'stand-s%d' % seed)
-    tag = '-s%d' % seed
+def stand(o, run, body, fit, outline, side_turn):
+    """Stand one run with its own fit in stand-<run>/ and return its layover: each view's score and their mean."""
+    folder = os.path.join(o.out, 'stand-' + run)
+    tag = '-' + run
     turn = ['--pitch=%s' % fit['pitch'], '--yaw=%s' % fit['yaw']]
     step(o, 'meshprep.py', [body, folder, '--height', str(o.height)] + turn, tag=tag)
     look = os.path.join(folder, 'look.glb')
     if not os.path.exists(look):
-        stop('meshprep.py wrote no look.glb for seed %d' % seed, 1)
+        stop('meshprep.py wrote no look.glb for %s' % run, 1)
     scored = os.path.join(folder, 'layover')
     read = os.path.join(scored, 'layover.json')
     if os.path.exists(read):
@@ -282,31 +294,68 @@ def stand(o, seed, body, fit, outline, side_turn):
     return {'mean': round(sum(views.values()) / len(views), 4), 'views': views}
 
 
+def finish(o, run, outline, side_turn, stood):
+    """
+    Finish one stood run with tools/shapefinish.py and return what it kept, its score and its folder. A finish that
+    breaks off costs nothing: the run stays as it stood, and why is said (L1236).
+    """
+    folder = os.path.join(o.out, 'finish-' + run)
+    args = [os.path.join(o.out, 'stand-' + run), folder, '--art'] + outline + ['--side-turn', str(side_turn)]
+    args += ['--bpy', o.bpy, '--raw', os.path.join(o.out, 'raw-%s.glb' % run)]
+    read = os.path.join(folder, 'finish.json')
+    if os.path.exists(read):
+        os.remove(read)
+    heard = step(o, 'shapefinish.py', args, good=(0, 1), tag='-' + run)
+    if not os.path.exists(read):
+        why = (heard.strip().splitlines() or ['see its log'])[-1]
+        print('makeshape: %s stays as it stood, its finish broke off: %s' % (run, why))
+        return {'kept': 'none', 'folder': os.path.join(o.out, 'stand-' + run), 'failed': why, **stood}
+    with open(read, encoding='utf-8') as f:
+        said = json.load(f)
+    return {
+        'kept': said['kept'],
+        'folder': said['folder'],
+        'mean': said['layover']['mean'],
+        'views': said['layover']['views'],
+    }
+
+
 def choose(o, art, made):
-    """Score every seed by the picker and by the layover, put the best in <out>, and return its seed and both orders."""
+    """Score every run by the picker and by the layover, put the best in <out>, and return it, its folder and both orders."""
     outline = ['%s=%s' % (v, art[v]) for v in ('front', 'side', 'back') if v in art]
     picked = os.path.join(o.out, 'pick')
     step(o, 'shapepick.py', [m['body'] for m in made] + ['--art'] + outline + ['--out', picked], good=(0, 3))
     ranked = json.load(open(os.path.join(picked, 'shapepick.json')))['candidates']
     by_name = {os.path.basename(m['body']): m for m in made}
+    by_run = {m['run']: m for m in made}
     ranked = [(by_name[os.path.basename(c['file'])], c) for c in ranked]
     side_turn = 270 if ranked[0][1]['side_sign'] > 0 else 90
     for m, c in ranked:
         m['pick'] = {k: c[k] for k in ('score', 'clean', 'fit', 'views')}
-        m['layover'] = stand(o, m['seed'], m['body'], c['fit'], outline, side_turn)
-    order = [m['seed'] for m, _ in ranked]
-    by_layover = [m['seed'] for m, _ in sorted(ranked, key=lambda row: -row[0]['layover']['mean'])]
-    best = by_layover[0]
-    folder = os.path.join(o.out, 'stand-s%d' % best)
-    for src, dst in (('carve.obj',) * 2, ('meshprep.json',) * 2, ('look.glb',) * 2, ('look.glb', 'shape.glb')):
+        m['layover'] = stand(o, m['run'], m['body'], c['fit'], outline, side_turn)
+    order = [m['run'] for m, _ in ranked]
+    by_layover = [m['run'] for m, _ in sorted(ranked, key=lambda row: -row[0]['layover']['mean'])]
+    best = by_run[by_layover[0]]
+    folder, kept = os.path.join(o.out, 'stand-' + best['run']), best['layover']
+    if o.finish:
+        for run in by_layover[:FINISHED]:
+            by_run[run]['finish'] = f = finish(o, run, outline, side_turn, by_run[run]['layover'])
+            if f['kept'] != 'none' and (run == by_layover[0] or f['mean'] > kept['mean'] + AHEAD):
+                best, folder, kept = by_run[run], f['folder'], {k: f[k] for k in ('mean', 'views')}
+    how = os.path.join(o.out, 'stand-' + best['run'], 'meshprep.json')
+    shutil.copyfile(how, os.path.join(o.out, 'meshprep.json'))
+    for src, dst in (('carve.obj',) * 2, ('look.glb',) * 2, ('look.glb', 'shape.glb')):
         shutil.copyfile(os.path.join(folder, src), os.path.join(o.out, dst))
     for m, _ in ranked:
-        print('makeshape: seed %d: picker %.4f, layover %.4f' % (m['seed'], m['pick']['score'], m['layover']['mean']))
+        f = m.get('finish')
+        more = ', finished (%s) %.4f' % (f['kept'], f['mean']) if f else ''
+        print('makeshape: %s: picker %.4f, layover %.4f%s' % (m['run'], m['pick']['score'], m['layover']['mean'], more))
     if order != by_layover:
         print(
             'makeshape: the orders disagree: picker %s, layover %s; the layover decides (L1232)' % (order, by_layover)
         )
-    return best, {'shapepick': order, 'layover': by_layover, 'agree': order == by_layover, 'side_turn': side_turn}
+    orders = {'shapepick': order, 'layover': by_layover, 'agree': order == by_layover, 'side_turn': side_turn}
+    return best, {'folder': folder, 'layover': kept}, orders
 
 
 def options():
@@ -316,6 +365,8 @@ def options():
     ap.add_argument('out')
     ap.add_argument('--art', nargs='+', required=True)
     ap.add_argument('--from', dest='view', default='front', choices=VIEWS)
+    ap.add_argument('--also', default='')
+    ap.add_argument('--finish', action='store_true')
     ap.add_argument('--seeds', default='42,7')
     ap.add_argument('--height', type=float, default=1.75)
     ap.add_argument('--faces', type=int, default=60000)
@@ -339,6 +390,9 @@ def options():
 def main():
     """Check, wait, make the seeds, and keep the one that lies best on the art, stood in the kit's frame."""
     o = options()
+    o.also = [v for v in o.also.split(',') if v]
+    if set(o.also) - set(VIEWS) or o.view in o.also:
+        stop('--also takes other views than --from: ' + ', '.join(VIEWS), 2)
     if any('=' not in a for a in o.art) or not re.fullmatch(r'\d+(,\d+)*', o.seeds):
         stop('--art takes name=file pairs and --seeds whole numbers', 2)
     art = {k: os.path.abspath(p) for k, p in (a.split('=', 1) for a in o.art)}
@@ -353,14 +407,20 @@ def main():
     json.dump({'views': views}, open(os.path.join(o.out, 'views.lock.json'), 'w'), indent=1)
     seeds = [int(s) for s in o.seeds.split(',')]
     job = {k: getattr(o, k) for k in ('code', 'weights', 'out', 'steps', 'guidance', 'faces')}
-    job.update({'image': art[o.view], 'seeds': seeds, 'crumb': 0.04})
+    runs = [{'name': 's%d' % s, 'image': art[o.view], 'seed': s} for s in seeds]
+    for v in o.also:
+        if v in art:
+            runs += [{'name': '%s-s%d' % (v, s), 'image': art[v], 'seed': s} for s in seeds]
+        else:
+            print('makeshape: no %s view in the set, so no shapes are made from it' % v)
+    job.update({'runs': runs, 'crumb': 0.04})
     job_path = os.path.join(o.out, 'job.json')
     json.dump(job, open(job_path, 'w'), indent=1)
     lines = [x for x in step(o, 'triposgrun.py', [job_path]).splitlines() if x.startswith('{"seed"')]
     made = [json.loads(x) for x in lines]
-    if [m['seed'] for m in made] != seeds:
-        stop('the worker made %d of %d shapes' % (len(made), len(seeds)), 1)
-    best, orders = choose(o, art, made)
+    if [m['run'] for m in made] != [r['name'] for r in runs]:
+        stop('the worker made %d of %d shapes' % (len(made), len(runs)), 1)
+    best, kept, orders = choose(o, art, made)
     shape = os.path.join(o.out, 'shape.glb')
     report = {
         'from': o.view,
@@ -369,12 +429,14 @@ def main():
         'weights': WEIGHTS,
         'settings': {'steps': o.steps, 'guidance': o.guidance, 'faces': o.faces, 'height': o.height},
         'seeds': made,
-        'picked': best,
+        'picked': best['seed'],
+        'picked_run': best['run'],
+        'kept': kept,
         'orders': orders,
         'shape': {'file': shape, 'sha256': digest(shape)},
     }
     json.dump(report, open(os.path.join(o.out, 'makeshape.json'), 'w'), indent=1)
-    print('makeshape: %s from the %s view, seed %d of %s' % (shape, o.view, best, o.seeds))
+    print('makeshape: %s, run %s of %d, layover %.4f' % (shape, best['run'], len(runs), kept['layover']['mean']))
 
 
 if __name__ == '__main__':

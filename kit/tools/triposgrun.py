@@ -6,10 +6,13 @@ views, the memory and the pinned weights.
 Usage: python tools/triposgrun.py <job.json>
   job.json: {"code": TripoSG folder, "weights": weights folder, "image": RGBA cut-out, "out": folder, "seeds": [42, 7],
              "steps": 50, "guidance": 7.0, "faces": 60000, "crumb": 0.04}
+  and, for shapes from more than one picture, "runs": [{"name": "s42", "image": file, "seed": 42}, ...] in place of
+  "image" and "seeds": the name goes into the file names and the printed line (L1233)
 
 Flow: close the door on the parts whose licences do not allow every use, load the pipeline once from the weights folder
-with the network off, then for each seed make the raw shape, keep it as raw-s<seed>.glb, drop the crumbs, thin it to the
-face budget as body-s<seed>.glb, and print one JSON line. Exit 0 when every seed is made.
+with the network off, then for each run make the raw shape, keep it as raw-<name>.glb, drop the crumbs, thin it to the
+face budget as body-<name>.glb, and print one JSON line. A run's name is s<seed> unless the job names it. Exit 0 when
+every run is made.
 Works with: tools/makeshape.py (starts it, reads its lines), tools/shapepick.py (scores the body files it writes).
 """
 
@@ -92,7 +95,7 @@ def without_crumbs(mesh, share):
 
 
 def main():
-    """Read the job, load TripoSG once and make one shape for each seed."""
+    """Read the job, load TripoSG once and make one shape for each run."""
     if len(sys.argv) != 2:
         print(__doc__)
         sys.exit(2)
@@ -109,10 +112,12 @@ def main():
     t0 = time.time()
     pipe = TripoSGPipeline.from_pretrained(job['weights'], local_files_only=True).to('cuda', torch.float16)
     print(json.dumps({'loaded_s': round(time.time() - t0, 1)}), flush=True)
-    for seed in job['seeds']:
+    runs = job.get('runs') or [{'name': 's%s' % s, 'image': job['image'], 'seed': s} for s in job['seeds']]
+    for one in runs:
+        seed = one['seed']
         t1 = time.time()
         with torch.no_grad():
-            image = prepare_image(job['image'], bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=no_cutting)
+            image = prepare_image(one['image'], bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=no_cutting)
             made = pipe(
                 image=image,
                 generator=torch.Generator(device='cuda').manual_seed(int(seed)),
@@ -121,17 +126,18 @@ def main():
                 use_flash_decoder=False,
             ).samples[0]
         if made[0] is None or not len(made[1]):
-            sys.exit('seed %s gave no surface' % seed)
+            sys.exit('%s gave no surface' % one['name'])
         raw = trimesh.Trimesh(made[0].astype(np.float32), np.ascontiguousarray(made[1]))
-        raw_path = os.path.join(job['out'], 'raw-s%s.glb' % seed)
+        raw_path = os.path.join(job['out'], 'raw-%s.glb' % one['name'])
         raw.export(raw_path)
         body, crumbs, loose = without_crumbs(raw.copy(), float(job['crumb']))
         if len(body.faces) > job['faces']:
             body = body.simplify_quadric_decimation(face_count=int(job['faces']))
-        body_path = os.path.join(job['out'], 'body-s%s.glb' % seed)
+        body_path = os.path.join(job['out'], 'body-%s.glb' % one['name'])
         body.export(body_path)
         row = {
             'seed': int(seed),
+            'run': one['name'],
             'raw': raw_path,
             'body': body_path,
             'raw_faces': len(raw.faces),

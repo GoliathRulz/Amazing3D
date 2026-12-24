@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.9.3 (2026-12-24)
+
+- Rules from Character Rig Kit commit 8923313: 1095 rules (from 1091): more views make more shapes, not better ones, so
+  far (L1233); a generated shape is finished by tool, and a finish must earn its place (L1234); a fault in the tools is
+  never blamed on the art (L1235); a finish that breaks off never costs the shape (L1236).
+- New in `kit/tools/`: `shapefinish.py` (finishes a generated shape against its art). `makeshape.py` gains more tries
+  and `--finish`, which uses `shapefinish.py`, `threefit.py` and `shapematch.py` beside it; `triposgrun.py` changes to
+  match.
+
 ## 1.9.2 (2026-12-24)
 
 - Rules from Character Rig Kit commit 0b84da9: 1091 rules: a painted back is lit along its outline, so the side picture

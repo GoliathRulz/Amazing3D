@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "0b84da9",
+    "commit": "8923313",
     "copied": "2026-12-24"
   },
   "rules": {
-    "kept": 1091,
+    "kept": 1095,
     "leftOut": 61,
     "checklistKept": 18
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "6697126372badb7966f3f247e5d9b9e28a4dde4fbadc91a9a01ecda06a128c51",
+    "rules": "b53b73fe7f4407b299befb1ec712449757dca9beaee420c69e2084d8855b8901",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "9049af873f53af825bbcddd4e0caab550ad380d5767a5b24dcb8886deebbfee2",
@@ -78,7 +78,7 @@
     "STUDIO-GUIDE.md (kit words)": "074fe7c51b9473bfda0800463cc6882a5ba2bd16bdf7b7da0f3ad5109e4760d1"
   },
   "files": {
-    "rules.json": "aa4f403cd27cbd30b2ba73d97f763bd9382f74f20a1599cf05c9ab30257a71d6",
+    "rules.json": "ad0b67bd3156a6bfc0b1a2d388edb6cf1280d1c8179670b289fbda9ccdc1d7a1",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -141,7 +141,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "f4aba7296e6609dbce6736f08024c3f72ac7688b2c54ec408931223c7846ee5d",
     "studio/help-pack.js": "7f0d2d212354bbfc7322a1cc0cff36d643d2c5bc53c677a2a037de68e0807d75",
-    "studio/rules.js": "5b983d9e6d433986558e63e6b337712748a356625ab9621e76570ffc9f72a208",
-    "studio/kit-source.js": "9d783208e512811a2df116288193ba4ecd4e58f16ec9786ce255c8fae566e3f1"
+    "studio/rules.js": "44ee22460d334ef56ad1ce19ad65eee9af1905d8c0b051c104b51ee7e54d005d",
+    "studio/kit-source.js": "42e5ab76e420d972e7d5a8039508dfbaaf9fece09fcdca685bbddf818c5f6f0a"
   }
 }
