@@ -1,5 +1,5 @@
 {
- "version": "1.9.0",
+ "version": "1.9.1",
  "rigKit": {
   "commit": "79d68c8",
   "date": "2026-12-24"
@@ -17,8 +17,8 @@
   ".github/workflows/release.yml": "4da86ed0465447b541b36ae6f5df2e2c0f8acaeebe01b42c8ea3c1e635b743da",
   "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
   "NOTICE": "3a8792807474afb64e410a4daae7e4bca64dac4b2064e829c2a3d553eea050f3",
-  "README.md": "efa7f9bcb3e7f636668f461e6ce9d550f6abd1b302a1a66f0af9c2cd06bad273",
-  "RELEASE-NOTES.md": "76f71d28a3ce18ac8121b39c065d64902a039840c46cdf8b006d3dc26cbbebe6",
+  "README.md": "ef77d887327daa98e9e0511408e7c0ba0afd71aa826b4f090b3cd424744c0aed",
+  "RELEASE-NOTES.md": "4b269dbcd54f54ff3e2c49283b75d380c259b4e1dc170d1db429f346b1099e53",
   "amazing3d/HOW-TO-ADD.md": "f49a645f58d761117715e1b50179ea184f45618d383b3315501fccba5666e230",
   "amazing3d/README.md": "1b3cc0535b3c4f6c41f48c100d2048a349486a388422e41f24e2eb6c4850bbc9",
   "amazing3d/REQUIREMENTS.md": "0cc46e41106b8e069e7044385b554d14eb3f806344e67d6dda67e340596a125b",
@@ -55,7 +55,7 @@
   "amazing3d/help/VERSION.json": "d5a4ae618effc2c9860d3284d4c124500a46ddcfcc1b4da1c0dfef5189de9717",
   "amazing3d/help/avalon-ask.js": "a0ca3e8b9f9e850e57e571097f3b8c4bd6bd1cd41023eba385b309f8f765b396",
   "amazing3d/help/avalon.css": "606f11f76b5e22032d28608416d533b7cab7b3fd92daeff596c002d895fa4fb8",
-  "amazing3d/help/avalon.js": "fc0b2b29d0fa34e099e5df66e01d9d62d7be3e47426d02181455eed140f5b365",
+  "amazing3d/help/avalon.js": "6836245d986bdd9690de01f767fc93c741fb9b044e91b71826896eedb8bb34e3",
   "amazing3d/project.mjs": "d6206709390a89297fd6a5facc2aa3954fac3cba5758fd1eceba57d70514239b",
   "amazing3d/rules.json": "d2b7da898beb146c693f93c518726a4ab52c09cbd5701122facbc0fcc6ec7d1b",
   "amazing3d/selfrun-fit.mjs": "08e87c55890c40967fd75c486d8bfe3ab5141fc56ad88778253263c20498a167",
@@ -63,7 +63,7 @@
   "amazing3d/selfrun.mjs": "4bb5ca1cf07fe4e0a00005d5c16bae97571fcfffb18a8e11b4850d71c088f051",
   "amazing3d/selfrun/measure.html": "0011958f389463e146f9522225daf28da6821788ac7ebf8780600221f766539d",
   "amazing3d/selfrun/measure.js": "6e6532d2303e79025fb7b2378181b81710fb8ac808764db0018fb60be909b0da",
-  "amazing3d/source.json": "3886c97559967454e7be554986c2cc0a31920595af61c42fe893928daaa6340c",
+  "amazing3d/source.json": "0c82d32c0e1281917ea0881bf8d1b014b42f2efbd076c4c55980e892daa3fe62",
   "amazing3d/studio/amazing3d.css": "d197bdda36a411bb106df379d87b9b27eaf6ac3f99c23e44a0811cb933cfac94",
   "amazing3d/studio/amazing3d.js": "a3e3acbb2fb6c678b3fa100682753901afbb7b417a007eccd785345da7302593",
   "amazing3d/studio/appbar.css": "9bba5b26db4e0b863410b9959d5503c1167dcd4409944e75b4c024d587c4be2c",
