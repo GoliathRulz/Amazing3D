@@ -691,9 +691,11 @@ fn remember_windows(app: &AppHandle) {
     let _ = app.state::<App>().paths.write("windows.json", &json!({ "open": open }));
 }
 
-/// New window: opens another window with the first free label and remembers the set.
+/// New window: opens another window with the first free label and remembers the set. It is an async command because
+/// building a window inside a synchronous command deadlocks on Windows (Tauri's WebviewWindowBuilder docs): the new
+/// window stayed blank and the whole app stopped answering.
 #[tauri::command]
-fn window_new(app: AppHandle) -> Result<(), String> {
+async fn window_new(app: AppHandle) -> Result<(), String> {
     let a = app.state::<App>();
     let label = loop {
         let n = a.next_window.fetch_add(1, Ordering::SeqCst);
