@@ -38,6 +38,7 @@
         shapeMake: (height) => tauri.invoke('shape_make', { height }),
         shapeFile: (name) => tauri.invoke('shape_file', { name }),
         shapeStop: () => tauri.invoke('shape_stop'),
+        shapeProgress: () => tauri.invoke('shape_progress'),
         paintArt: (view, bytes) => tauri.invoke('paint_art', bytes, { headers: { 'a3d-view': view } }),
         paint: (bytes) => tauri.invoke('model_paint', bytes),
         paintFile: (name) => tauri.invoke('paint_file', { name }),
@@ -796,28 +797,36 @@
       ' GB, so a folder there is filled in. '
     );
   }
-  // Runs one shape job with the form held and Stop shown, telling the person how far it is.
+  // Whether Stop was pressed during the job that runs now, so a Stop pressed while the art is still being sent ends it
+  // before the shape is started.
+  let stopAsked = false;
+  // Runs one shape job with the form held and Stop shown, telling the person how far it is. Each look for progress
+  // waits for the one before it to answer, so slow answers never pile up.
   async function shapeJob(work) {
     const held = [...$('m-form').querySelectorAll('button, input, select')].filter((b) => b.id !== 'sh-stop');
     for (const b of held) b.disabled = true;
     shaping = true;
+    stopAsked = false;
     $('sh-stop').hidden = false;
     $('sh-stop').disabled = false;
-    const ask = setInterval(async () => {
+    let ask;
+    const look = async () => {
       try {
-        const s = await api.shape();
-        if (shaping && s.progress) $('sh-said').textContent = s.progress + '...';
+        const progress = await api.shapeProgress();
+        if (shaping && progress) $('sh-said').textContent = progress + '...';
       } catch {
         /* the next look tries again */
       }
-    }, ASK_EVERY);
+      if (shaping) ask = setTimeout(look, ASK_EVERY);
+    };
+    ask = setTimeout(look, ASK_EVERY);
     try {
       return await work();
     } catch (e) {
       $('sh-said').textContent = err(e);
       return null;
     } finally {
-      clearInterval(ask);
+      clearTimeout(ask);
       shaping = false;
       for (const b of held) b.disabled = false;
       $('sh-stop').hidden = true;
@@ -833,10 +842,12 @@
   };
   $('sh-stop').onclick = async () => {
     $('sh-stop').disabled = true;
+    stopAsked = true;
+    $('sh-said').textContent = 'Stopping...';
     try {
       await api.shapeStop();
-    } catch (e) {
-      $('sh-said').textContent = err(e);
+    } catch {
+      // nothing is running yet (the art is still being sent): the job sees stopAsked before it starts
     }
   };
   $('sh-make').onclick = () =>
@@ -853,6 +864,7 @@
       if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
       $('sh-said').textContent = 'Starting. This takes several minutes...';
       for (const v of VIEWS) await api.shapeArt(v, art[v]);
+      if (stopAsked) throw new Error('Stopped before the shape was started.');
       const r = await api.shapeMake(height);
       $('sh-said').textContent = r.said;
       if (!r.made) return;
@@ -920,19 +932,27 @@
       state = Object.assign(state, r.models ? { models: r.models } : {});
       await refresh();
       paintModels();
+      // the model is in the library now: whatever follows, the form is cleared so Add is not pressed twice
+      const name = (r.added && r.added.name) || 'the model';
+      let artSaid = '';
       // a model made from art keeps that art as its views, so its checks can run at once
       if (r.added && r.added.id && madeArt.side) {
-        for (const v of Object.keys(madeArt)) await api.art(r.added.id, v, madeArt[v]);
-        await api.artSide(r.added.id, madeSideRight);
+        try {
+          for (const v of Object.keys(madeArt)) await api.art(r.added.id, v, madeArt[v]);
+          await api.artSide(r.added.id, madeSideRight);
+        } catch (e) {
+          artSaid = ' Its art views were not kept (' + err(e) + '): give them in Checks below.';
+        }
       }
-      // the new model joins the Checks list at once
-      await paintChecks();
       $('m-form').reset();
       dropMade();
       paintOriginal();
-      $('m-msg').textContent =
-        'Added ' + ((r.added && r.added.name) || 'the model') + '. The studio is reloading to show it.';
+      $('m-msg').textContent = 'Added ' + name + '. The studio is reloading to show it.' + artSaid;
       $('studio').contentWindow.location.reload();
+      // the new model joins the Checks list at once
+      await paintChecks().catch((e) => {
+        $('mc-msg').textContent = err(e);
+      });
     } catch (e) {
       $('m-msg').textContent = 'Not added: ' + err(e);
     } finally {
@@ -944,6 +964,21 @@
   // What each verdict reads as: a word beside its mark, never colour alone.
   const VERDICT = { pass: 'Passed', fault: 'Fault', 'n/a': 'Does not apply', error: 'Could not run' };
   let tools = null;
+  // Whether the checks are running now: the model list and its controls stay held until they end, also when the
+  // Models window is closed and opened again.
+  let checking = false;
+  // The checks panel's controls that change which model or art the checks see.
+  const CHECK_HELD = [
+    'mc-model',
+    'mc-run',
+    'mc-done',
+    'mc-undone',
+    'mc-sideright',
+    'mc-front',
+    'mc-side',
+    'mc-back',
+    'mc-setup',
+  ];
   // Shows whether the model tools are set up, the model list and the chosen model's last results.
   async function paintChecks() {
     $('mc-msg').textContent = '';
@@ -992,16 +1027,21 @@
     // with no model there is nothing to give art to, run or mark done
     const none = !sel.value;
     for (const b of ['mc-run', 'mc-done', 'mc-sideright', 'mc-front', 'mc-side', 'mc-back']) $(b).disabled = none;
+    if (checking) {
+      for (const b of CHECK_HELD) $(b).disabled = true;
+      return;
+    }
     if (none) {
       $('mc-list').replaceChildren();
       $('mc-undone').hidden = true;
       $('mc-when').textContent = 'Add a model above first.';
     }
-    if (tools.ready && sel.value) paintResults(await api.checks(sel.value));
+    if (tools.ready && sel.value) paintResults(await api.checks(sel.value), sel.value);
   }
-  // Shows one model's check results: each verdict in words, what it said, and its pictures.
-  function paintResults(r) {
-    const id = $('mc-model').value;
+  // Shows one model's check results: each verdict in words, what it said, and its pictures. Results for a model that
+  // is no longer the chosen one (an answer that came late) are left unshown.
+  function paintResults(r, id) {
+    if (id !== $('mc-model').value) return;
     const list = $('mc-list');
     list.replaceChildren();
     $('mc-sideright').checked = !!r.sideRight;
@@ -1061,7 +1101,7 @@
   // Saves or takes back one acceptance and repaints the results.
   async function saveAccept(id, check, reason) {
     try {
-      paintResults(await api.accept(id, check, reason));
+      paintResults(await api.accept(id, check, reason), id);
       $('mc-msg').textContent = reason ? 'Accepted, with your reason.' : 'Taken back.';
     } catch (e) {
       $('mc-msg').textContent = 'Not accepted: ' + err(e);
@@ -1084,7 +1124,8 @@
   };
   $('mc-model').onchange = async () => {
     try {
-      paintResults(await api.checks($('mc-model').value));
+      const id = $('mc-model').value;
+      paintResults(await api.checks(id), id);
     } catch (e) {
       $('mc-msg').textContent = err(e);
     }
@@ -1095,7 +1136,8 @@
       if (!f) return;
       try {
         if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
-        paintResults(await api.art($('mc-model').value, view, new Uint8Array(await f.arrayBuffer())));
+        const id = $('mc-model').value;
+        paintResults(await api.art(id, view, new Uint8Array(await f.arrayBuffer())), id);
         $('mc-msg').textContent = 'Kept the ' + view + ' view.';
       } catch (e) {
         $('mc-msg').textContent = 'Not kept: ' + err(e);
@@ -1104,23 +1146,28 @@
     };
   $('mc-sideright').onchange = async (ev) => {
     try {
-      paintResults(await api.artSide($('mc-model').value, ev.target.checked));
+      const id = $('mc-model').value;
+      paintResults(await api.artSide(id, ev.target.checked), id);
     } catch (e) {
       $('mc-msg').textContent = err(e);
     }
   };
   $('mc-run').onclick = async () => {
-    const b = $('mc-run');
-    b.disabled = true;
+    const id = $('mc-model').value;
+    checking = true;
+    for (const b of CHECK_HELD) $(b).disabled = true;
     $('mc-msg').textContent = 'Running the checks. Each takes up to a few minutes...';
+    let said = 'Checks finished.';
     try {
-      paintResults(await api.checksRun($('mc-model').value));
-      $('mc-msg').textContent = 'Checks finished.';
+      await api.checksRun(id);
     } catch (e) {
-      $('mc-msg').textContent = 'Checks did not run: ' + err(e);
-    } finally {
-      b.disabled = false;
+      said = 'Checks did not run: ' + err(e);
     }
+    checking = false;
+    for (const b of CHECK_HELD) $(b).disabled = false;
+    // the panel is drawn again for the model now chosen, then says how the run went
+    await paintChecks().catch(() => {});
+    $('mc-msg').textContent = said;
   };
   // Marks the chosen model done (refused unless its checks are clear) or not done.
   async function setDone(done) {

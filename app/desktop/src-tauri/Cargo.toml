@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Amazing3D desktop: the studio, rules and engine offline, with signed updates and a weekly security scan"
 license = "Apache-2.0"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.95"
 publish = false
 
 [lib]
@@ -36,6 +36,10 @@ reqwest = { version = "0.13", features = ["json"] }
 flate2 = "1"
 tar = "0.4"
 tokio = { version = "1", features = ["time"] }
+# One copy of the app at a time: a second start brings the open one forward instead, so two copies never empty each
+# other's uploads or write over each other's settings and library.
+tauri-plugin-single-instance = "2"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [profile.release]
 codegen-units = 1

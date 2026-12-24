@@ -8,9 +8,11 @@
 # line printed is what the person reads.
 # Exit 0 made, 3 it cannot be made from this art or on this machine now, 1 anything else.
 import json
+import math
 import os
 import shutil
 import sys
+import time
 
 from shapesteps import leave, run, say
 
@@ -20,16 +22,37 @@ VIEWS = ('front', 'side', 'back')
 MOST_SECONDS = 45 * 60
 # The share of the outline a view must match to pass the rules pack's own art check.
 BAR = 0.96
-# makeshape.py's own exit codes for bad input and for no room to run.
-BAD_INPUT, NO_ROOM = 2, 4
+# makeshape.py's own exit codes: bad input, no room to run, and the shape tools themselves missing or not as pinned.
+BAD_INPUT, NO_ROOM, TOOLS_FAULT = 2, 4, 5
+# Words in makeshape's reason that mean its tools are at fault, not the art: rules packs from before TOOLS_FAULT
+# existed gave these problems the bad-input code.
+TOOLS_WORDS = ('the weights', 'triposg code', 'not commit', 'bpy', 'is not a folder', 'pinned sha-256')
+# What PyTorch says when the graphics card's memory runs out during a run.
+OUT_OF_MEMORY = ('OutOfMemoryError', 'CUDA out of memory')
+
+
+def fresh(work):
+    """Empties the work folder. Windows can hold a file of a run just stopped for a moment, so it tries a few times."""
+    for _ in range(5):
+        shutil.rmtree(work, ignore_errors=True)
+        if not os.path.exists(work):
+            break
+        time.sleep(1)
+    if os.path.exists(work):
+        leave('The last shape\'s files are still in use. Wait a moment and try again.')
+    os.makedirs(work, exist_ok=True)
+
+
+def percent(share):
+    """A share as a percentage that never rounds up past what was measured: 0.9596 is 95.9%, not 96%."""
+    return '%.1f%%' % (math.floor(share * 1000) / 10)
 
 
 def main():
     """Makes the shape and says in one line how well it matches."""
     kit, tools, art, height, out = sys.argv[1:6]
     work = os.path.join(tools, 'work')
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
+    fresh(work)
     os.makedirs(out, exist_ok=True)
     say(tools, 'Making two shapes and measuring each against your art')
     venv = os.path.join(tools, 'venv')
@@ -43,8 +66,13 @@ def main():
     lines = [x.strip() for x in said.splitlines() if x.strip()]
     why = next((x for x in reversed(lines) if x.startswith('makeshape:')), lines[-1] if lines else 'no reason given')
     why = why.removeprefix('makeshape:').strip().removeprefix('not started: ')
-    if got == NO_ROOM:
+    if got == NO_ROOM or (got and any(w in said for w in OUT_OF_MEMORY)):
+        if got != NO_ROOM:
+            why = 'the graphics card ran out of memory'
         leave('Not enough free memory just now: %s. Close other programs and try again.' % why)
+    if got == TOOLS_FAULT or (got == BAD_INPUT and any(w in why.lower() for w in TOOLS_WORDS)):
+        leave('The shape tools need setting up again (%s). Press Set up in Make the model: it fetches only what is '
+              'missing.' % why)
     if got == BAD_INPUT:
         leave('This art cannot be used: %s. Each view needs the figure alone on a clear background.' % why)
     if got:
@@ -62,7 +90,7 @@ def main():
     with open(os.path.join(out, 'side.json'), 'w', encoding='utf-8') as f:
         json.dump({'right': report['orders']['side_turn'] == 270}, f)
     match = best['layover']['views']
-    words = ', '.join('%s %.0f%%' % (v, 100 * match[v]) for v in VIEWS)
+    words = ', '.join('%s %s' % (v, percent(match[v])) for v in VIEWS)
     low = [v for v in VIEWS if match[v] < BAR]
     verdict = 'Every view passes the art check.' if not low else 'Below the art check: %s.' % ', '.join(low)
     print('Match with your art: %s. %s It has no paint yet.' % (words, verdict))

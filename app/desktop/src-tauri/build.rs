@@ -35,6 +35,7 @@ fn main() {
             "shape_make",
             "shape_file",
             "shape_stop",
+            "shape_progress",
             "checks_run",
             "model_done",
         ])),

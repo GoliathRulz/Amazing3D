@@ -179,9 +179,20 @@ impl Project {
 
     /// Returns the library, or the built-in empty one when the file is missing or has no items.
     pub fn library(&self) -> Value {
-        match Self::read(&self.lib_file()) {
-            Ok(Some(l)) if l["items"].is_array() => l,
-            _ => serde_json::from_str(crate::serve::EMPTY_LIBRARY).expect("the built-in empty library"),
+        self.library_to_change()
+            .unwrap_or_else(|_| serde_json::from_str(crate::serve::EMPTY_LIBRARY).expect("the built-in empty library"))
+    }
+    /// Returns the library to change and write back: the built-in empty one only when there is no file yet. A file
+    /// that cannot be read (damaged, locked, or with no list of items) is refused rather than taken as empty, so a
+    /// change never writes an empty library over the person's own models.
+    fn library_to_change(&self) -> Result<Value, Fail> {
+        match Self::read(&self.lib_file())? {
+            None => Ok(serde_json::from_str(crate::serve::EMPTY_LIBRARY).expect("the built-in empty library")),
+            Some(l) if l["items"].is_array() => Ok(l),
+            Some(_) => fail(
+                500,
+                "library.json has no list of models: it is left as it is (open the project folder to mend or restore it)",
+            ),
         }
     }
     /// Returns the Bin's list of model ids and when each went in.
@@ -209,7 +220,7 @@ impl Project {
         if !(1..=60).contains(&n) || name.chars().any(|c| (c as u32) < 0x20 || c == '<' || c == '>') {
             return fail(400, "a name is 1 to 60 characters, with no < or >");
         }
-        let mut lib = self.library();
+        let mut lib = self.library_to_change()?;
         if !lib["categories"]
             .as_array()
             .into_iter()
@@ -370,7 +381,7 @@ impl Project {
     /// Marks a model done (or not done) in library.json, with the date.
     pub fn set_done(&self, id: &str, done: bool, today: &str) -> Result<Value, Fail> {
         self.find(id)?;
-        let mut lib = self.library();
+        let mut lib = self.library_to_change()?;
         let items = lib["items"]
             .as_array_mut()
             .ok_or(Fail(500, "the library has no items".into()))?;
@@ -439,7 +450,7 @@ impl Project {
             .map(|(k, _)| k.clone())
             .collect();
         if !old.is_empty() {
-            let mut lib = self.library();
+            let mut lib = self.library_to_change()?;
             let mut items = lib["items"].as_array().cloned().unwrap_or_default();
             for id in &old {
                 if let Some(at) = items.iter().position(|x| x["id"] == id.as_str()) {
@@ -540,6 +551,28 @@ mod tests {
         let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{said}");
         assert!(said.contains("push-to-game: ready"), "the check did not run: {said}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_read_is_never_written_over() {
+        let d = tmp("damaged");
+        let p = Project::new(d.clone());
+        std::fs::create_dir_all(p.models()).unwrap();
+        for bad in ["{ not json", r#"{"categories":[]}"#] {
+            std::fs::write(p.lib_file(), bad).unwrap();
+            p.upload("original", &glb(64)).ok().unwrap();
+            p.upload("pc", &glb(48)).ok().unwrap();
+            p.upload("phone", &glb(32)).ok().unwrap();
+            let all: Vec<String> = SLOTS.iter().map(|s| s.to_string()).collect();
+            assert!(p.add("Goose", "characters", "bird", &all, "2026-12-24").is_err());
+            assert!(p.set_done("goose", true, "2026-12-24").is_err());
+            assert_eq!(
+                std::fs::read_to_string(p.lib_file()).unwrap(),
+                bad,
+                "the file is left as it was"
+            );
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

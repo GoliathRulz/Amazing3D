@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The art views a model can have, and the largest art picture kept.
@@ -76,25 +77,52 @@ fn venv_python(venv: &Path) -> PathBuf {
 }
 
 /// How a program ended: its exit code (None when stopped for running too long) and the end of its output.
+#[derive(Default)]
 pub struct Ran {
     pub code: Option<i32>,
     pub out: String,
     pub err: String,
+    /// The memory left free, in MB, when the program was stopped because the computer was nearly out of it.
+    pub low_memory: Option<u64>,
 }
 
 impl Ran {
-    /// What the person reads: the last line printed, else the last error line.
+    /// What the person reads: the last line printed, else the last error line. A Python crash shows its error.
     pub fn said(&self) -> String {
         let l = last_line(&self.out);
-        if l.is_empty() {
+        if l.is_empty() || self.crashed() {
             last_line(&self.err)
         } else {
             l
         }
     }
+    /// Why a setup step or a tool failed: the error it printed (pip and Python write errors there), else its last
+    /// line, and in plain words when it ran out of time.
+    pub fn why(&self, seconds: u64) -> String {
+        if let Some(free) = self.low_memory {
+            return format!(
+                "the computer was nearly out of memory ({} free), so it was stopped before the computer froze; \
+                 your files are kept. Close other programs and try again",
+                gb(free)
+            );
+        }
+        if self.code.is_none() {
+            return format!("it took longer than {} minutes and was stopped", seconds.div_ceil(60));
+        }
+        let e = last_line(&self.err);
+        if e.is_empty() {
+            last_line(&self.out)
+        } else {
+            e
+        }
+    }
+    /// Whether the program was Python crashing.
+    fn crashed(&self) -> bool {
+        self.err.contains("Traceback (most recent call last)")
+    }
     /// The check's verdict: a Python crash (a traceback) is a check that could not run, whatever its exit code.
     pub fn verdict(&self) -> &'static str {
-        if self.err.contains("Traceback (most recent call last)") {
+        if self.crashed() {
             "error"
         } else {
             verdict(self.code)
@@ -102,10 +130,117 @@ impl Ran {
     }
 }
 
-/// Runs a program with the given arguments, no shell, in the given folder, for at most the given seconds.
+/// The least memory, in MB, kept free while a job runs: below this (or below 5% of the computer's memory, if that
+/// is more) for STARVED_SAMPLES readings in a row, the job is stopped before the computer freezes or other programs
+/// crash. Each reading is a second apart, so a short spike does not stop a job.
+const FLOOR_MB: u64 = 1024;
+const STARVED_SAMPLES: u32 = 3;
+/// How much memory each kind of job must find free before it starts, in MB: what it used at its peak, with room
+/// to spare. Making a shape peaked at 6.5 GB on a test computer; the Blender jobs are set from the same tests.
+pub const NEED_SHAPE_MB: u64 = 7 * 1024;
+pub const NEED_BLENDER_MB: u64 = 2 * 1024;
+
+/// Megabytes in words for the person, in GB with one decimal.
+fn gb(mb: u64) -> String {
+    format!("{:.1} GB", mb as f64 / 1024.0)
+}
+
+/// The memory free now and the computer's whole memory, in MB, or None where it cannot be read.
+pub fn memory_mb() -> Option<(u64, u64)> {
+    let mut s = sysinfo::System::new().ok()?;
+    s.refresh_memory();
+    let (free, all) = (s.available_memory() / (1024 * 1024), s.total_memory() / (1024 * 1024));
+    (all > 0).then_some((free, all))
+}
+
+/// The memory a job may not take the computer below, in MB.
+fn floor_mb(all: u64) -> u64 {
+    #[cfg(test)]
+    if let Some(f) = TEST_FLOOR.with(|f| f.get()) {
+        return f;
+    }
+    FLOOR_MB.max(all / 20)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A floor a test sets for its own thread, to see a job stopped for memory without using the memory up.
+    static TEST_FLOOR: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Refuses to start a job when the computer has too little memory free for it, saying how much it needs and has.
+/// Where memory cannot be read, the job starts and the watch while it runs is the only guard.
+pub fn room_for(need_mb: u64) -> Result<(), String> {
+    match memory_mb() {
+        Some((free, all)) if need_mb > 0 && free < need_mb.saturating_add(floor_mb(all)) => Err(format!(
+            "this needs about {} of free memory and the computer has {} free: close other programs and try again",
+            gb(need_mb.saturating_add(floor_mb(all))),
+            gb(free)
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The programs running now, by process id, so the app can end them, and what they started, when it closes.
+static RUNNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Ends one program and every program it started: on Windows the whole process tree, elsewhere its process group
+/// (run_for makes each program the leader of its own group).
+fn end_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(0x0800_0000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{pid}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Ends every program the app started that is still running: called when the app closes, so no setup or shape job
+/// goes on using the drive and the graphics card with no window to stop it.
+pub fn end_all() {
+    let pids: Vec<u32> = RUNNING.lock().map(|mut r| std::mem::take(&mut *r)).unwrap_or_default();
+    for pid in pids {
+        end_tree(pid);
+    }
+}
+
+/// How long the output of a program that has ended is waited for: a program it started and left behind could
+/// otherwise hold the output open for ever.
+const DRAIN_SECONDS: u64 = 10;
+
+/// Runs a program with the given arguments, no shell, in the given folder, for at most the given seconds. Its temp
+/// folder, when given, is made first so its temporary files never fall back to the system drive. Python is told to
+/// write UTF-8, so a path in any language reads back as written.
 pub fn run_for(program: &Path, args: &[String], dir: &Path, tmp: Option<&Path>, seconds: u64) -> Result<Ran, String> {
+    run_guarded(program, args, dir, tmp, seconds, 0)
+}
+
+/// run_for for a heavy job: it starts only with need_mb of memory free (room_for), and like every job it is stopped
+/// if the computer comes close to running out while it runs.
+pub fn run_guarded(
+    program: &Path,
+    args: &[String],
+    dir: &Path,
+    tmp: Option<&Path>,
+    seconds: u64,
+    need_mb: u64,
+) -> Result<Ran, String> {
+    room_for(need_mb)?;
     let mut cmd = Command::new(program);
     if let Some(t) = tmp {
+        std::fs::create_dir_all(t).map_err(|e| format!("{} cannot be used for temporary files: {e}", t.display()))?;
         // temporary files (pip downloads, Blender renders) stay in the model tools' own folder, never the system drive
         cmd.env("TEMP", t).env("TMP", t).env("TMPDIR", t);
     }
@@ -115,45 +250,108 @@ pub fn run_for(program: &Path, args: &[String], dir: &Path, tmp: Option<&Path>, 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("PYTHONNOUSERSITE", "1");
+        .env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console window flashes up for each check
-        cmd.creation_flags(0x0800_0000);
+        // CREATE_NO_WINDOW: no console window flashes up for each check; BELOW_NORMAL_PRIORITY_CLASS: a long job
+        // gives way to the person's own programs, so the computer stays usable while it runs
+        cmd.creation_flags(0x0800_0000 | 0x0000_4000);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // its own process group, so ending it ends what it started too
+        cmd.process_group(0);
     }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("{} could not start: {e}", program.display()))?;
-    let mut so = child.stdout.take().expect("stdout is piped");
-    let mut se = child.stderr.take().expect("stderr is piped");
-    let a = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = so.read_to_end(&mut b);
-        b
-    });
-    let b = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = se.read_to_end(&mut b);
-        b
-    });
+    let pid = child.id();
+    if let Ok(mut r) = RUNNING.lock() {
+        r.push(pid);
+    }
+    let read = |mut pipe: Box<dyn Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = pipe.read_to_end(&mut b);
+            let _ = tx.send(b);
+        });
+        rx
+    };
+    let so = read(Box::new(child.stdout.take().expect("stdout is piped")));
+    let se = read(Box::new(child.stderr.take().expect("stderr is piped")));
     let start = Instant::now();
+    let mut watch = sysinfo::System::new().ok();
+    let (mut starved, mut low_memory, mut tick) = (0u32, None, 0u32);
     let code = loop {
-        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
-            break st.code().or(Some(-1));
+        match child.try_wait() {
+            Ok(Some(st)) => break st.code().or(Some(-1)),
+            Ok(None) => {}
+            Err(e) => {
+                end_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                forget(pid);
+                return Err(e.to_string());
+            }
         }
         if start.elapsed() > Duration::from_secs(seconds) {
+            end_tree(pid);
             let _ = child.kill();
             let _ = child.wait();
             break None;
         }
+        tick += 1;
+        if let Some(w) = watch.as_mut().filter(|_| tick % 5 == 0) {
+            // once a second: the memory left free, and the job stopped when it stays too low
+            w.refresh_memory();
+            let (free, all) = (w.available_memory() / (1024 * 1024), w.total_memory() / (1024 * 1024));
+            starved = if all > 0 && free < floor_mb(all) {
+                starved + 1
+            } else {
+                0
+            };
+            if starved >= STARVED_SAMPLES {
+                end_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                low_memory = Some(free);
+                break None;
+            }
+        }
         std::thread::sleep(Duration::from_millis(200));
     };
+    forget(pid);
+    let wait = Duration::from_secs(DRAIN_SECONDS);
     let tail = |v: Vec<u8>| String::from_utf8_lossy(&v[v.len().saturating_sub(MAX_OUT)..]).into_owned();
     Ok(Ran {
         code,
-        out: tail(a.join().unwrap_or_default()),
-        err: tail(b.join().unwrap_or_default()),
+        out: tail(so.recv_timeout(wait).unwrap_or_default()),
+        err: tail(se.recv_timeout(wait).unwrap_or_default()),
+        low_memory,
+    })
+}
+
+/// Takes a program that has ended off the list of running ones.
+fn forget(pid: u32) {
+    if let Ok(mut r) = RUNNING.lock() {
+        r.retain(|p| *p != pid);
+    }
+}
+
+/// Writes a file whole or not at all: into a temporary file beside it, then renamed over it, so a crash or a full
+/// drive mid-write never leaves half a file where the old one was.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
     })
 }
 
@@ -251,6 +449,34 @@ pub fn picked_folder(folder: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// A folder as the system names it: the real path when it exists (letter case, links and .. resolved), else as given,
+/// with Windows' letter case set aside, since Windows treats D:\Tools and d:\tools as one folder.
+fn folder_key(p: &Path) -> String {
+    let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let k = real.display().to_string();
+    let k = k
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&k)
+        .trim_end_matches(['\\', '/'])
+        .to_string();
+    if cfg!(windows) {
+        k.to_lowercase()
+    } else {
+        k
+    }
+}
+
+/// Whether two paths name the same folder, however each is typed.
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    folder_key(a) == folder_key(b)
+}
+
+/// Whether a path is inside another folder (or is it), however each is typed.
+pub fn inside(a: &Path, of: &Path) -> bool {
+    let (a, of) = (folder_key(a), folder_key(of));
+    a == of || a.strip_prefix(&of).is_some_and(|rest| rest.starts_with(['\\', '/']))
+}
+
 /// The folder the model tools go in when the user picks one: our own folder inside it.
 pub fn chosen_dir(folder: &str) -> Result<PathBuf, String> {
     Ok(picked_folder(folder)?.join(OWN_FOLDER))
@@ -279,11 +505,10 @@ impl Tools {
     /// Writes the setup state file into the model tools' folder.
     fn save_state(&self, v: &Value) -> Result<(), String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        std::fs::write(
-            self.dir.join("state.json"),
-            serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?,
+        write_whole(
+            &self.dir.join("state.json"),
+            &serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?,
         )
-        .map_err(|e| e.to_string())
     }
     /// The model tools' own temporary folder, emptied at each setup.
     fn tmp(&self) -> PathBuf {
@@ -346,7 +571,9 @@ impl Tools {
         ))
     }
 
-    /// Makes the environment and installs the locked packages. Long: run it off the main thread.
+    /// Makes the environment and installs the locked packages. Long: run it off the main thread. The new environment is
+    /// built beside the old one and takes its place only once it starts, so a setup that fails (no internet, a full
+    /// drive) leaves the tools that worked before in use.
     pub fn setup(&self, named: Option<&str>) -> Result<Value, String> {
         let lock = lock_name().ok_or("model tools are not offered on this system yet")?;
         let lock = self.kit.join(lock);
@@ -355,23 +582,24 @@ impl Tools {
         }
         let base = self.base_python(named)?;
         let venv = self.dir.join("venv");
-        let _ = std::fs::remove_dir_all(&venv);
+        let fresh = self.dir.join("venv-new");
+        let _ = std::fs::remove_dir_all(&fresh);
         let _ = std::fs::remove_dir_all(self.tmp());
-        self.save_state(&json!({ "ready": false }))?;
-        std::fs::create_dir_all(self.tmp()).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{} cannot be used: {e}", self.dir.display()))?;
         let step = |prog: &Path, args: Vec<String>, what: &str| -> Result<(), String> {
             let r = run_for(prog, &args, &self.dir, Some(&self.tmp()), SETUP_SECONDS)?;
             if r.code != Some(0) {
-                return Err(format!("{what} failed: {}", r.said()));
+                let _ = std::fs::remove_dir_all(&fresh);
+                return Err(format!("{what} failed: {}", r.why(SETUP_SECONDS)));
             }
             Ok(())
         };
         step(
             &base,
-            vec!["-m".into(), "venv".into(), venv.display().to_string()],
+            vec!["-m".into(), "venv".into(), fresh.display().to_string()],
             "making the environment",
         )?;
-        let py = venv_python(&venv);
+        let py = venv_python(&fresh);
         step(
             &py,
             [
@@ -404,13 +632,18 @@ impl Tools {
             300,
         )?;
         if r.code != Some(0) {
+            let _ = std::fs::remove_dir_all(&fresh);
             let hint = if cfg!(windows) && r.err.contains("DLL") {
                 " (Windows may have blocked Blender's files: see Help, Model checks)"
             } else {
                 ""
             };
-            return Err(format!("the model tools do not start: {}{hint}", r.said()));
+            return Err(format!("the model tools do not start: {}{hint}", r.why(300)));
         }
+        // the new environment works: it takes the old one's place
+        self.save_state(&json!({ "ready": false }))?;
+        let _ = std::fs::remove_dir_all(&venv);
+        std::fs::rename(&fresh, &venv).map_err(|e| format!("the new model tools could not be put in place: {e}"))?;
         let _ = std::fs::remove_dir_all(self.tmp());
         self.save_state(&json!({
             "ready": true, "at": crate::updates::iso(crate::updates::now_ms()),
@@ -437,12 +670,12 @@ impl Tools {
             .chain([&dir.join("out")])
             .map(|p| p.display().to_string())
             .collect();
-        let ran = run_for(&py, &args, &dir, Some(&self.tmp()), job.seconds)?;
+        let ran = run_guarded(&py, &args, &dir, Some(&self.tmp()), job.seconds, NEED_BLENDER_MB)?;
         let made = ran.code == Some(0) && job.files.iter().all(|f| dir.join("out").join(f).is_file());
         // the scripts say in plain words why it cannot be done (exit 3); anything else is a fault of the tools
         let said = match ran.code {
             Some(0) | Some(3) => last_line(&ran.out),
-            _ => format!("The model tools stopped: {}", ran.said()),
+            _ => format!("The model tools stopped: {}", ran.why(job.seconds)),
         };
         Ok((made, said))
     }
@@ -514,6 +747,8 @@ impl Tools {
         if !model.is_file() {
             return Err("the model's Original file is missing".into());
         }
+        // one answer before any check starts, rather than every check saying the computer has too little memory
+        room_for(NEED_BLENDER_MB)?;
         let art: Vec<(String, PathBuf)> = VIEWS
             .iter()
             .map(|v| (v.to_string(), model_dir.join("art").join(format!("{v}.png"))))
@@ -556,10 +791,12 @@ impl Tools {
                     let mut all = vec![script.display().to_string()];
                     all.extend(args);
                     let secs = c["seconds"].as_u64().unwrap_or(600);
-                    match run_for(&py, &all, model_dir, Some(&self.tmp()), secs) {
+                    match run_guarded(&py, &all, model_dir, Some(&self.tmp()), secs, NEED_BLENDER_MB) {
                         Ok(r) => {
                             row["result"] = json!(r.verdict());
-                            row["said"] = json!(if r.code.is_none() {
+                            row["said"] = json!(if r.low_memory.is_some() {
+                                format!("Stopped: {}", r.why(secs))
+                            } else if r.code.is_none() {
                                 format!("stopped after {secs} seconds")
                             } else {
                                 r.said()
@@ -595,11 +832,10 @@ impl Tools {
             "files": fingerprint(model_dir),
             "checks": rows,
         });
-        std::fs::write(
-            model_dir.join("checks.json"),
-            serde_json::to_vec_pretty(&res).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        write_whole(
+            &model_dir.join("checks.json"),
+            &serde_json::to_vec_pretty(&res).map_err(|e| e.to_string())?,
+        )?;
         Ok(res)
     }
 }
@@ -733,6 +969,136 @@ mod tests {
     }
 
     #[test]
+    fn the_same_folder_is_found_however_it_is_typed() {
+        let d = std::env::temp_dir().join(format!("a3d-same-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Tools").join(OWN_FOLDER)).unwrap();
+        let mine = d.join("Tools").join(OWN_FOLDER);
+        assert!(same_folder(&mine, &d.join("Tools").join(".").join(OWN_FOLDER)));
+        assert!(same_folder(&mine, &PathBuf::from(format!("{}/", mine.display()))));
+        if cfg!(windows) {
+            let other_case = PathBuf::from(mine.display().to_string().to_uppercase());
+            assert!(same_folder(&mine, &other_case));
+        }
+        assert!(!same_folder(&mine, &d.join("Tools")));
+        assert!(inside(&mine.join("venv"), &mine));
+        assert!(inside(&mine, &mine));
+        assert!(!inside(&d.join("Tools2"), &d.join("Tools")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_is_written_whole_or_not_at_all() {
+        let d = std::env::temp_dir().join(format!("a3d-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        write_whole(&d.join("state.json"), b"one").unwrap();
+        write_whole(&d.join("state.json"), b"two").unwrap();
+        assert_eq!(std::fs::read(d.join("state.json")).unwrap(), b"two");
+        assert_eq!(
+            std::fs::read_dir(&d).unwrap().count(),
+            1,
+            "no temporary file is left behind"
+        );
+        assert!(write_whole(&d.join("missing").join("x.json"), b"x").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_failure_says_its_error_and_a_timeout_says_so() {
+        let pip = Ran {
+            code: Some(1),
+            out: "Collecting bpy\nDownloading bpy-5.3.1.whl\n".into(),
+            err: "ERROR: Could not find a version that satisfies the requirement bpy\n".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            pip.why(60),
+            "ERROR: Could not find a version that satisfies the requirement bpy"
+        );
+        let slow = Ran {
+            code: None,
+            out: "still going".into(),
+            err: String::new(),
+            ..Default::default()
+        };
+        assert_eq!(slow.why(17 * 60), "it took longer than 17 minutes and was stopped");
+        let quiet = Ran {
+            code: Some(1),
+            out: "the last words\n".into(),
+            err: String::new(),
+            ..Default::default()
+        };
+        assert_eq!(quiet.why(60), "the last words");
+        let starved = Ran {
+            low_memory: Some(700),
+            ..Default::default()
+        };
+        assert!(starved
+            .why(60)
+            .starts_with("the computer was nearly out of memory (0.7 GB free)"));
+    }
+
+    /// The tests that start programs run one at a time, so each sees only its own on the running list.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_is_stopped_when_the_computer_runs_low_on_memory() {
+        let _one = ONE_AT_A_TIME.lock();
+        let d = std::env::temp_dir().join(format!("a3d-starve-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        TEST_FLOOR.with(|f| f.set(Some(u64::MAX / 4)));
+        let start = Instant::now();
+        let r = run_for(Path::new("sh"), &["-c".into(), "sleep 30".into()], &d, None, 60).unwrap();
+        TEST_FLOOR.with(|f| f.set(None));
+        assert!(r.low_memory.is_some(), "the job was stopped for memory");
+        assert!(
+            r.code.is_none() && start.elapsed() < Duration::from_secs(10),
+            "it was stopped within seconds"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_job_starts_only_with_room_and_keeps_a_floor_of_memory_free() {
+        assert!(room_for(0).is_ok(), "a light job never waits on memory");
+        let e = room_for(u64::MAX / 2).expect_err("no computer has this much memory free");
+        assert!(e.contains("close other programs"), "{e}");
+        let (free, all) = memory_mb().expect("this computer's memory can be read");
+        assert!(free <= all && all > 0);
+        assert_eq!(floor_mb(8 * 1024), FLOOR_MB, "a small computer keeps 1 GB free");
+        assert_eq!(floor_mb(64 * 1024), 64 * 1024 / 20, "a big one keeps 5% free");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_out_of_time_is_ended_with_what_it_started_and_its_temp_folder_is_made() {
+        let _one = ONE_AT_A_TIME.lock();
+        let d = std::env::temp_dir().join(format!("a3d-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let tmp = d.join("tmp");
+        // a program that starts another that would keep the output open for a minute, and writes where TMPDIR is
+        let script = "echo $TMPDIR > where; sleep 60 & sleep 60";
+        let start = Instant::now();
+        let r = run_for(Path::new("sh"), &["-c".into(), script.into()], &d, Some(&tmp), 1).unwrap();
+        assert_eq!(r.code, None);
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the output was not waited for after it ended"
+        );
+        assert!(tmp.is_dir(), "the temp folder is made before the program starts");
+        assert_eq!(
+            std::fs::read_to_string(d.join("where")).unwrap().trim(),
+            tmp.display().to_string()
+        );
+        assert!(
+            RUNNING.lock().unwrap().is_empty(),
+            "an ended program is no longer listed as running"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn exit_codes_read_as_the_kit_writes_them() {
         assert_eq!(verdict(Some(0)), "pass");
         assert_eq!(verdict(Some(1)), "fault");
@@ -748,12 +1114,14 @@ mod tests {
             code: Some(1),
             out: String::new(),
             err: "Traceback (most recent call last):\n  x\nKeyError: 'a'".into(),
+            ..Default::default()
         };
         assert_eq!((crash.verdict(), crash.said().as_str()), ("error", "KeyError: 'a'"));
         let fault = Ran {
             code: Some(3),
             out: "limbcheck: FAIL: 10 of 18\n".into(),
             err: "a warning\n".into(),
+            ..Default::default()
         };
         assert_eq!(
             (fault.verdict(), fault.said().as_str()),
@@ -763,6 +1131,7 @@ mod tests {
             code: Some(1),
             out: String::new(),
             err: "Traceback (most recent call last):\n  x\nKeyError: 'a'".into(),
+            ..Default::default()
         };
         assert_eq!(crash.verdict(), "error");
         assert_eq!(crash.said(), "KeyError: 'a'");
@@ -770,6 +1139,7 @@ mod tests {
             code: Some(3),
             out: "limbcheck: FAIL: 10 of 18\n".into(),
             err: "a warning\n".into(),
+            ..Default::default()
         };
         assert_eq!(
             (fault.verdict(), fault.said().as_str()),

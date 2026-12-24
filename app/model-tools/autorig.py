@@ -248,7 +248,10 @@ def main():
     if code not in (0, 3):
         stop('Its bones could not be placed: ' + said)
     for side in sides:
-        step(os.path.join(tools, 'addbones.py'), at('carve'), at('joints.json'), at('bones.json'), *side)
+        placed, _ = step(os.path.join(tools, 'addbones.py'), at('carve'), at('joints.json'), at('bones.json'), *side)
+        # a side that could not be copied over is skipped: its bones would be the last try's, not this one's
+        if side and placed not in (0, 3):
+            continue
         for hips in HIP_TRIES:
             args = ['--', at('carved.blend'), at('bones.json'), at('skel'), '--views', '0', '--samples', '1']
             args += ['--tris', str(min(tris, MOST_TRIS)), *hips]

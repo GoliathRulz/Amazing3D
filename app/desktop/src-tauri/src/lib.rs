@@ -39,14 +39,25 @@ struct App {
     bin_token: String,
 }
 
-/// Holds the install flag while an install runs and clears it however the install ends.
+/// Holds a busy flag while its job runs and clears it however the job ends.
 struct Busy<'a>(&'a AtomicBool);
 impl<'a> Busy<'a> {
     /// Takes the install flag, or refuses when another install is already running.
     fn take(flag: &'a AtomicBool) -> Result<Self, String> {
+        Self::take_for(flag, "an install is already running")
+    }
+    /// Takes the model-tools flag, or refuses when another model-tools job runs, in this window or another.
+    fn tools(flag: &'a AtomicBool) -> Result<Self, String> {
+        Self::take_for(
+            flag,
+            "the model tools are busy with another job (a setup, checks, Rig it, Paint it or a shape): wait for it to end",
+        )
+    }
+    /// Takes a flag, or refuses with the words given.
+    fn take_for(flag: &'a AtomicBool, refused: &str) -> Result<Self, String> {
         flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map(|_| Busy(flag))
-            .map_err(|_| "an install is already running".to_string())
+            .map_err(|_| refused.to_string())
     }
 }
 impl Drop for Busy<'_> {
@@ -113,7 +124,9 @@ async fn check_app(app: &AppHandle) -> Item {
     };
     let r: Result<(), String> = async {
         let found = app
-            .updater()
+            .updater_builder()
+            .timeout(std::time::Duration::from_secs(updates::ASK_SECONDS))
+            .build()
             .map_err(|e| e.to_string())?
             .check()
             .await
@@ -189,7 +202,9 @@ async fn updates_install(app: AppHandle, id: String, version: String) -> Result<
                 return Err("that version is not the newest, or not newer than this one".into());
             }
             let u = app
-                .updater()
+                .updater_builder()
+                .timeout(std::time::Duration::from_secs(updates::FETCH_SECONDS))
+                .build()
                 .map_err(|e| e.to_string())?
                 .check()
                 .await
@@ -218,11 +233,10 @@ async fn security_scan(app: AppHandle) -> Result<Value, String> {
 /// Saves the daily check and weekly scan switches and returns the new state.
 #[tauri::command]
 fn settings_set(app: AppHandle, auto_check: bool, auto_scan: bool) -> Result<Value, String> {
-    let p = &app.state::<App>().paths;
-    let mut s = p.settings();
-    s["autoCheck"] = json!(auto_check);
-    s["autoScan"] = json!(auto_scan);
-    p.write("settings.json", &s)?;
+    app.state::<App>().paths.change_settings(|s| {
+        s["autoCheck"] = json!(auto_check);
+        s["autoScan"] = json!(auto_scan);
+    })?;
     Ok(state_of(&app))
 }
 
@@ -288,14 +302,18 @@ async fn tools_setup(app: AppHandle, python: Option<String>, folder: Option<Stri
     let h = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let a = h.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
+        let _guard = Busy::tools(&a.tools_busy)?;
         let before = tools_of(&a);
         let Some(dir) = folder.as_deref().filter(|f| !f.trim().is_empty()) else {
             return before.setup(python.as_deref());
         };
         // a folder the user picked: the tools go in our own folder inside it, kept in the settings for every later run
         let dir = tools::chosen_dir(dir)?;
-        if dir.starts_with(&before.dir) {
+        // the same folder, however it is typed (D:\Tools or d:\tools): set up again where they are
+        if tools::same_folder(&dir, &before.dir) {
+            return before.setup(python.as_deref());
+        }
+        if tools::inside(&dir, &before.dir) {
             return Err("pick a folder outside the model tools' own folder".into());
         }
         let after = tools::Tools {
@@ -304,11 +322,10 @@ async fn tools_setup(app: AppHandle, python: Option<String>, folder: Option<Stri
         };
         after.setup(python.as_deref())?;
         // kept only once the tools work there, so a failed setup leaves the old ones in use
-        let mut s = a.paths.settings();
-        s["toolsDir"] = json!(dir.display().to_string());
-        a.paths.write("settings.json", &s)?;
+        a.paths
+            .change_settings(|s| s["toolsDir"] = json!(dir.display().to_string()))?;
         // the old place held only our own tools (its state file says so): it goes, so they are not kept twice
-        if before.dir != after.dir && before.dir.join("state.json").is_file() {
+        if !tools::same_folder(&before.dir, &after.dir) && before.dir.join("state.json").is_file() {
             let _ = std::fs::remove_dir_all(&before.dir);
         }
         Ok(tools_of(&a).status())
@@ -384,7 +401,7 @@ async fn checks_run(app: AppHandle, id: String) -> Result<Value, String> {
     let i = id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let a = h.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
+        let _guard = Busy::tools(&a.tools_busy)?;
         let (dir, entry) = project::Project::new(a.paths.project()).find(&i).map_err(|e| e.1)?;
         tools_of(&a).run(&dir, &entry)
     })
@@ -403,7 +420,7 @@ async fn model_rig(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<V
     project::check_glb(&bytes).map_err(|e| e.1)?;
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
+        let _guard = Busy::tools(&a.tools_busy)?;
         tools_of(&a).rig(&bytes)
     })
     .await
@@ -426,7 +443,7 @@ fn paint_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), Str
     };
     let view = request.headers().get("a3d-view").and_then(|v| v.to_str().ok());
     let a = app.state::<App>();
-    let _guard = Busy::take(&a.tools_busy)?;
+    let _guard = Busy::tools(&a.tools_busy)?;
     tools_of(&a).put_paint_art(view.unwrap_or(""), bytes)
 }
 
@@ -440,7 +457,7 @@ async fn model_paint(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
     project::check_glb(&bytes).map_err(|e| e.1)?;
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
+        let _guard = Busy::tools(&a.tools_busy)?;
         tools_of(&a).paint(&bytes)
     })
     .await
@@ -480,21 +497,24 @@ async fn shape_status(app: AppHandle) -> Result<Value, String> {
 async fn shape_setup(app: AppHandle, folder: Option<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
+        let _guard = Busy::tools(&a.tools_busy)?;
         let before = shape_of(&a);
+        // a Stop pressed before this setup is not meant for it
+        before.unstop();
         if let Some(f) = folder.as_deref().filter(|f| !f.trim().is_empty()) {
             let dir = tools::picked_folder(f)?.join(shape::OWN_FOLDER);
-            if dir != before.dir {
-                if before.dir.exists() {
+            if !tools::same_folder(&dir, &before.dir) {
+                if before.begun() {
                     return Err(format!(
                         "shape tools are already in {}: delete that folder first to move them",
                         before.dir.display()
                     ));
                 }
+                // nothing was fetched there yet (a setup that stopped before its first download): it goes
+                before.forget();
                 // kept before the work starts, so a setup that was stopped goes on in the same folder
-                let mut s = a.paths.settings();
-                s["shapeDir"] = json!(dir.display().to_string());
-                a.paths.write("settings.json", &s)?;
+                a.paths
+                    .change_settings(|s| s["shapeDir"] = json!(dir.display().to_string()))?;
             }
         }
         shape_of(&a).setup()
@@ -511,7 +531,7 @@ fn shape_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), Str
     };
     let view = request.headers().get("a3d-view").and_then(|v| v.to_str().ok());
     let a = app.state::<App>();
-    let _guard = Busy::take(&a.tools_busy)?;
+    let _guard = Busy::tools(&a.tools_busy)?;
     shape_of(&a).put_art(view.unwrap_or(""), bytes)
 }
 
@@ -520,8 +540,10 @@ fn shape_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), Str
 async fn shape_make(app: AppHandle, height: f64) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
-        let _guard = Busy::take(&a.tools_busy)?;
-        shape_of(&a).make(height)
+        let _guard = Busy::tools(&a.tools_busy)?;
+        let s = shape_of(&a);
+        s.unstop();
+        s.make(height)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -536,7 +558,17 @@ fn shape_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, Stri
 /// Stop: asks a running shape setup or shape to end.
 #[tauri::command]
 fn shape_stop(app: AppHandle) -> Result<(), String> {
-    shape_of(&app.state::<App>()).stop()
+    let a = app.state::<App>();
+    if !a.tools_busy.load(Ordering::SeqCst) {
+        return Err("nothing is running".into());
+    }
+    shape_of(&a).stop()
+}
+
+/// How far a running shape job is: only its progress line, so asking often costs nothing.
+#[tauri::command]
+fn shape_progress(app: AppHandle) -> String {
+    shape_of(&app.state::<App>()).progress()
 }
 
 /// Mark done: only when the model's checks passed (or do not apply) on its files as they are now. Not done clears it.
@@ -762,6 +794,13 @@ fn parse_iso(s: &str) -> Option<u64> {
 /// Starts the desktop app: its plugins, the a3d protocol, the setup, the window events and the bar's commands.
 pub fn run() {
     tauri::Builder::default()
+        // first, so a second start is answered before it sets anything up: the open copy comes forward
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.webview_windows().values().next() {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -856,10 +895,17 @@ pub fn run() {
             shape_make,
             shape_file,
             shape_stop,
+            shape_progress,
             model_done
         ])
-        .run(tauri::generate_context!())
-        .expect("Amazing3D could not start");
+        .build(tauri::generate_context!())
+        .expect("Amazing3D could not start")
+        .run(|_, event| {
+            // closing the app ends the model tools' programs too, so none goes on with no window to stop it
+            if let tauri::RunEvent::Exit = event {
+                tools::end_all();
+            }
+        });
 }
 
 #[cfg(test)]

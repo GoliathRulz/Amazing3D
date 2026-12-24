@@ -12,7 +12,7 @@
 //! Flow: status() says what is there and how far a job is; setup() fetches the tools; put_art() keeps a view; make()
 //! makes the shape; file() hands over the results; stop() asks the running job to end.
 
-use crate::tools::{check_png, last_line, run_for, Tools, VIEWS};
+use crate::tools::{check_png, last_line, run_for, run_guarded, write_whole, Tools, NEED_SHAPE_MB, VIEWS};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -63,19 +63,58 @@ impl Shape {
         let b = std::fs::read(self.tools.kit.join(lock_name()?)).ok()?;
         Some(crate::updates::sha256(&b))
     }
-    /// Whether the shape tools are set up, from the lock file the app carries now.
+    /// The fingerprint of the code and weights the rules pack pins now (makeshape.py's CODE and WEIGHTS): a rules
+    /// update that pins others needs them fetched, so the tools are set up again.
+    fn pins_mark(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.tools.rules.join("kit").join("tools").join("makeshape.py")).ok()?;
+        let from = text.find("\nCODE = {")?;
+        let weights = from + text[from..].find("\nWEIGHTS = {")?;
+        let to = weights + 1 + text[weights + 1..].find("\n}")? + 2;
+        Some(crate::updates::sha256(&text.as_bytes()[from..to]))
+    }
+    /// Whether the shape tools are set up, from the lock file the app carries now and the code and weights the rules
+    /// pin, with their Python still there.
     pub fn ready(&self) -> bool {
         let s: Value = serde_json::from_slice(&std::fs::read(self.dir.join("state.json")).unwrap_or_default())
             .unwrap_or(Value::Null);
         let now = self.lock_mark();
-        now.is_some() && s["lock"].as_str() == now.as_deref()
+        let py = if cfg!(windows) {
+            self.dir.join("venv").join("Scripts").join("python.exe")
+        } else {
+            self.dir.join("venv").join("bin").join("python")
+        };
+        now.is_some()
+            && s["lock"].as_str() == now.as_deref()
+            && s["pins"].as_str() == self.pins_mark().as_deref()
+            && py.is_file()
+    }
+    /// Whether a setup has fetched anything into the folder yet. A folder holding only what a setup makes before its
+    /// first download (its temp folder, a progress line) has not begun, so another folder may still be picked.
+    pub fn begun(&self) -> bool {
+        ["state.json", "venv", "code", "weights", "libraries.sha256"]
+            .iter()
+            .any(|n| self.dir.join(n).exists())
+    }
+    /// Takes away a folder a setup made but never fetched anything into. A folder that has begun is left alone.
+    pub fn forget(&self) {
+        if self.dir.exists() && !self.begun() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+    /// Clears a Stop left from before, at the start of a new job.
+    pub fn unstop(&self) {
+        let _ = std::fs::remove_file(self.dir.join("stop"));
+    }
+    /// The running job's progress line, or nothing.
+    pub fn progress(&self) -> String {
+        std::fs::read_to_string(self.dir.join("progress.txt")).unwrap_or_default()
     }
 
     /// What the page shows: whether shapes can be made here, why not, and how far a running job is.
     pub fn status(&self) -> Value {
         let mut r = json!({
             "ready": self.ready(), "folder": self.dir.display().to_string(), "supported": self.lock_mark().is_some(),
-            "progress": std::fs::read_to_string(self.dir.join("progress.txt")).unwrap_or_default(),
+            "progress": self.progress(),
         });
         if r["supported"] == true {
             match card() {
@@ -87,7 +126,7 @@ impl Shape {
             }
         }
         // once a setup has begun in a folder it goes on there, so no other drive is offered
-        if r["cardFits"] == true && !self.dir.exists() {
+        if r["cardFits"] == true && !self.begun() {
             r["room"] = self.room();
         }
         r
@@ -107,27 +146,27 @@ impl Shape {
             .unwrap_or(Value::Null)
     }
 
-    /// Runs one of the two scripts with the model tools' Python and returns its exit code and last line.
-    fn job(&self, script: &str, args: &[PathBuf], seconds: u64) -> Result<(Option<i32>, String), String> {
+    /// Runs one of the two scripts with the model tools' Python and returns its exit code and last line. A job that
+    /// needs memory (need_mb) starts only when that much is free.
+    fn job(&self, script: &str, args: &[PathBuf], seconds: u64, need_mb: u64) -> Result<(Option<i32>, String), String> {
         let py = self
             .tools
             .python()
             .ok_or("set up the model tools first (Models, Checks, Set up)")?;
         let tmp = self.dir.join("tmp");
         std::fs::create_dir_all(&tmp).map_err(|e| format!("that folder cannot be used: {e}"))?;
-        let _ = std::fs::remove_file(self.dir.join("stop"));
         let all: Vec<String> = std::iter::once(self.tools.kit.join(script))
             .chain(args.iter().cloned())
             .map(|p| p.display().to_string())
             .collect();
-        let ran = run_for(&py, &all, &self.dir, Some(&tmp), seconds);
+        let ran = run_guarded(&py, &all, &self.dir, Some(&tmp), seconds, need_mb);
         let _ = std::fs::remove_dir_all(&tmp);
         let _ = std::fs::remove_file(self.dir.join("progress.txt"));
         let ran = ran?;
         // the scripts say in plain words why they stopped (exit 3); anything else is a fault of the tools
         let said = match ran.code {
             Some(0) | Some(3) => last_line(&ran.out),
-            _ => format!("The shape tools stopped: {}", ran.said()),
+            _ => format!("The shape tools stopped: {}", ran.why(seconds)),
         };
         Ok((ran.code, said))
     }
@@ -145,15 +184,19 @@ impl Shape {
             "shapesetup.py",
             &[self.tools.rules.join("kit"), lock, self.dir.clone()],
             SETUP_SECONDS,
+            0,
         )?;
         if code != Some(0) {
+            // a setup that stopped before fetching anything leaves no folder behind, so another can be picked
+            self.forget();
             return Err(said);
         }
-        std::fs::write(
-            self.dir.join("state.json"),
-            json!({ "lock": self.lock_mark() }).to_string(),
-        )
-        .map_err(|e| e.to_string())?;
+        write_whole(
+            &self.dir.join("state.json"),
+            json!({ "lock": self.lock_mark(), "pins": self.pins_mark() })
+                .to_string()
+                .as_bytes(),
+        )?;
         Ok(self.status())
     }
 
@@ -190,7 +233,7 @@ impl Shape {
             height.to_string().into(),
             out.clone(),
         ];
-        let (code, said) = self.job("autoshape.py", &args, MAKE_SECONDS)?;
+        let (code, said) = self.job("autoshape.py", &args, MAKE_SECONDS, NEED_SHAPE_MB)?;
         let made = code == Some(0) && FILES.iter().all(|f| out.join(f).is_file());
         let side: Value =
             serde_json::from_slice(&std::fs::read(out.join("side.json")).unwrap_or_default()).unwrap_or(Value::Null);
@@ -205,9 +248,11 @@ impl Shape {
         std::fs::read(self.dir.join("out").join(name)).map_err(|_| "make a shape first".to_string())
     }
 
-    /// Asks the running job to end. It looks once a second.
+    /// Asks the running job to end. It looks once a second. The folder is made if a first setup has not made it yet,
+    /// so a Stop pressed while the card is still being looked at is kept for the job.
     pub fn stop(&self) -> Result<(), String> {
-        std::fs::write(self.dir.join("stop"), b"").map_err(|_| "nothing is running".to_string())
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::write(self.dir.join("stop"), b"").map_err(|e| e.to_string())
     }
 }
 
@@ -262,11 +307,54 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_nothing_was_fetched_into_can_be_left_for_another() {
+        let s = shape("begun");
+        std::fs::create_dir_all(s.dir.join("tmp")).unwrap();
+        std::fs::write(s.dir.join("progress.txt"), "Checking the drive").unwrap();
+        assert!(!s.begun());
+        s.forget();
+        assert!(!s.dir.exists(), "a folder a setup made but never fetched into goes");
+        std::fs::create_dir_all(s.dir.join("weights")).unwrap();
+        assert!(s.begun());
+        s.forget();
+        assert!(s.dir.join("weights").is_dir(), "a folder with downloads in it stays");
+        let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_stop_pressed_before_the_folder_exists_is_kept_until_the_next_job() {
+        let s = shape("stop");
+        s.stop().unwrap();
+        assert!(s.dir.join("stop").is_file());
+        s.unstop();
+        assert!(!s.dir.join("stop").exists());
+        let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
+    }
+
+    #[test]
+    fn tools_set_up_for_other_pinned_weights_are_not_ready() {
+        let s = shape("pins");
+        let tools = s.tools.rules.join("kit").join("tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        let pins = "x = 1\nCODE = {\n    'commit': 'aaa',\n}\nWEIGHTS = {\n    'revision': 'bbb',\n}\nrest = 2\n";
+        std::fs::write(tools.join("makeshape.py"), pins).unwrap();
+        let one = s.pins_mark().unwrap();
+        std::fs::write(tools.join("makeshape.py"), pins.replace("rest = 2", "rest = 3")).unwrap();
+        assert_eq!(
+            s.pins_mark().unwrap(),
+            one,
+            "a change outside the pins keeps the tools ready"
+        );
+        std::fs::write(tools.join("makeshape.py"), pins.replace("bbb", "ccc")).unwrap();
+        assert_ne!(s.pins_mark().unwrap(), one, "new pinned weights need setting up again");
+        let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
+    }
+
+    #[test]
     fn nothing_is_made_before_the_tools_are_set_up() {
         let s = shape("unready");
         assert!(!s.ready());
         assert_eq!(s.make(1.75).unwrap_err(), "set up the shape tools first");
-        assert_eq!(s.stop().unwrap_err(), "nothing is running");
         let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
     }
 }
