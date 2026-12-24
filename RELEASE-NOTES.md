@@ -2,6 +2,16 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.10.0 (2026-12-24)
+
+- Rules from Character Rig Kit commit cbe236e: 1097 rules (from 1095): what was learned is used only where it wins on
+  models it never saw (L1248); several rebuilds, the best one kept, beat any one way of building (L1249).
+- New in `kit/tools/`: `ownshape.py` (a shape built from approved models, no shape model needed), `learn.py` and
+  `experience.py` (the kit learns offline), and `learned-shapes.jsonl`, the data `experience.py` reads by name: numbers
+  and file fingerprints only, no names, pictures or models. It goes as it is, with the same word checks as the tools.
+- `kit/tools/bodystart.py` knows a lighter copy by its own file name, so a home folder whose name looks like one no
+  longer hides every model.
+
 ## 1.9.3 (2026-12-24)
 
 - Rules from Character Rig Kit commit 8923313: 1095 rules (from 1091): more views make more shapes, not better ones, so
