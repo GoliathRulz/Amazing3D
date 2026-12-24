@@ -363,3 +363,10 @@ ol.checks img {
   width: min(280px, 45%);
   border-radius: 6px;
 }
+/* The made shape's three pictures: one height, so the figure is the same size in each */
+#sh-made img {
+  height: 280px;
+  max-width: 38%;
+  object-fit: contain;
+  border-radius: 6px;
+}

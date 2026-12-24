@@ -13,6 +13,7 @@
 
 mod project;
 mod serve;
+mod shape;
 mod tools;
 mod updates;
 
@@ -417,6 +418,90 @@ fn rig_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String
         .map(tauri::ipc::Response::new)
 }
 
+/// The shape tools for this app: in the folder the person picked for them, else under the data folder.
+fn shape_of(a: &App) -> shape::Shape {
+    let chosen = a.paths.settings()["shapeDir"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute());
+    shape::Shape {
+        dir: chosen.unwrap_or_else(|| a.paths.data.join("shape-tools")),
+        tools: tools_of(a),
+    }
+}
+
+/// Make the model's state: whether this computer can make shapes, whether the tools are there, how far a job is.
+#[tauri::command]
+async fn shape_status(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || shape_of(&app.state::<App>()).status())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Set up shape tools, in our own folder inside the one named if any; one model-tools job at a time.
+#[tauri::command]
+async fn shape_setup(app: AppHandle, folder: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        let before = shape_of(&a);
+        if let Some(f) = folder.as_deref().filter(|f| !f.trim().is_empty()) {
+            let dir = tools::picked_folder(f)?.join(shape::OWN_FOLDER);
+            if dir != before.dir {
+                if before.dir.exists() {
+                    return Err(format!(
+                        "shape tools are already in {}: delete that folder first to move them",
+                        before.dir.display()
+                    ));
+                }
+                // kept before the work starts, so a setup that was stopped goes on in the same folder
+                let mut s = a.paths.settings();
+                s["shapeDir"] = json!(dir.display().to_string());
+                a.paths.write("settings.json", &s)?;
+            }
+        }
+        shape_of(&a).setup()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One art view for the next shape, sent as raw bytes with the view in a header.
+#[tauri::command]
+fn shape_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the picture as bytes".into());
+    };
+    let view = request.headers().get("a3d-view").and_then(|v| v.to_str().ok());
+    let a = app.state::<App>();
+    let _guard = Busy::take(&a.tools_busy)?;
+    shape_of(&a).put_art(view.unwrap_or(""), bytes)
+}
+
+/// Make the model: makes a shape from the three views sent; one model-tools job at a time.
+#[tauri::command]
+async fn shape_make(app: AppHandle, height: f64) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::take(&a.tools_busy)?;
+        shape_of(&a).make(height)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One result of the last shape (the model or one of its comparison pictures), as raw bytes.
+#[tauri::command]
+fn shape_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    shape_of(&app.state::<App>()).file(&name).map(tauri::ipc::Response::new)
+}
+
+/// Stop: asks a running shape setup or shape to end.
+#[tauri::command]
+fn shape_stop(app: AppHandle) -> Result<(), String> {
+    shape_of(&app.state::<App>()).stop()
+}
+
 /// Mark done: only when the model's checks passed (or do not apply) on its files as they are now. Not done clears it.
 #[tauri::command]
 fn model_done(app: AppHandle, id: String, done: bool) -> Result<Value, String> {
@@ -725,6 +810,12 @@ pub fn run() {
             checks_run,
             model_rig,
             rig_file,
+            shape_status,
+            shape_setup,
+            shape_art,
+            shape_make,
+            shape_file,
+            shape_stop,
             model_done
         ])
         .run(tauri::generate_context!())

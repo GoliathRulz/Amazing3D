@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-status"
+description = "Enables the shape_status command without any pre-configured scope."
+commands.allow = ["shape_status"]
+
+[[permission]]
+identifier = "deny-shape-status"
+description = "Denies the shape_status command without any pre-configured scope."
+commands.deny = ["shape_status"]

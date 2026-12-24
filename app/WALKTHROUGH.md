@@ -71,6 +71,21 @@ Try these to see the checks at work, and read what each says:
 Desktop app: **Open project folder** shows where the files are kept. Web edition: the Models window names the folder
 on the server.
 
+**Make the model** (desktop app on Windows, with an NVIDIA graphics card of 8 GB or more and the model tools of lesson
+12) makes the Original from three pictures of a figure:
+
+1. The first time, type a folder on a drive with 22 GB free in **Folder for the shape tools** and press **Set up shape
+   tools**. It downloads about 12 GB. **Stop** ends it; pressing Set up again goes on from there.
+2. Pick the **Front**, **Side** and **Back** views: `.png` pictures of the same standing figure, each alone on a clear
+   background. Give its **Height in metres**.
+3. Press **Make the model** and wait several minutes. The studio stays usable.
+4. Look at the three pictures: grey is where the shape and your art agree, red is art the shape misses and blue is
+   shape your art does not have. The line above them gives each view's match; the art check needs 96%.
+5. Press **Use as the Original**, or **Leave it**. Then Rig it, or Make PC and Phone.
+
+The shape has no paint and no skeleton. Its three views are kept with the model, so lesson 12's checks can run at once.
+Your art stays on your computer.
+
 **Rig it** (desktop app, once the model tools of lesson 12 are set up) gives a figure with no skeleton its bones:
 
 1. Pick the **Original**: one figure standing on two legs, facing front, with both arms held away from the body.
@@ -214,6 +229,9 @@ The web edition shows the Checks section with a note: the checks run in the desk
 | Security shows the date of an old scan | The last scan could not reach OSV.dev; it tries again, or press Scan now. |
 | "No skeleton could be read from its shape" at Rig it | The arms touch the body, or it does not stand on two legs. Use a model with its arms held out. |
 | "the body does not bend cleanly" or "the hands did not follow" at Rig it | Long skirts and wide coats can do this. Rig it in the studio's Rig workspace, which lets you place the bones. |
+| "This art cannot be used" at Make the model | Each view must be a `.png` of the whole figure on a clear (see-through) background. Cut the figure out and save it again. |
+| "Not enough free memory just now" at Make the model | Close other programs, games above all: it needs 8 GB of memory and 7 GB on the graphics card free. |
+| "Windows blocked one of the shape tools" | Smart App Control or a policy on that computer stopped it. Leave that protection on: shapes cannot be made on that computer. |
 | Sign-in refused with a correct code | The code was already used; wait for the next one. |
 | "refresh the page and try again" | The page's session token is old: reload the page. |
 | "no Python 3.13 was found" at Set up | Install Python 3.13 from python.org, or type the full path of its python program. |

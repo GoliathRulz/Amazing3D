@@ -43,6 +43,31 @@
     <label>Name <input type="text" id="m-name" maxlength="60" required></label>
     <label>Category <select id="m-cat"></select></label>
     <label>Kind (optional, such as bird or house) <input type="text" id="m-kind" maxlength="30"></label>
+    <fieldset id="sh" hidden>
+      <legend>Make the model from your art</legend>
+      <p class="muted" id="sh-tools"></p>
+      <div class="row" id="sh-setup-row">
+        <input type="text" id="sh-folder" placeholder="Folder for the shape tools (optional)" aria-label="Folder for the shape tools, about 12 GB (optional)">
+        <button type="button" id="sh-setup">Set up shape tools</button>
+      </div>
+      <div id="sh-body" hidden>
+        <div class="row">
+          <label>Front <input type="file" id="sh-front" accept=".png,image/png"></label>
+          <label>Side <input type="file" id="sh-side" accept=".png,image/png"></label>
+          <label>Back <input type="file" id="sh-back" accept=".png,image/png"></label>
+          <label>Height in metres <input type="number" id="sh-height" min="0.1" max="20" step="0.01" value="1.75"></label>
+        </div>
+        <p class="muted">Three .png pictures of the same figure standing up, each alone on a clear background.</p>
+        <button type="button" class="go" id="sh-make">Make the model</button>
+      </div>
+      <button type="button" id="sh-stop" hidden>Stop</button>
+      <p class="muted" id="sh-said" role="status"></p>
+      <div id="sh-made" hidden>
+        <p>The shape laid over each view of your art. Grey: both agree. Red: art the shape misses. Blue: shape your art does not have.</p>
+        <div class="row"><img id="sh-p-front" alt="The shape over the front view"><img id="sh-p-side" alt="The shape over the side view"><img id="sh-p-back" alt="The shape over the back view"></div>
+        <div class="row"><button type="button" class="go" id="sh-keep">Use as the Original</button><button type="button" id="sh-drop">Leave it</button></div>
+      </div>
+    </fieldset>
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
     <fieldset id="m-make">
       <legend>Make the rest from the Original</legend>
@@ -107,7 +132,7 @@
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
-        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
+        <li><b>Add your own model.</b> Models: a name, a category, and the Original .glb file. Make PC and Phone cuts the two game versions from it; or pick your own, each no heavier than the one before it. Make the model (desktop app on Windows with an NVIDIA card) makes the Original from its front, side and back art. Rig it (desktop app, model tools set up) gives a standing figure a skeleton and shows it posed before you keep it. Add to the library. A wrong file or order is refused with the reason.</li>
         <li><b>See it, ready for a game.</b> Library, Ours, open it: the inspector shows its facts. Versions shows its Original, PC and Phone files as Made. Its library entry is the one a game reads.</li>
         <li><b>Delete and Restore.</b> Open the inspector's Files section. Delete puts it on the Bin shelf for 30 days; Restore brings it back.</li>
         <li><b>The other shelves.</b> Kit rules (pick a building and a part), Lands (sculpt, paint, water, walk) and Surfaces. The free shelf is empty in the app.</li>

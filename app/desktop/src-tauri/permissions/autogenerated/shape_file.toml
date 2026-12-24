@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-file"
+description = "Enables the shape_file command without any pre-configured scope."
+commands.allow = ["shape_file"]
+
+[[permission]]
+identifier = "deny-shape-file"
+description = "Denies the shape_file command without any pre-configured scope."
+commands.deny = ["shape_file"]

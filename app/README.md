@@ -51,6 +51,7 @@ The parts checked are listed in `components.pins.json` (the browser libraries an
 | `keys/` | The two public keys and how the app key is made ([`keys/README.md`](./keys/README.md)). |
 | `components.pins.json` | Open-source parts the rules pack carries, with their versions, for the security scan. |
 | `shell/` | The screen both editions share: the bar, Update, Security, Help, and the studio below; and the PC and Phone version maker (`tiers.js`, with meshoptimizer's simplifier, MIT). |
+| `model-tools/` | What the desktop app runs with Python: the checks list, Rig it, Make the model and its set up, and the hash-pinned package locks. These Python packages are not in the security scan. |
 | `desktop/` | The Tauri app (`src-tauri/`). |
 | `web/` | The web server (`server.mjs`, `lib/`), its sign-in pages, the launcher (`launcher/start.mjs`) and its tests. |
 | `tools/` | `stage-desktop.mjs` and `pack-web.mjs` build the editions, `release-block.mjs` writes the README's Download section, `scan.mjs` is the weekly repository scan, `clean-code.mjs` and `same-code.mjs` hold the clean code standard. |
