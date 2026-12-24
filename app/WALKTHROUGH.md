@@ -79,7 +79,8 @@ on the server.
    folder on a roomier drive for you to take or change. It downloads about 13 GB. **Stop** ends it; pressing Set up again goes on from there.
 2. Pick the **Front**, **Side** and **Back** views: `.png` pictures of the same standing figure, each alone on a clear
    background. Give its **Height in metres**.
-3. Press **Make the model** and wait several minutes. The studio stays usable.
+3. Press **Make the model** and wait several minutes. The app makes two shapes, fits each closer to all three pictures,
+   and keeps the best. The studio stays usable.
 4. Look at the three pictures: grey is where the shape and your art agree, red is art the shape misses and blue is
    shape your art does not have. The line above them gives each view's match; the art check needs 96%.
 5. Press **Use as the Original**, or **Leave it**. Then Paint it.
