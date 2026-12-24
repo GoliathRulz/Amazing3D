@@ -1,7 +1,7 @@
 //! Make the model: turns front, side and back art into a 3D shape on this computer's own graphics card.
 //!
 //! SETTING UP. The shape tools are a second, larger set beside the model tools: PyTorch and a few libraries, TripoSG's
-//! code and its weights, about 12 GB in a folder the person picks. shapesetup.py fetches them, each file held to a
+//! code and its weights, about 13 GB in a folder the person picks. shapesetup.py fetches them, each file held to a
 //! fingerprint the app or its rules pack carries, and goes on from where it was when it is run again. They are offered
 //! only where the app has a lock file for them and the computer has an NVIDIA card with enough memory.
 //!
@@ -23,6 +23,8 @@ pub const FILES: [&str; 4] = ["shape.glb", "front.png", "side.png", "back.png"];
 /// How long the two jobs may take. Each script keeps shorter limits of its own and says why it stopped.
 const SETUP_SECONDS: u64 = 8 * 60 * 60;
 const MAKE_SECONDS: u64 = 60 * 60;
+/// How long the drives may take to tell their free space.
+const ROOM_SECONDS: u64 = 20;
 /// The least memory a graphics card must have, in MB: what a card sold as 8 GB reports.
 const CARD_MB: u64 = 8000;
 /// The shortest and tallest figure that can be asked for, in metres.
@@ -84,7 +86,25 @@ impl Shape {
                 None => r["cardFits"] = json!(false),
             }
         }
+        // once a setup has begun in a folder it goes on there, so no other drive is offered
+        if r["cardFits"] == true && !self.dir.exists() {
+            r["room"] = self.room();
+        }
         r
+    }
+
+    /// How much room the drives have for the shape tools, as shapesetup.py tells it, or null when it cannot be told.
+    fn room(&self) -> Value {
+        let Some(py) = self.tools.python() else {
+            return Value::Null;
+        };
+        let args = [self.tools.kit.join("shapesetup.py"), "--room".into(), self.dir.clone()];
+        let args = args.map(|p| p.display().to_string());
+        run_for(&py, &args, &std::env::temp_dir(), None, ROOM_SECONDS)
+            .ok()
+            .filter(|r| r.code == Some(0))
+            .and_then(|r| serde_json::from_str(last_line(&r.out).trim()).ok())
+            .unwrap_or(Value::Null)
     }
 
     /// Runs one of the two scripts with the model tools' Python and returns its exit code and last line.
