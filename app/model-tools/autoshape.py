@@ -4,7 +4,8 @@
 # with fixed names, and says how close it came.
 # Works with: shape.rs (runs it with the model tools' Python), shapesteps.py, kit/tools/makeshape.py (does the work).
 # Usage: autoshape.py <kit folder> <shape tools folder> <art folder> <height in metres> <out folder>
-# Writes shape.glb, front.png, side.png, back.png and side.json (which side of the figure the side view shows). The last line printed is what the person reads.
+# Writes shape.glb, front.png, side.png, back.png and side.json (which side of the figure the side view shows). The last
+# line printed is what the person reads.
 # Exit 0 made, 3 it cannot be made from this art or on this machine now, 1 anything else.
 import json
 import os
@@ -47,7 +48,8 @@ def main():
     if got == BAD_INPUT:
         leave('This art cannot be used: %s. Each view needs the figure alone on a clear background.' % why)
     if got:
-        print(why)
+        # a worker's own fault comes with its whole trail, and the last line of that is the one that names the fault
+        print(lines[-1].removeprefix('makeshape:').strip() if lines else why)
         sys.exit(1)
     with open(os.path.join(work, 'makeshape.json'), encoding='utf-8') as f:
         report = json.load(f)
