@@ -379,3 +379,20 @@ dialog.dropping {
   font-variant-numeric: tabular-nums;
   margin-top: 0;
 }
+
+/* Screens: one row per screen, the one this window is on marked in words and with a bar */
+.screens li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+  padding-left: 6px;
+  border-left: 3px solid transparent;
+}
+.screens li.here {
+  border-left-color: var(--cob-ink);
+}
+.screens li span {
+  flex: 1 1 260px;
+}

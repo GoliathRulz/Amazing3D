@@ -19,6 +19,9 @@
         scan: () => tauri.invoke('security_scan'),
         settings: (s) => tauri.invoke('settings_set', { autoCheck: s.autoCheck, autoScan: s.autoScan }),
         newWindow: () => tauri.invoke('window_new'),
+        screens: () => tauri.invoke('screens_list'),
+        toScreen: (number, fill) => tauri.invoke('window_to_screen', { number, fill }),
+        fullscreen: (on) => tauri.invoke('window_fullscreen', { on }),
         upload: (slot, bytes) => tauri.invoke('models_upload', bytes, { headers: { 'a3d-slot': slot } }),
         addModel: (body) =>
           tauri.invoke('models_add', { name: body.name, category: body.category, kind: body.kind, slots: body.slots }),
@@ -135,6 +138,7 @@
     const scan = state.scan;
     $('sec-dot').className = 'dot ' + (scan ? scan.status : '');
     $('b-window').hidden = !tauri;
+    $('b-screens').hidden = !tauri;
     $('b-account').hidden = !!tauri;
     if (state.edition === 'web' && state.rollback) $('u-rollback').hidden = false;
     $('u-rules-back').hidden = !state.rulesRollback;
@@ -454,6 +458,83 @@
 
   // ----- Desktop: windows and links -----
   $('b-window').onclick = () => api.newWindow && api.newWindow().catch(() => {});
+
+  // ----- Screens (desktop): move this window to another screen, fill one, or full screen -----
+  // Lists the computer's screens, each with Move here and Fill, and says which this window is on.
+  async function paintScreens() {
+    const list = $('sc-list');
+    list.textContent = '';
+    try {
+      const r = await api.screens();
+      $('sc-full').textContent = r.fullscreen ? 'Leave full screen (F11)' : 'Full screen (F11)';
+      for (const sc of r.screens) {
+        const row = el('li', sc.here ? 'here' : null);
+        const what =
+          sc.number +
+          '. ' +
+          sc.name +
+          ', ' +
+          sc.width +
+          ' by ' +
+          sc.height +
+          (sc.scale !== 1 ? ' at ' + Math.round(sc.scale * 100) + '%' : '') +
+          (sc.main ? ', the main screen' : '') +
+          (sc.here ? ' (this window is here)' : '');
+        row.append(el('span', null, what));
+        const move = el('button', null, 'Move here');
+        move.type = 'button';
+        move.onclick = () => screenDo(() => api.toScreen(sc.number, false), 'Moved to screen ' + sc.number + '.');
+        const fill = el('button', null, 'Fill it');
+        fill.type = 'button';
+        fill.onclick = () =>
+          screenDo(() => api.toScreen(sc.number, true), 'This window fills screen ' + sc.number + '.');
+        row.append(move, fill);
+        list.append(row);
+      }
+      $('sc-msg').textContent =
+        r.screens.length > 1 ? '' : 'One screen is connected. Plug in another and press Look again to use it.';
+    } catch (e) {
+      $('sc-msg').textContent = err(e);
+    }
+  }
+  // Runs one screen action, then lists the screens again so the one this window is on is marked.
+  async function screenDo(work, said) {
+    try {
+      await work();
+      await paintScreens();
+      $('sc-msg').textContent = said;
+    } catch (e) {
+      $('sc-msg').textContent = err(e);
+    }
+  }
+  // Turns full screen on or off for this window.
+  async function toggleFull() {
+    if (!api.screens) return;
+    const r = await api.screens();
+    await api.fullscreen(!r.fullscreen);
+    if ($('d-screens').open) await paintScreens();
+  }
+  $('b-screens').onclick = () => {
+    $('d-screens').showModal();
+    paintScreens();
+  };
+  $('sc-again').onclick = paintScreens;
+  $('sc-full').onclick = () => toggleFull().catch((e) => ($('sc-msg').textContent = err(e)));
+  // F11 turns full screen on or off, from the bar or from inside the studio (the same site, so its keys can be heard).
+  const onF11 = (ev) => {
+    if (ev.key === 'F11' && api.screens) {
+      ev.preventDefault();
+      toggleFull().catch(() => {});
+    }
+  };
+  document.addEventListener('keydown', onF11);
+  $('studio').addEventListener('load', () => {
+    try {
+      $('studio').contentWindow.addEventListener('keydown', onF11);
+    } catch {
+      /* not the same site: the bar's own F11 still works */
+    }
+  });
   if (tauri)
     document.addEventListener('click', (ev) => {
       const a = ev.target.closest && ev.target.closest('a[href^="https://"]');

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-to-screen"
+description = "Enables the window_to_screen command without any pre-configured scope."
+commands.allow = ["window_to_screen"]
+
+[[permission]]
+identifier = "deny-window-to-screen"
+description = "Denies the window_to_screen command without any pre-configured scope."
+commands.deny = ["window_to_screen"]

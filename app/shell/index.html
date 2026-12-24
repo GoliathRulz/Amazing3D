@@ -17,6 +17,7 @@
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
+  <button type="button" id="b-screens" hidden>Screens</button>
   <button type="button" id="b-window" hidden>New window</button>
   <button type="button" id="b-account" hidden>Account</button>
 </header>
@@ -144,6 +145,14 @@
   </fieldset>
   <details><summary>What is checked, and where from</summary><div id="s-components"></div></details>
   <div class="row"><button type="button" id="s-scan" class="go">Scan now</button><button type="button" id="s-help">How scans work</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-screens" aria-labelledby="sc-title">
+  <h2 id="sc-title">Screens</h2>
+  <p class="muted">Move this window to any screen, or fill one. Each window opens again where it was, and a window on a screen that is unplugged comes back to the main screen by itself. New window opens another, to put on another screen.</p>
+  <ol id="sc-list" class="screens"></ol>
+  <p class="msg" id="sc-msg" role="status"></p>
+  <div class="row"><button type="button" id="sc-full">Full screen (F11)</button><button type="button" id="sc-again">Look again</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
 <dialog id="d-help" aria-labelledby="h-title">
