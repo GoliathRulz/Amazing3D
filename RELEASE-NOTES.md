@@ -2,6 +2,17 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.9.0 (2026-12-24)
+
+- Rules from Character Rig Kit commit 79d68c8: 1090 rules (from 1084): a rebuilt shape is measured against the real one
+  in 3D, not by its outline (L1241); a shape is bent to all three views at once, coarse to fine (L1242); a build begins
+  from the approved model closest to the art (L1243); settings are proven on finished models nobody chose them on
+  (L1244); hands and feet come from an approved model, set at the art's own joints (L1245); a picture paints only the
+  skin it can see, and hidden skin takes its paint along the skin (L1246).
+- New in `kit/tools/`: `shapepaint.py` (paints a finished shape from its front, side and back pictures, with no AI and
+  no graphics card), `shapematch.py`, `threefit.py`, `bodystart.py`, `partstart.py` and `practice.py`; `recipe.py`
+  gains three steps.
+
 ## 1.8.0 (2026-12-23)
 
 - Rules from Character Rig Kit commit 0e0758d: 1084 rules (from 1079): every leg of a many-legged model is one skin
