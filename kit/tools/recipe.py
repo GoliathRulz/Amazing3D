@@ -28,6 +28,9 @@ Run it with the Python that has bpy (the Blender steps run in it, as `python rig
 A recipe may begin with {"tool": "makeshape", "args": []} in place of the carve step: tools/makeshape.py makes the shape
 from the recipe's views on the local graphics card (L1230). It leaves a carve folder for tools/joints.py and a .glb the
 layover can score; the fitters that read a carve's own cut pictures (headfit, outlinefit, roundsides, paint) need `carve`.
+Or with {"tool": "bodystart", "args": ["--from", "<folder of approved models>"]}: the closest approved model, bent to the
+views (L1243); after a `carve` step it keeps that carve's cut pictures, which the fitters and the paint need. {"tool": "threefit", "args": []} after any start bends its shape to all three views (L1242), and
+{"tool": "partstart", "args": ["--from", "<folder>"]} after a bodystart gives it an approved model's hands and feet (L1245).
 
 Each step reads what the one before it made (a carve folder, then a .blend, then the .glb) and writes its own folder
 under the work directory (default <recipe dir>/out/<piece>): 01-carve/, 02-headfit/, ... In args, {recipe} is the
@@ -56,6 +59,9 @@ KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = {
     'carve': ('tools/carve.py', False, 'views', 'carve'),
     'makeshape': ('tools/makeshape.py', False, 'views', 'glb'),
+    'bodystart': ('tools/bodystart.py', False, 'views', 'carve'),
+    'threefit': ('tools/threefit.py', False, 'carve', 'carve'),
+    'partstart': ('tools/partstart.py', False, 'carve', 'carve'),
     'headfit': ('tools/headfit.py', False, 'carve', 'carve'),
     'outlinefit': ('tools/outlinefit.py', False, 'carve', 'carve'),
     'roundsides': ('tools/roundsides.py', False, 'carve', 'carve'),
@@ -68,7 +74,7 @@ TOOLS = {
     'layover': ('tools/layover.py', True, 'glb', None),
     'limbs': ('tools/limbcheck.py', True, 'glb', None),
 }
-REPORTS = ('makeshape.json', 'headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json', 'repair.json')
+REPORTS = ('makeshape.json', 'bodystart.json', 'threefit.json', 'partstart.json', 'headfit.json', 'outlinefit.json', 'roundsides.json', 'layover.json', 'limbcheck.json', 'repair.json')
 
 
 def die(msg, code=2):
@@ -177,6 +183,15 @@ def main():
             cmd = [py, os.path.join(KIT, script), out, '--art'] + ['%s=%s' % kv for kv in views.items()]
             if R.get('height'): cmd += ['--height', str(R['height'])]
             cmd += args
+        elif tool in ('bodystart', 'threefit'):
+            src = [] if tool == 'bodystart' else [os.path.join(state['carve'] or '', 'carve.obj')]
+            cmd = [py, os.path.join(KIT, script)] + src + [out, '--art'] + ['%s=%s' % (v, views[v]) for v in ('front', 'side', 'back')]
+            if R.get('height'): cmd += ['--height', str(R['height'])]
+            if os.path.exists(os.path.join(state['carve'] or '', 'proj.json')) and '--carve' not in args: cmd += ['--carve', state['carve']]
+            cmd += args
+        elif tool == 'partstart':
+            if not state.get('body'): die('step %d (partstart) needs a bodystart step before it, for its bones' % n)
+            cmd = [py, os.path.join(KIT, script), state['carve'], state['body'], out, '--art'] + ['%s=%s' % (v, views[v]) for v in ('front', 'side', 'back')] + args
         elif tool in ('headfit', 'outlinefit', 'roundsides'):
             cmd = [py, os.path.join(KIT, script), state['carve'] or '', out] + args
             if tool == 'outlinefit' and '--art' not in args:
@@ -234,6 +249,7 @@ def main():
                 print(rec['tail']); run['steps'].append(rec); break
         if tool == 'makeshape': made, state['carve'] = ('glb', os.path.join(out, 'shape.glb')), out
         if made: state[made[0]] = made[1]
+        if tool == 'bodystart': state['body'] = out
         if tool == 'creature': state['joints'] = out + '-joints.json'
         run['steps'].append(rec)
     run['verdict'] = 'dry' if o['dry'] else verdict
