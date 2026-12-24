@@ -16,7 +16,7 @@ import urllib.request
 
 from shapesteps import leave, run, say, stop_asked
 
-# Free space the setup needs on the drive, in GB: the tools come to about 16, and downloads need room while they unpack.
+# Free space the setup needs on the drive, in GB: the tools come to about 12, and downloads need room while they unpack.
 ROOM = 22
 # The longest the libraries may take to install, and to start once, in seconds.
 INSTALL_SECONDS = 2 * 60 * 60

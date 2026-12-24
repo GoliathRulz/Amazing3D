@@ -75,7 +75,7 @@ on the server.
 12) makes the Original from three pictures of a figure:
 
 1. The first time, type a folder on a drive with 22 GB free in **Folder for the shape tools** and press **Set up shape
-   tools**. It downloads about 16 GB. **Stop** ends it; pressing Set up again goes on from there.
+   tools**. It downloads about 12 GB. **Stop** ends it; pressing Set up again goes on from there.
 2. Pick the **Front**, **Side** and **Back** views: `.png` pictures of the same standing figure, each alone on a clear
    background. Give its **Height in metres**.
 3. Press **Make the model** and wait several minutes. The studio stays usable.

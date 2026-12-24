@@ -10,8 +10,9 @@ window names the version; write the rest for the person deciding whether to inst
   computer. It makes two and keeps the one that lies closer to your art, and shows it laid over each view with how
   much of the outline matches. Use it as the Original, and its three views are kept with the model for the checks.
   The shape has no paint and no skeleton yet. Nothing is sent anywhere.
-- It needs the shape tools, a second set up of about 16 GB in a folder you pick. Every file is checked against its
+- It needs the shape tools, a second set up of about 12 GB in a folder you pick. Every file is checked against its
   fingerprint before it is used, and a set up that was stopped goes on from where it was.
+- With Smart App Control on, Windows may block these tools. The app then says so; leave that protection on.
 
 ## 1.4.0 (2026-12-23)
 

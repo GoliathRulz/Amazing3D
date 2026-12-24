@@ -724,7 +724,7 @@
         ? 'Set up the model tools first (Checks, below).'
         : ready
           ? 'Made on this computer with ' + s.card + '. Your art is not sent anywhere.'
-          : 'This needs the shape tools: about 16 GB, in ' +
+          : 'This needs the shape tools: about 12 GB, in ' +
             s.folder +
             ' unless you name another folder, with 22 GB free to set them up. Each file is checked against its fingerprint. If it is stopped, it goes on from there next time.';
   }

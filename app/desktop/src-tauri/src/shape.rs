@@ -1,7 +1,7 @@
 //! Make the model: turns front, side and back art into a 3D shape on this computer's own graphics card.
 //!
 //! SETTING UP. The shape tools are a second, larger set beside the model tools: PyTorch and a few libraries, TripoSG's
-//! code and its weights, about 16 GB in a folder the person picks. shapesetup.py fetches them, each file held to a
+//! code and its weights, about 12 GB in a folder the person picks. shapesetup.py fetches them, each file held to a
 //! fingerprint the app or its rules pack carries, and goes on from where it was when it is run again. They are offered
 //! only where the app has a lock file for them and the computer has an NVIDIA card with enough memory.
 //!
