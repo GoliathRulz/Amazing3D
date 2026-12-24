@@ -418,8 +418,8 @@ impl Tools {
         Ok(self.status())
     }
 
-    /// Runs one of the scripts that make something from a model (checked .glb bytes) in a fresh folder of its own, given
-    /// the rules pack, the model, what else it reads and the folder to write in. Returns whether every file it should
+    /// Runs one of the scripts that make something from a model (checked .glb bytes) in a fresh folder of its own. It is
+    /// given the rules pack, the model, what else it reads and the folder to write in. Returns whether every file it should
     /// leave is there, and what to tell the person.
     fn make(&self, job: &Job, model: &[u8], more: &[PathBuf]) -> Result<(bool, String), String> {
         let py = self
@@ -482,8 +482,8 @@ impl Tools {
         std::fs::write(self.paint_art().join(format!("{view}.png")), png).map_err(|e| e.to_string())
     }
 
-    /// Paint it: lays the three art views kept here on one model that has no skeleton yet, through autopaint.py. Returns
-    /// whether it worked and what to tell the person; paint_file hands over the results.
+    /// Paint it: lays the three art views kept here on one model that has no skeleton yet, through autopaint.py.
+    /// Returns whether it worked and what to tell the person; paint_file hands over the results.
     pub fn paint(&self, model: &[u8]) -> Result<Value, String> {
         let art = self.paint_art();
         if let Some(v) = VIEWS.iter().find(|v| !art.join(format!("{v}.png")).is_file()) {
