@@ -40,6 +40,10 @@ tokio = { version = "1", features = ["time"] }
 # other's uploads or write over each other's settings and library.
 tauri-plugin-single-instance = "2"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Your own AI: Claude with your own key (Anthropic's Rust SDK), and the key or token kept in the computer's own
+# protected store, never in a file.
+anthropic = { version = "0.5", default-features = false, features = ["rustls"] }
+keyring-core = "1"
 
 # On Windows: how long the keyboard and mouse have been still, and whether the computer runs on its battery (learn.rs).
 [target.'cfg(windows)'.dependencies]
@@ -51,3 +55,12 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-tokio-crypto-rust"] }

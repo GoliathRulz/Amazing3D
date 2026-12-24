@@ -261,7 +261,32 @@ acceptance holds only for the files it was given on, so a changed model needs it
 
 The web edition shows the Checks section with a note: the checks run in the desktop app for now.
 
-## Lesson 13. Learning (desktop app)
+## Lesson 13. Your own AI (desktop app)
+
+Press **AI** in the bar. Pick one:
+
+- **Claude (your API key).** Paste a key from your Claude Console account (platform.claude.com, API keys). It uses
+  Claude Opus 5.6, which needs your organization's data retention left at 30 days; if a model declines a question,
+  Anthropic's own fallback answers it instead. You pay Anthropic for what you ask.
+- **Ollama on this computer.** Start Ollama and pull a model first (for example `ollama pull gemma3`; one that reads
+  pictures for picture questions). The address is `http://127.0.0.1:11434` unless you changed it.
+- **LM Studio on this computer.** Load a model and start its server in the Developer tab. The address is
+  `http://127.0.0.1:1234` unless LM Studio shows another; if its server asks for a token, copy it from LM Studio.
+
+Press **Save and try it**. It saves your choice, lists the models and says one of: running (pick a model from the
+list), not running (start the program, or check the address), wants a token (paste it and try again) or no model
+(get one in the program). **Forget** removes a saved key or token.
+
+Then open **Ask it something**: write a question, add a picture if you like, tick **Answer as a form** for an answer
+with named fields (what it shows, its colours, how many), and press **Ask**. The answer shows with the model and how
+long it took.
+
+Keys and tokens are kept in this computer's protected store (Windows Credential Manager, the macOS keychain or the
+Linux secret service), never in a file, and never shown again. Addresses on this computer and your home network work
+as they are; another computer must be turned on with **Allow another computer** and reached over https. The app makes
+every call itself, so the page never holds a key. The web edition does not offer the AI window yet.
+
+## Lesson 14. Learning (desktop app)
 
 Amazing3D gets better at picking its best first shape by practising on your own finished models. There is no AI in it,
 and nothing leaves your computer. It needs the model tools of lesson 12.

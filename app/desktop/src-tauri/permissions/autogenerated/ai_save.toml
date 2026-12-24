@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-save"
+description = "Enables the ai_save command without any pre-configured scope."
+commands.allow = ["ai_save"]
+
+[[permission]]
+identifier = "deny-ai-save"
+description = "Denies the ai_save command without any pre-configured scope."
+commands.deny = ["ai_save"]

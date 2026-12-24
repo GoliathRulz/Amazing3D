@@ -48,6 +48,11 @@
         rigFile: (name) => tauri.invoke('rig_file', { name }),
         done: (id, done) => tauri.invoke('model_done', { id, done }),
         accept: (id, check, reason) => tauri.invoke('checks_accept', { id, check, reason: reason || null }),
+        aiState: () => tauri.invoke('ai_state'),
+        aiSave: (provider, address, model, other) => tauri.invoke('ai_save', { provider, address, model, other }),
+        aiSecret: (provider, secret) => tauri.invoke('ai_secret', { provider, secret }),
+        aiTry: () => tauri.invoke('ai_try'),
+        aiAsk: (question) => tauri.invoke('ai_ask', { question }),
       }
     : {
         state: () => web('GET', '/app/api/state'),
@@ -139,6 +144,7 @@
     $('sec-dot').className = 'dot ' + (scan ? scan.status : '');
     $('b-window').hidden = !tauri;
     $('b-screens').hidden = !tauri;
+    $('b-ai').hidden = !tauri;
     $('b-account').hidden = !!tauri;
     if (state.edition === 'web' && state.rollback) $('u-rollback').hidden = false;
     $('u-rules-back').hidden = !state.rulesRollback;
@@ -514,6 +520,9 @@
     await api.fullscreen(!r.fullscreen);
     if ($('d-screens').open) await paintScreens();
   }
+  // Your own AI: its window lives in ai.js, given what it needs from here.
+  if (window.A3DAi) window.A3DAi.mount({ $, api, err, clock });
+
   $('b-screens').onclick = () => {
     $('d-screens').showModal();
     paintScreens();

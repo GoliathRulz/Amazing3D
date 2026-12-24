@@ -42,9 +42,11 @@ const LAST_LESSON_SECONDS: u64 = 20 * 60;
 const STILL_SECONDS: u64 = 10 * 60;
 /// The most the processor may be in use, in percent, for the computer to count as idle.
 const QUIET_PERCENT: f32 = 30.0;
-/// How often idleness is looked at, and how long practice rests when there is nothing new to learn, in seconds.
+/// How often idleness is looked at, and how long practice rests when there is nothing new to learn and after a round
+/// that failed (too little memory, say), in seconds.
 const LOOK_SECONDS: u64 = 60;
 const REST_SECONDS: u64 = 6 * 60 * 60;
+const RETRY_SECONDS: u64 = 30 * 60;
 /// How long a button waits for practice to end.
 const GIVE_WAY: Duration = Duration::from_secs(15);
 /// The largest file of lessons taken in, in bytes, and the most lessons in one.
@@ -476,6 +478,15 @@ fn round(a: &App, minutes: f64) -> Result<Value, String> {
     r
 }
 
+/// How long to rest after a round: not at all while there is more to learn.
+fn rest_after(r: &Result<Value, String>) -> Duration {
+    Duration::from_secs(match r {
+        Ok(v) if v["new"].as_u64().unwrap_or(0) > 0 => 0,
+        Ok(_) => REST_SECONDS,
+        Err(_) => RETRY_SECONDS,
+    })
+}
+
 /// Practises one lesson at a time while the computer is idle and the switch is on (it is until the person turns it
 /// off). Rests when there is nothing new to learn or a round failed.
 pub async fn practise_when_idle(app: AppHandle) {
@@ -493,13 +504,17 @@ pub async fn practise_when_idle(app: AppHandle) {
                 if !on || !still || l.tools.python().is_none() || a.tools_busy.load(Ordering::SeqCst) || !quiet() {
                     return None;
                 }
-                Some(round(&a, ONE_LESSON).is_ok_and(|r| r["new"].as_u64().unwrap_or(0) > 0))
+                let r = round(&a, ONE_LESSON);
+                // ended for a button or by the switch: no rest, the computer is only looked at again
+                if HALT.load(Ordering::SeqCst) {
+                    return None;
+                }
+                Some(rest_after(&r))
             })
             .await
             .unwrap_or(None);
             match went {
-                Some(true) => {}
-                Some(false) => rest_until = Instant::now() + Duration::from_secs(REST_SECONDS),
+                Some(rest) => rest_until = Instant::now() + rest,
                 None => break,
             }
         }
@@ -790,6 +805,13 @@ mod tests {
         assert!(l.file(0, "shape.glb").is_err());
         assert!(l.file(1, "../made.json").is_err());
         clear(&l);
+    }
+
+    #[test]
+    fn practice_rests_only_when_there_is_nothing_to_learn_or_it_failed() {
+        assert_eq!(rest_after(&Ok(json!({ "new": 1 }))), Duration::ZERO);
+        assert_eq!(rest_after(&Ok(json!({ "new": 0 }))).as_secs(), REST_SECONDS);
+        assert_eq!(rest_after(&Err("no room".into())).as_secs(), RETRY_SECONDS);
     }
 
     #[test]

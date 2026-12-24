@@ -3,6 +3,33 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.9.0 (2026-12-24)
+
+Amazing3D learns from your own models, on your computer, with no AI.
+
+- First shape (Models): front, side and back art becomes a first 3D shape with no graphics card. It is cut from your
+  art's outlines and bent from your closest finished models, and you can look through every try before you keep one.
+  It has the right outline and size but no face or fingers of its own: a start, not a finished figure.
+- Learning (in the bar): each finished model teaches it which try to keep. What was learned is used only while it
+  beats the plain rule on models it had not seen, and the window shows those numbers.
+- It practises when you press Practise now and, on Windows, while the computer is idle: after ten minutes with no key
+  or mouse used, never on the battery, and it stops as soon as a button needs the model tools. Clear the box to turn
+  that off.
+- Undo the last practice, forget everything, or export and import lessons. They hold numbers and file fingerprints, no
+  names, pictures or models.
+- A list of what First shape, Make the model, Paint it and Rig it tried, how close each came and what you kept.
+- Make the model fits each shape closer to all three pictures before it keeps the best.
+
+## 1.8.0 (2026-12-24)
+
+Your own AI, in the desktop app.
+
+- AI in the bar: use Claude with your own API key, or a model running on this computer in Ollama or LM Studio. Save
+  and try it lists the models and says whether the program is running, wants a token or has no model yet.
+- Ask it something: a question, with a picture if you like, or as a form with named fields.
+- Keys and tokens are kept in the computer's protected store, never in a file, and every call goes from the app
+  straight to the AI you pick.
+
 ## 1.7.0 (2026-12-24)
 
 Easier from art to a finished model, and more than one screen.

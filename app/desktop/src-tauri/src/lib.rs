@@ -11,6 +11,7 @@
 //! windows and starts the timer; the bar's commands below answer through state_of(); the timer runs the daily check and
 //! weekly scan when switched on.
 
+mod ai;
 mod learn;
 mod project;
 mod screens;
@@ -242,6 +243,49 @@ fn settings_set(app: AppHandle, auto_check: bool, auto_scan: bool) -> Result<Val
         s["autoScan"] = json!(auto_scan);
     })?;
     Ok(state_of(&app))
+}
+
+/// The AI window's state: provider, addresses, models and which secrets are saved (never a secret itself).
+#[tauri::command]
+async fn ai_state(app: AppHandle) -> Result<Value, String> {
+    let paths = app.state::<App>().paths.clone();
+    tokio::task::spawn_blocking(move || ai::state(&paths))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Saves the AI provider, its address and model and the other-computers switch.
+#[tauri::command]
+fn ai_save(app: AppHandle, provider: String, address: String, model: String, other: bool) -> Result<(), String> {
+    ai::save(&app.state::<App>().paths, &provider, &address, &model, other)
+}
+
+/// Keeps a provider's key or token in the computer's protected store; an empty one removes it.
+#[tauri::command]
+async fn ai_secret(provider: String, secret: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || ai::set_secret(&provider, &secret))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Try it: the provider's models, and whether it is running, wants a token or has no model.
+#[tauri::command]
+async fn ai_try(app: AppHandle) -> Result<Value, String> {
+    let paths = app.state::<App>().paths.clone();
+    let u = tokio::task::spawn_blocking(move || ai::using(&paths))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(ai::try_it(u).await)
+}
+
+/// Ask: one question, with an optional picture and form, to the provider in use.
+#[tauri::command]
+async fn ai_ask(app: AppHandle, question: ai::Question) -> Result<Value, String> {
+    let paths = app.state::<App>().paths.clone();
+    let u = tokio::task::spawn_blocking(move || ai::using(&paths))
+        .await
+        .map_err(|e| e.to_string())?;
+    ai::ask(u, question).await
 }
 
 /// One model file for the Add model form, sent as raw bytes with its slot (original, pc or phone) in a header.
@@ -944,6 +988,11 @@ pub fn run() {
             shape_stop,
             shape_progress,
             model_done,
+            ai_state,
+            ai_save,
+            ai_secret,
+            ai_try,
+            ai_ask,
             learn::learn_status,
             learn::learn_set,
             learn::learn_now,

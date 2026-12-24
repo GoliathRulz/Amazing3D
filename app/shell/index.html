@@ -18,6 +18,7 @@
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
+  <button type="button" id="b-ai" hidden>AI</button>
   <button type="button" id="b-screens" hidden>Screens</button>
   <button type="button" id="b-window" hidden>New window</button>
   <button type="button" id="b-account" hidden>Account</button>
@@ -189,10 +190,35 @@
   <div class="row"><button type="button" id="sc-full">Full screen (F11)</button><button type="button" id="sc-again">Look again</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
+<dialog id="d-ai" aria-labelledby="ai-title">
+  <h2 id="ai-title">Your own AI</h2>
+  <p class="muted">Use Claude with your own key, or a model running on this computer in Ollama or LM Studio. Keys and tokens stay in this computer's protected store; every call goes from the app straight to the AI you pick, and nothing goes to us.</p>
+  <fieldset><legend>AI</legend>
+    <label class="check"><input type="radio" name="ai-p" value="claude"> Claude (your API key)</label>
+    <label class="check"><input type="radio" name="ai-p" value="ollama"> Ollama on this computer</label>
+    <label class="check"><input type="radio" name="ai-p" value="lmstudio"> LM Studio on this computer</label>
+  </fieldset>
+  <div>
+    <label for="ai-address" id="ai-address-l">Address</label><input id="ai-address" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:11434">
+    <label for="ai-secret" id="ai-secret-l">Token (if it asks for one)</label><span class="row"><input id="ai-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Saved: leave empty to keep it"><button type="button" id="ai-secret-clear">Forget</button></span>
+    <label for="ai-model">Model</label><select id="ai-model"></select>
+  </div>
+  <label class="check"><input type="checkbox" id="ai-other"> Allow another computer (only over https://)</label>
+  <div class="row"><button type="button" id="ai-try" class="primary">Save and try it</button><span class="msg" id="ai-state" role="status"></span></div>
+  <details id="ai-ask-box"><summary>Ask it something</summary>
+    <label for="ai-q">Question</label><textarea id="ai-q" rows="3">What is in this picture? Answer in one sentence.</textarea>
+    <div class="row"><label for="ai-img">Picture (optional)</label><input type="file" id="ai-img" accept="image/png,image/jpeg,image/webp,image/gif"><label class="check"><input type="checkbox" id="ai-form"> Answer as a form</label></div>
+    <div class="row"><button type="button" id="ai-go">Ask</button><span class="clock" id="ai-clock"></span></div>
+    <pre class="ai-answer" id="ai-answer" aria-live="polite"></pre>
+  </details>
+  <p class="msg" id="ai-msg" role="status"></p>
+  <div class="row"><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
 <dialog id="d-help" aria-labelledby="h-title">
   <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
-    <details id="h-walk"><summary>Walkthrough: every feature in twelve short lessons</summary>
+    <details id="h-walk"><summary>Walkthrough: every feature in fourteen short lessons</summary>
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
@@ -206,6 +232,8 @@
         <li><b>Windows and screens</b> (desktop app). New window opens another. Screens moves this window to any screen or fills one; Full screen or F11 hides the rest. Each window comes back where you left it, and one on an unplugged screen comes back to the main screen.</li>
         <li><b>Your data is kept.</b> Models, the Bin, settings and your account stay through a restart, an update and a roll back.</li>
         <li><b>Check a model against its art</b> (desktop app). Models, Checks: Set up model tools once (name a folder on another drive to keep the 1.2 GB off the system drive), pick the model, give its front, side and back art as .png, Run checks. Each check says Passed, Fault, Does not apply or Could not run, with its pictures. Mark done only lights up when every check passed, does not apply, or found a fault you accepted with your reason, on the files as they are now.</li>
+        <li><b>Your own AI</b> (desktop app). AI in the bar: pick Claude with your API key, or Ollama or LM Studio on this computer, press Save and try it (it says running, not running, wants a token or no model), pick a model, then Ask it something, with a picture or as a form. Keys and tokens stay in the computer's protected store.</li>
+        <li><b>Learning</b> (desktop app). Learning in the bar shows what Amazing3D learned from your own finished models, with no AI and nothing sent anywhere. Practise now teaches it; on Windows it also practises while the computer is idle, until you clear the box. Undo, Forget, Export and Import are there too, with a list of what each button tried. In Models, First shape uses it to make a start from your art with no graphics card.</li>
       </ol>
       <p class="muted">The full walkthrough, with what you should see at each step, is WALKTHROUGH.md in the app folder of the <a href="https://github.com/GoliathRulz/Amazing3D/blob/main/app/WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Amazing3D repository</a>. The studio's How to Use covers every workspace in depth.</p>
     </details>
@@ -248,6 +276,7 @@
   <details><summary>Recent sign-ins and changes</summary><ol id="a-audit" class="audit"></ol></details>
   <div class="row"><button type="button" id="a-logout">Sign out</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
+<script src="/app/shell/ai.js"></script>
 <script src="/app/shell/shell.js"></script>
 <script src="/app/shell/learn.js"></script>
 </body>
