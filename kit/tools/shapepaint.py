@@ -42,7 +42,7 @@ GRAZE = 0.2
 SHADOW = 0.016
 JUMP = 0.03
 SURE = 0.06
-PLAIN = (0.15, 0.4)
+PLAIN = {'front': (0.15, 0.4), 'back': (0.4, 0.85)}
 CALM = 8
 SOFT = 60
 PULL, FADE = 0.02, 0.012
@@ -291,7 +291,7 @@ def weigh(views, pictures, points, facing):
     for view, name in views:
         c, w = look(view, pictures[name], points, facing)
         if view['turn'] % 180 == 0:
-            plain = np.maximum(plain, ease(w ** (1 / SHARP), *PLAIN))
+            plain = np.maximum(plain, ease(w ** (1 / SHARP), *PLAIN[name]))
         else:
             w = w * SIDE_SHARE * (1 - plain)
         colour += c * w[:, None]
