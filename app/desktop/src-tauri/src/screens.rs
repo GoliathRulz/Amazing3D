@@ -32,7 +32,11 @@ fn overlap(a: Rect, b: Rect) -> (i64, i64) {
 /// Where to move a window that shows on no screen: the middle of the first screen given (the main one), never larger
 /// than it. None when enough of the window shows on some screen to take hold of.
 pub fn rescue(win: Rect, screens: &[Rect]) -> Option<(i64, i64)> {
-    if screens.is_empty() || screens.iter().any(|s| matches!(overlap(win, *s), (w, h) if w >= SHOWS && h >= SHOWS)) {
+    if screens.is_empty()
+        || screens
+            .iter()
+            .any(|s| matches!(overlap(win, *s), (w, h) if w >= SHOWS && h >= SHOWS))
+    {
         return None;
     }
     let s = screens[0];
@@ -42,7 +46,12 @@ pub fn rescue(win: Rect, screens: &[Rect]) -> Option<(i64, i64)> {
 /// A screen's working area (without the taskbar) as a rectangle.
 fn area(m: &Monitor) -> Rect {
     let a = m.work_area();
-    Rect { x: a.position.x as i64, y: a.position.y as i64, w: a.size.width as i64, h: a.size.height as i64 }
+    Rect {
+        x: a.position.x as i64,
+        y: a.position.y as i64,
+        w: a.size.width as i64,
+        h: a.size.height as i64,
+    }
 }
 
 /// The screens, the main one first, so a rescued window goes there.
@@ -63,7 +72,12 @@ fn place<R: Runtime>(w: &WebviewWindow<R>) -> Option<Rect> {
         return None;
     }
     let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
-    Some(Rect { x: p.x as i64, y: p.y as i64, w: s.width as i64, h: s.height as i64 })
+    Some(Rect {
+        x: p.x as i64,
+        y: p.y as i64,
+        w: s.width as i64,
+        h: s.height as i64,
+    })
 }
 
 /// Starts the watch: every few seconds, any window that shows on no screen (its screen was unplugged or turned off)
@@ -72,7 +86,9 @@ pub fn watch<R: Runtime>(app: AppHandle<R>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(WATCH_SECONDS));
         for w in app.webview_windows().values() {
-            let (Some(win), list) = (place(w), screens(w)) else { continue };
+            let (Some(win), list) = (place(w), screens(w)) else {
+                continue;
+            };
             let rects: Vec<Rect> = list.iter().map(area).collect();
             if let Some((x, y)) = rescue(win, &rects) {
                 let _ = w.set_position(PhysicalPosition::new(x as i32, y as i32));
@@ -113,8 +129,11 @@ pub fn move_to<R: Runtime>(w: &WebviewWindow<R>, number: usize, fill: bool) -> R
     let _ = w.unmaximize();
     let size = w.outer_size().map_err(|e| e.to_string())?;
     let (ww, wh) = ((size.width as i64).min(s.w), (size.height as i64).min(s.h));
-    w.set_position(PhysicalPosition::new((s.x + (s.w - ww) / 2) as i32, (s.y + (s.h - wh) / 2) as i32))
-        .map_err(|e| e.to_string())?;
+    w.set_position(PhysicalPosition::new(
+        (s.x + (s.w - ww) / 2) as i32,
+        (s.y + (s.h - wh) / 2) as i32,
+    ))
+    .map_err(|e| e.to_string())?;
     if fill {
         w.maximize().map_err(|e| e.to_string())?;
     }
@@ -143,11 +162,18 @@ mod tests {
         // the second screen was unplugged: the window is left where it was, off every screen
         let one = [r(0, 0, 1920, 1040)];
         assert_eq!(rescue(r(2100, 100, 1360, 860), &one), Some((280, 90)));
-        assert_eq!(rescue(r(1890, 100, 1360, 860), &one), Some((280, 90)), "only 30 pixels showed");
+        assert_eq!(
+            rescue(r(1890, 100, 1360, 860), &one),
+            Some((280, 90)),
+            "only 30 pixels showed"
+        );
         // a window larger than the screen is placed at its corner
         assert_eq!(rescue(r(5000, 0, 2560, 1440), &one), Some((0, 0)));
         // a screen left of the main one has negative places
-        assert_eq!(rescue(r(-1500, 50, 1360, 860), &[r(0, 0, 1920, 1040), r(-1920, 0, 1920, 1040)]), None);
+        assert_eq!(
+            rescue(r(-1500, 50, 1360, 860), &[r(0, 0, 1920, 1040), r(-1920, 0, 1920, 1040)]),
+            None
+        );
         assert_eq!(rescue(r(0, 0, 10, 10), &[]), None, "no screens read: nothing is moved");
     }
 }
