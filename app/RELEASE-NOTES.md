@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.8.0 (2026-12-24)
+
+Your own AI, in the desktop app.
+
+- AI in the bar: use Claude with your own API key, or a model running on this computer in Ollama or LM Studio. Save
+  and try it lists the models and says whether the program is running, wants a token or has no model yet.
+- Ask it something: a question, with a picture if you like, or as a form with named fields.
+- Keys and tokens are kept in the computer's protected store, never in a file, and every call goes from the app
+  straight to the AI you pick.
+
 ## 1.7.0 (2026-12-24)
 
 Easier from art to a finished model, and more than one screen.

@@ -232,6 +232,7 @@ pub fn sha256(b: &[u8]) -> String {
 /// Held while the settings are changed, so two changes never overlap.
 static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[derive(Clone)]
 pub struct Paths {
     pub bundle: PathBuf,
     pub data: PathBuf,
