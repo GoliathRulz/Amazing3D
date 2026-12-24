@@ -11,7 +11,7 @@
  "files": {
   ".github/SECURITY.md": "4f379887fb758e91740fd842c3642c47594e50dd53ff55a38c51b50d173fa4be",
   ".github/dependabot.yml": "48a869fb0cd4363529edd184a010d8435ab22f907f593ab93b96dff6b7f3ce58",
-  ".github/workflows/app-check.yml": "12bc074f8f6fa091b6f0c6bd00455f0846e4ed66af9985d9ca63bd4d092c32fa",
+  ".github/workflows/app-check.yml": "dc781012070b055a4280796c7af5f8e14ddd9ee56e9ae8d70a68c631f5dce1a0",
   ".github/workflows/app-release.yml": "168e0ac98d188e429ad864a51525250bf11b624da85aeeedd24931f1a12ce3f1",
   ".github/workflows/app-security.yml": "e5010ee3be1b6e9eb3537b8b93877fc4ddc2100ce993fe388145573dcffdc27a",
   ".github/workflows/release.yml": "4da86ed0465447b541b36ae6f5df2e2c0f8acaeebe01b42c8ea3c1e635b743da",
