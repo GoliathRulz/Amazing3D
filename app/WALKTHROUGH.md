@@ -244,6 +244,8 @@ The web edition shows the Checks section with a note: the checks run in the desk
 | "the body does not bend cleanly" or "the hands did not follow" at Rig it | Long skirts and wide coats can do this. Rig it in the studio's Rig workspace, which lets you place the bones. |
 | "This art cannot be used" at Make the model | Each view must be a `.png` of the whole figure on a clear (see-through) background. Cut the figure out and save it again. |
 | "Not enough free memory just now" at Make the model | Close other programs, games above all: it needs 8 GB of memory and 7 GB on the graphics card free. |
+| "This needs about N GB of free memory" | The app checks memory before a heavy job starts. Close other programs and press it again. |
+| "The computer was nearly out of memory, so it was stopped" | The app stopped its own job before the computer froze; your files are kept. Close other programs and run it again. |
 | "Windows blocked one of the shape tools" | Smart App Control or a policy on that computer stopped it. Leave that protection on: shapes cannot be made on that computer. |
 | Sign-in refused with a correct code | The code was already used; wait for the next one. |
 | "refresh the page and try again" | The page's session token is old: reload the page. |

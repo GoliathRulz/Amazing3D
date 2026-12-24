@@ -3,6 +3,39 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.6.2 (2026-12-24)
+
+Fixes from a deep check of the whole app, and a memory guard.
+
+- Memory guard: Make the model, Paint it, Rig it and the checks start only when the computer has enough memory free,
+  and say how much they need and how much is free when it does not. While any of them runs, the app watches memory
+  once a second; if the computer stays nearly out of it (under 1 GB free, or 5% of its memory on a big one) for three
+  seconds, the app stops that job and everything it started, says why, and keeps your files. It only ever stops its
+  own jobs, never your other programs. On Windows the jobs also run at a lower priority, so the computer stays usable.
+
+- Set up again: naming the same tools folder typed another way, such as d:\tools for D:\Tools, deleted the tools it
+  had just set up. It now sets them up again in place. A Set up again that fails, for example with no internet, now
+  leaves the tools that worked before in use.
+- Your model list: a library file that cannot be read is no longer replaced by an empty one when you add a model or
+  mark one done. The app says so and leaves the file for you to mend.
+- Make the model: if a setup stops before downloading anything (a drive short of room), you can pick another folder
+  without deleting one first. A Stop pressed while your art is being sent, or before the card has been checked, is no
+  longer lost. Tools set up for weights an updated rules pack no longer pins ask to be set up again, and a fault in
+  the tools or a graphics card out of memory is no longer reported as "This art cannot be used". A score just under
+  the bar no longer rounds up: 95.9% shows as 95.9%, not 96%.
+- Checks: picking another model while the checks run no longer shows one model's results under another's name, and
+  Accept can no longer save a fault on the wrong model. Run checks stays held until they end, even if Models is
+  closed and opened again.
+- Add model: if the model was added but its art views could not be kept, it now says so instead of "Not added".
+- Messages: a failed setup says pip's or Python's own error, a job that ran out of time says so, and a job refused
+  because another is running says which kind of job instead of "an install is already running".
+- Temporary files from the checks, Rig it and Paint it stay in the tools' folder instead of falling back to C:.
+- Closing the app ends any setup, shape or check it was running. Starting the app a second time brings the open
+  window forward instead of running two copies.
+- Checking for updates, installing one and the security scan give up on a stalled connection instead of waiting for
+  ever. A scan answer without a result for each part now reads as "could not tell", never "Safe".
+- Names in any language print correctly from the model tools.
+
 ## 1.6.1 (2026-12-24)
 
 - Paint it: a painted back is often lit along its outline, and that light showed from the side as pale bands down the

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-progress"
+description = "Enables the shape_progress command without any pre-configured scope."
+commands.allow = ["shape_progress"]
+
+[[permission]]
+identifier = "deny-shape-progress"
+description = "Denies the shape_progress command without any pre-configured scope."
+commands.deny = ["shape_progress"]

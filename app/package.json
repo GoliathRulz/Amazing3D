@@ -7,7 +7,7 @@
     "format": "prettier --write \"**/*.{js,mjs,css}\" && cargo fmt --all --manifest-path desktop/src-tauri/Cargo.toml",
     "lint": "prettier --check \"**/*.{js,mjs,css}\" && eslint . && cargo fmt --all --check --manifest-path desktop/src-tauri/Cargo.toml && cargo clippy --locked --all-targets --manifest-path desktop/src-tauri/Cargo.toml -- -D warnings",
     "check:code": "node tools/clean-code.mjs",
-    "test": "npm run lint && node tools/clean-code.mjs && node --test web/test/web.test.mjs"
+    "test": "npm run lint && node tools/clean-code.mjs && cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml && node --test web/test/web.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

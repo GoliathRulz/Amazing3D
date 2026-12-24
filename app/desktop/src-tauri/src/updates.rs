@@ -229,6 +229,9 @@ pub fn sha256(b: &[u8]) -> String {
 
 // ----- the app's files -----
 
+/// Held while the settings are changed, so two changes never overlap.
+static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct Paths {
     pub bundle: PathBuf,
     pub data: PathBuf,
@@ -250,12 +253,18 @@ impl Paths {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Value::Null)
     }
-    /// Writes one of the app's JSON files through a temporary file renamed into place.
+    /// Writes one of the app's JSON files through a temporary file of its own renamed into place.
     pub fn write(&self, n: &str, v: &Value) -> Result<(), String> {
         std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
-        let tmp = self.file(&format!("{n}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, self.file(n)).map_err(|e| e.to_string())
+        crate::tools::write_whole(&self.file(n), &serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?)
+    }
+    /// Changes the person's settings: read, changed and written while no other change runs, so the daily check and a
+    /// setup saving its folder at the same moment cannot undo each other.
+    pub fn change_settings(&self, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let _held = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = self.settings();
+        change(&mut s);
+        self.write("settings.json", &s)
     }
     /// Returns the person's settings, or an empty object when there are none yet.
     pub fn settings(&self) -> Value {
@@ -340,11 +349,23 @@ pub struct Item {
     pub deferred: bool,
 }
 
+/// How long one question to a server may take (the update check, the scan), and how long a download may take: a
+/// connection that stalls (flaky Wi-Fi, a computer just woken) ends with a message instead of waiting for ever.
+pub const ASK_SECONDS: u64 = 30;
+pub const FETCH_SECONDS: u64 = 10 * 60;
+
+/// A web client with the app's User-Agent and the given time limit.
+fn client(ua: &str, seconds: u64) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(ua)
+        .connect_timeout(std::time::Duration::from_secs(ASK_SECONDS))
+        .timeout(std::time::Duration::from_secs(seconds))
+        .build()
+}
+
 /// Fetches one address with the app's User-Agent and returns its bytes, refusing a failed answer or one over max bytes.
 pub async fn get(url: &str, max: usize, ua: &str) -> Result<Vec<u8>, String> {
-    let res = reqwest::Client::builder()
-        .user_agent(ua)
-        .build()
+    let res = client(ua, FETCH_SECONDS)
         .map_err(|e| e.to_string())?
         .get(url)
         .send()
@@ -496,10 +517,11 @@ pub async fn install_rules(paths: &Paths, version: &str, ua: &str) -> Result<(),
     }
     let _ = std::fs::remove_dir_all(&dest);
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
-    let mut s = paths.settings();
-    s["rulesPrevious"] = json!(paths.active_rules().0);
-    s["rules"] = json!(version);
-    paths.write("settings.json", &s)
+    let from = paths.active_rules().0;
+    paths.change_settings(|s| {
+        s["rulesPrevious"] = json!(from);
+        s["rules"] = json!(version);
+    })
 }
 
 /// The rules version Roll back would return to (the one in use before the last rules install), or None.
@@ -523,19 +545,20 @@ pub fn rules_rollback_target(paths: &Paths) -> Option<String> {
 pub fn rollback_rules(paths: &Paths) -> Result<String, String> {
     let to = rules_rollback_target(paths).ok_or("there is no earlier rules pack to go back to")?;
     let from = paths.active_rules().0;
-    let mut s = paths.settings();
-    if to == paths.bundled_rules() {
-        if let Some(o) = s.as_object_mut() {
-            o.remove("rules");
+    let bundled = to == paths.bundled_rules();
+    paths.change_settings(|s| {
+        if bundled {
+            if let Some(o) = s.as_object_mut() {
+                o.remove("rules");
+            }
+        } else {
+            s["rules"] = json!(to);
         }
-    } else {
-        s["rules"] = json!(to);
-    }
-    s["rulesPrevious"] = json!(from);
-    if let Some(l) = s.get_mut("later").and_then(|l| l.as_object_mut()) {
-        l.remove("rules");
-    }
-    paths.write("settings.json", &s)?;
+        s["rulesPrevious"] = json!(from);
+        if let Some(l) = s.get_mut("later").and_then(|l| l.as_object_mut()) {
+            l.remove("rules");
+        }
+    })?;
     Ok(to)
 }
 
@@ -565,9 +588,7 @@ pub fn finish(paths: &Paths, mut items: Vec<Item>) -> Vec<Item> {
             };
     }
     let _ = paths.write("updates.json", &json!({ "at": iso(now), "items": items }));
-    let mut s = paths.settings();
-    s["lastCheck"] = json!(now);
-    let _ = paths.write("settings.json", &s);
+    let _ = paths.change_settings(|s| s["lastCheck"] = json!(now));
     items
 }
 
@@ -581,16 +602,17 @@ pub fn later(paths: &Paths, id: &str, version: &str) -> Result<(), String> {
         .find(|i| i["id"] == id && i["newer"] == true && i["latest"] == version)
         .ok_or("nothing newer to put off")?
         .clone();
-    let mut s = paths.settings();
-    if !s["later"].is_object() {
-        s["later"] = json!({});
-    }
-    s["later"][id] = if it["required"] == true {
+    let put_off = if it["required"] == true {
         json!({ "version": version, "until": now_ms() + DAY_MS })
     } else {
         json!({ "version": version })
     };
-    paths.write("settings.json", &s)
+    paths.change_settings(|s| {
+        if !s["later"].is_object() {
+            s["later"] = json!({});
+        }
+        s["later"][id] = put_off;
+    })
 }
 
 // ----- the scan -----
@@ -618,14 +640,16 @@ pub async fn scan(paths: &Paths, ua: &str) -> Value {
     let mut findings: Vec<Value> = Vec::new();
     let mut notices: Vec<Value> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
-    let client = reqwest::Client::builder().user_agent(ua).build();
+    let client = client(ua, ASK_SECONDS);
     let r: Result<(), String> = async {
         let client = client.map_err(|e| e.to_string())?;
         let queries: Vec<Value> = list.iter().map(|c| json!({ "package": { "purl": c["purl"] } })).collect();
         let res = client.post("https://api.osv.dev/v1/querybatch").json(&json!({ "queries": queries })).send().await.map_err(|e| e.to_string())?;
         if !res.status().is_success() { return Err(format!("answered HTTP {}", res.status().as_u16())); }
         let body: Value = res.json().await.map_err(|e| e.to_string())?;
-        for (i, r) in body["results"].as_array().into_iter().flatten().enumerate() {
+        // an answer without one result for each part is no answer: the scan says it could not tell, never Safe
+        let results = body["results"].as_array().filter(|r| r.len() == list.len()).ok_or("the answer had no result for each part")?;
+        for (i, r) in results.iter().enumerate() {
             let Some(c) = list.get(i) else { break };
             for v in r["vulns"].as_array().into_iter().flatten().take(20) {
                 let id = v["id"].as_str().unwrap_or("").to_string();
