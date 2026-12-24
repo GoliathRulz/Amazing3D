@@ -418,9 +418,9 @@ impl Tools {
         Ok(self.status())
     }
 
-    /// Runs one of the scripts that make something from a model (checked .glb bytes) in a fresh folder of its own. It is
-    /// given the rules pack, the model, what else it reads and the folder to write in. Returns whether every file it should
-    /// leave is there, and what to tell the person.
+    /// Runs one of the scripts that make something from a model (checked .glb bytes), in a fresh folder of its own. It
+    /// is given the rules pack, the model, what else it reads and the folder to write in. Returns whether every file it
+    /// should leave is there, and what to tell the person.
     fn make(&self, job: &Job, model: &[u8], more: &[PathBuf]) -> Result<(bool, String), String> {
         let py = self
             .python()
