@@ -592,6 +592,7 @@
       sel.append(o);
     }
     $('m-open').hidden = !tauri;
+    restoreForm();
   }
   // The three views of a figure's art.
   const VIEWS = ['front', 'side', 'back'];
@@ -619,19 +620,42 @@
     if (f.size > MOST_BYTES) throw new Error(f.name + ' is over 200 MB');
     return new Uint8Array(await f.arrayBuffer());
   }
-  // Runs one Make button with every button of the form held, and says what went wrong if it fails.
+  // Runs one Make button with every button of the form held, and says what went wrong if it fails. Returns what the
+  // work returned, or null when it failed.
   async function making(work) {
     const buttons = [...$('m-form').querySelectorAll('button, input, select')];
     for (const b of buttons) b.disabled = true;
+    const stop = clock('m-clock');
     try {
       const bytes = await versionBytes('original');
       if (!bytes) throw new Error('Pick the Original file first.');
-      await work(bytes);
+      return await work(bytes);
     } catch (e) {
       $('m-made').textContent = err(e);
+      return null;
     } finally {
+      stop();
       for (const b of buttons) b.disabled = false;
     }
+  }
+  // Shows how long a job has run, each second, in the given element; returns the function that stops it. When the
+  // window is in the background as the job ends, its title says so until the person comes back.
+  function clock(id) {
+    const start = Date.now();
+    const tick = () => {
+      const s = Math.round((Date.now() - start) / 1000);
+      $(id).textContent = 'Running for ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearInterval(timer);
+      $(id).textContent = '';
+      if (document.hidden) {
+        document.title = 'Finished: Amazing3D';
+        document.addEventListener('visibilitychange', () => (document.title = 'Amazing3D'), { once: true });
+      }
+    };
   }
   // Cuts the PC and Phone versions from the Original in a worker and says what each came to.
   function makeTiers(bytes) {
@@ -703,50 +727,56 @@
     }
     return art;
   }
-  $('m-paint').onclick = () =>
-    making(async (bytes) => {
-      $('m-painted').hidden = true;
-      paintedFrom = await paintArt();
-      $('m-made').textContent = 'Painting. This takes a minute or more; the studio stays usable...';
-      for (const v of VIEWS) await api.paintArt(v, paintedFrom[v]);
-      const r = await api.paint(bytes);
-      $('m-made').textContent = r.said;
-      if (!r.painted) return;
-      paintedSideRight = r.sideRight;
-      for (const v of [...VIEWS, 'corner']) await showPicture('m-p-' + v, await api.paintFile(v + '.png'));
-      $('m-painted').hidden = false;
-    });
-  $('m-paint-keep').onclick = () =>
-    making(async () => {
-      // the PC and Phone versions made before have no paint, so they are made again
-      made = { original: new Uint8Array(await api.paintFile('painted.glb')) };
-      madeArt = paintedFrom;
-      madeSideRight = paintedSideRight;
-      $('m-painted').hidden = true;
-      $('m-made').textContent = 'The painted model is now the Original. Next: Rig it, or Make PC and Phone.';
-    });
+  // Paint it: paints the Original from the art and shows the result beside it. Returns whether a painting was made.
+  async function paintStep(bytes) {
+    $('m-painted').hidden = true;
+    paintedFrom = await paintArt();
+    $('m-made').textContent = 'Painting. This takes a minute or more; the studio stays usable...';
+    for (const v of VIEWS) await api.paintArt(v, paintedFrom[v]);
+    const r = await api.paint(bytes);
+    $('m-made').textContent = r.said;
+    if (!r.painted) return false;
+    paintedSideRight = r.sideRight;
+    for (const v of [...VIEWS, 'corner']) await showPicture('m-p-' + v, await api.paintFile(v + '.png'));
+    $('m-painted').hidden = false;
+    return true;
+  }
+  // Makes the painted model the Original.
+  async function keepPaint() {
+    // the PC and Phone versions made before have no paint, so they are made again
+    made = { original: new Uint8Array(await api.paintFile('painted.glb')) };
+    madeArt = paintedFrom;
+    madeSideRight = paintedSideRight;
+    $('m-painted').hidden = true;
+    $('m-made').textContent = 'The painted model is now the Original. Next: Rig it, or Make PC and Phone.';
+  }
+  $('m-paint').onclick = () => making(paintStep);
+  $('m-paint-keep').onclick = () => (keeping = making(keepPaint));
   $('m-paint-drop').onclick = () => {
     $('m-painted').hidden = true;
     $('m-made').textContent = 'Left as it was.';
   };
-  $('m-rig').onclick = () =>
-    making(async (bytes) => {
-      $('m-rigged').hidden = true;
-      $('m-made').textContent = 'Rigging. This takes from one to twenty minutes; the studio stays usable...';
-      const r = await api.rig(bytes);
-      $('m-made').textContent = r.said;
-      if (!r.rigged) return;
-      await showPicture('m-rest', await api.rigFile('rest.png'));
-      await showPicture('m-posed', await api.rigFile('posed.png'));
-      $('m-rigged').hidden = false;
-    });
-  $('m-keep').onclick = () =>
-    making(async () => {
-      // the art stays: rigging does not change which pictures the model is checked against
-      made = { original: new Uint8Array(await api.rigFile('rigged.glb')) };
-      $('m-rigged').hidden = true;
-      $('m-made').textContent = 'The rigged model is now the Original. Next: Make PC and Phone.';
-    });
+  // Rig it: gives the Original a skeleton and shows it at rest and posed. Returns whether it was rigged.
+  async function rigStep(bytes) {
+    $('m-rigged').hidden = true;
+    $('m-made').textContent = 'Rigging. This takes from one to twenty minutes; the studio stays usable...';
+    const r = await api.rig(bytes);
+    $('m-made').textContent = r.said;
+    if (!r.rigged) return false;
+    await showPicture('m-rest', await api.rigFile('rest.png'));
+    await showPicture('m-posed', await api.rigFile('posed.png'));
+    $('m-rigged').hidden = false;
+    return true;
+  }
+  // Makes the rigged model the Original.
+  async function keepRig() {
+    // the art stays: rigging does not change which pictures the model is checked against
+    made = { original: new Uint8Array(await api.rigFile('rigged.glb')) };
+    $('m-rigged').hidden = true;
+    $('m-made').textContent = 'The rigged model is now the Original. Next: Make PC and Phone.';
+  }
+  $('m-rig').onclick = () => making(rigStep);
+  $('m-keep').onclick = () => (keeping = making(keepRig));
   $('m-drop').onclick = () => {
     $('m-rigged').hidden = true;
     $('m-made').textContent = 'Left as it was.';
@@ -820,12 +850,14 @@
       if (shaping) ask = setTimeout(look, ASK_EVERY);
     };
     ask = setTimeout(look, ASK_EVERY);
+    const stop = clock('sh-clock');
     try {
       return await work();
     } catch (e) {
       $('sh-said').textContent = err(e);
       return null;
     } finally {
+      stop();
       clearTimeout(ask);
       shaping = false;
       for (const b of held) b.disabled = false;
@@ -850,28 +882,31 @@
       // nothing is running yet (the art is still being sent): the job sees stopAsked before it starts
     }
   };
-  $('sh-make').onclick = () =>
-    shapeJob(async () => {
-      $('sh-made').hidden = true;
-      const art = {};
-      for (const v of VIEWS) {
-        const f = $('sh-' + v).files[0];
-        if (!f) throw new Error('Pick the ' + v + ' view first.');
-        if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
-        art[v] = new Uint8Array(await f.arrayBuffer());
-      }
-      const height = Number($('sh-height').value);
-      if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
-      $('sh-said').textContent = 'Starting. This takes several minutes...';
-      for (const v of VIEWS) await api.shapeArt(v, art[v]);
-      if (stopAsked) throw new Error('Stopped before the shape was started.');
-      const r = await api.shapeMake(height);
-      $('sh-said').textContent = r.said;
-      if (!r.made) return;
-      for (const v of VIEWS) await showPicture('sh-p-' + v, await api.shapeFile(v + '.png'));
-      $('sh-keep').onclick = () => keepShape(art, r.sideRight);
-      $('sh-made').hidden = false;
-    });
+  // Make the model: sends the art and makes the shape, then shows it laid over each view. Returns the art and which
+  // side the side view shows when a shape was made, else null.
+  async function shapeStep() {
+    $('sh-made').hidden = true;
+    const art = {};
+    for (const v of VIEWS) {
+      const f = $('sh-' + v).files[0];
+      if (!f) throw new Error('Pick the ' + v + ' view first.');
+      if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
+      art[v] = new Uint8Array(await f.arrayBuffer());
+    }
+    const height = Number($('sh-height').value);
+    if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
+    $('sh-said').textContent = 'Starting. This takes several minutes...';
+    for (const v of VIEWS) await api.shapeArt(v, art[v]);
+    if (stopAsked) throw new Error('Stopped before the shape was started.');
+    const r = await api.shapeMake(height);
+    $('sh-said').textContent = r.said;
+    if (!r.made) return null;
+    for (const v of VIEWS) await showPicture('sh-p-' + v, await api.shapeFile(v + '.png'));
+    $('sh-keep').onclick = () => (keeping = keepShape(art, r.sideRight));
+    $('sh-made').hidden = false;
+    return { art, sideRight: r.sideRight };
+  }
+  $('sh-make').onclick = () => shapeJob(shapeStep);
   // Makes the shape the Original and remembers its art for the checks.
   async function keepShape(art, sideRight) {
     try {
@@ -909,56 +944,221 @@
       $('m-msg').textContent = err(e);
     }
   };
+  // Adds the model in the form to the library with its three versions and, for one made from art, its art views.
+  // Returns the new entry's id. Throws when it was not added.
+  async function addToLibrary() {
+    const slots = [];
+    for (const slot of ['original', 'pc', 'phone']) {
+      const bytes = await versionBytes(slot);
+      if (!bytes) throw new Error('pick or make the ' + (slot === 'pc' ? 'PC' : 'Phone') + ' version first.');
+      slots.push(slot);
+      $('m-msg').textContent = 'Sending the ' + slot + ' version...';
+      await api.upload(slot, bytes);
+    }
+    $('m-msg').textContent = 'Adding to the library...';
+    const r = await api.addModel({
+      name: $('m-name').value,
+      category: $('m-cat').value,
+      kind: $('m-kind').value,
+      slots,
+    });
+    state = Object.assign(state, r.models ? { models: r.models } : {});
+    await refresh();
+    paintModels();
+    // the model is in the library now: whatever follows, the form is cleared so Add is not pressed twice
+    const name = (r.added && r.added.name) || 'the model';
+    let artSaid = '';
+    // a model made from art keeps that art as its views, so its checks can run at once
+    if (r.added && r.added.id && madeArt.side) {
+      try {
+        for (const v of Object.keys(madeArt)) await api.art(r.added.id, v, madeArt[v]);
+        await api.artSide(r.added.id, madeSideRight);
+      } catch (e) {
+        artSaid = ' Its art views were not kept (' + err(e) + '): give them in Checks below.';
+      }
+    }
+    $('m-form').reset();
+    restoreForm();
+    dropMade();
+    paintOriginal();
+    $('m-msg').textContent = 'Added ' + name + '. The studio is reloading to show it.' + artSaid;
+    $('studio').contentWindow.location.reload();
+    // the new model joins the Checks list at once
+    await paintChecks().catch((e) => {
+      $('mc-msg').textContent = err(e);
+    });
+    return r.added && r.added.id;
+  }
   $('m-form').onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = $('m-add');
     btn.disabled = true;
-    const slots = [];
     try {
-      for (const slot of ['original', 'pc', 'phone']) {
-        const bytes = await versionBytes(slot);
-        if (!bytes) throw new Error('pick or make the ' + (slot === 'pc' ? 'PC' : 'Phone') + ' version first.');
-        slots.push(slot);
-        $('m-msg').textContent = 'Sending the ' + slot + ' version...';
-        await api.upload(slot, bytes);
-      }
-      $('m-msg').textContent = 'Adding to the library...';
-      const r = await api.addModel({
-        name: $('m-name').value,
-        category: $('m-cat').value,
-        kind: $('m-kind').value,
-        slots,
-      });
-      state = Object.assign(state, r.models ? { models: r.models } : {});
-      await refresh();
-      paintModels();
-      // the model is in the library now: whatever follows, the form is cleared so Add is not pressed twice
-      const name = (r.added && r.added.name) || 'the model';
-      let artSaid = '';
-      // a model made from art keeps that art as its views, so its checks can run at once
-      if (r.added && r.added.id && madeArt.side) {
-        try {
-          for (const v of Object.keys(madeArt)) await api.art(r.added.id, v, madeArt[v]);
-          await api.artSide(r.added.id, madeSideRight);
-        } catch (e) {
-          artSaid = ' Its art views were not kept (' + err(e) + '): give them in Checks below.';
-        }
-      }
-      $('m-form').reset();
-      dropMade();
-      paintOriginal();
-      $('m-msg').textContent = 'Added ' + name + '. The studio is reloading to show it.' + artSaid;
-      $('studio').contentWindow.location.reload();
-      // the new model joins the Checks list at once
-      await paintChecks().catch((e) => {
-        $('mc-msg').textContent = err(e);
-      });
+      await addToLibrary();
     } catch (e) {
       $('m-msg').textContent = 'Not added: ' + err(e);
     } finally {
       btn.disabled = false;
     }
   };
+
+  // ----- Models: Make it all, from the art to a model in the library with its checks run -----
+  // The keeping a Keep button started last, so Make it all can wait for the new Original before the next step.
+  let keeping = Promise.resolve();
+  // Waits for the person to press Keep (true) or Leave (false) on a result, when they asked to look after each step;
+  // otherwise keeps it at once. The Keep button's own handler does the keeping, so this only waits for it to finish.
+  function review(keepId, dropId, keep) {
+    if (!$('sh-look').checked) return keep().then(() => true);
+    return new Promise((resolve) => {
+      const kept = () => {
+        $(dropId).removeEventListener('click', left);
+        // the button's own handler runs first; the next step waits until it has made the new Original
+        setTimeout(() => resolve(keeping.then(() => true)), 0);
+      };
+      const left = () => {
+        $(keepId).removeEventListener('click', kept);
+        resolve(false);
+      };
+      $(keepId).addEventListener('click', kept, { once: true });
+      $(dropId).addEventListener('click', left, { once: true });
+    });
+  }
+  // Waits until no shape job or Make button is running.
+  async function idle() {
+    while (shaping || $('m-tiers').disabled) await new Promise((r) => setTimeout(r, 50));
+  }
+  // Runs every step in order from the art picked in Make the model: the shape, Paint it, Rig it for a figure, the PC
+  // and Phone versions, Add to the library and the checks. Stops at the first step that fails or is left, and says
+  // which steps ran.
+  async function makeItAll() {
+    const done = [];
+    const say = (t) => ($('sh-said').textContent = t);
+    const stopped = (why) => say((done.length ? 'Done: ' + done.join(', ') + '. ' : '') + 'Stopped at ' + why);
+    if (!$('m-name').value.trim()) return say('Give the model a name first (Name, above).');
+    $('sh-all').disabled = true;
+    try {
+      const shape = await shapeJob(shapeStep);
+      if (!shape) return stopped('the shape.');
+      if (!(await review('sh-keep', 'sh-drop', () => keepShape(shape.art, shape.sideRight))))
+        return stopped('the shape: left.');
+      await idle();
+      done.push('shape');
+      if (!$('m-paint-row').hidden) {
+        if (!(await making(paintStep))) return stopped('Paint it.');
+        if (!(await review('m-paint-keep', 'm-paint-drop', () => making(keepPaint)))) return stopped('Paint it: left.');
+        await idle();
+        done.push('painted');
+      }
+      if (!$('m-rig').hidden && $('m-shape').value === 'figure') {
+        // a figure that cannot be rigged (not standing, say) still goes on, unrigged
+        if ((await making(rigStep)) && (await review('m-keep', 'm-drop', () => making(keepRig)))) done.push('rigged');
+        await idle();
+      }
+      await making(makeTiers);
+      if (!made.pc || !made.phone) return stopped('Make PC and Phone: the reason is under it.');
+      done.push('PC and Phone made');
+      let id;
+      try {
+        id = await addToLibrary();
+      } catch (e) {
+        $('m-msg').textContent = 'Not added: ' + err(e);
+        return stopped('Add to the library.');
+      }
+      done.push('added');
+      if (!id) return say('Done: ' + done.join(', ') + '.');
+      $('mc-model').value = id;
+      const said = await runChecks();
+      done.push('checks run');
+      say('Done: ' + done.join(', ') + '. ' + said + ' Its results are in Checks, below.');
+    } finally {
+      $('sh-all').disabled = false;
+    }
+  }
+  $('sh-all').onclick = makeItAll;
+
+  // ----- Models: files dropped anywhere on the window, and the form remembered -----
+  // Which art view a picture's name points to, or null.
+  function viewOf(name) {
+    const n = name.toLowerCase();
+    if (/front/.test(n)) return 'front';
+    if (/back|rear/.test(n)) return 'back';
+    if (/side|left|right|profile/.test(n)) return 'side';
+    return null;
+  }
+  // Puts one file in a file box, as if it had been picked there.
+  function putFile(id, file) {
+    const t = new DataTransfer();
+    t.items.add(file);
+    $(id).files = t.files;
+    $(id).dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // The art boxes a drop fills: those of the part of the window it lands on, else the first part showing.
+  function artPrefix(target) {
+    const near = target.closest && target.closest('#sh, #m-make, #mc');
+    if (near) return { sh: 'sh-', 'm-make': 'm-art-', mc: 'mc-' }[near.id];
+    if (!$('sh').hidden && !$('sh-body').hidden) return 'sh-';
+    if (!$('m-paint-row').hidden) return 'm-art-';
+    return 'mc-';
+  }
+  // The Models window, which takes files dropped anywhere on it.
+  const dropZone = $('d-models');
+  dropZone.addEventListener('dragover', (ev) => {
+    if (ev.target.type === 'file') return;
+    ev.preventDefault();
+    dropZone.classList.add('dropping');
+  });
+  dropZone.addEventListener('dragleave', (ev) => {
+    if (ev.target === dropZone) dropZone.classList.remove('dropping');
+  });
+  dropZone.addEventListener('drop', (ev) => {
+    dropZone.classList.remove('dropping');
+    // a file box takes its own drop as usual
+    if (ev.target.type === 'file') return;
+    ev.preventDefault();
+    const prefix = artPrefix(ev.target);
+    const put = [];
+    const left = [];
+    for (const f of ev.dataTransfer.files) {
+      const view = viewOf(f.name);
+      if (/\.glb$/i.test(f.name) && !$('m-original').disabled) {
+        putFile('m-original', f);
+        put.push(f.name + ' as the Original');
+      } else if (/\.png$/i.test(f.name) && view && !$(prefix + view).disabled) {
+        putFile(prefix + view, f);
+        put.push(f.name + ' as the ' + view + ' view');
+      } else left.push(f.name);
+    }
+    const where = { 'sh-': 'sh-said', 'mc-': 'mc-msg' }[prefix] || 'm-made';
+    $(where).textContent =
+      (put.length ? 'Put ' + put.join(', ') + '.' : '') +
+      (left.length ? ' Not placed: ' + left.join(', ') + ' (name a picture front, side or back).' : '');
+  });
+  // The form choices kept for next time on this computer: the height, what the model is and its category.
+  const KEPT = ['sh-height', 'm-shape', 'm-cat'];
+  // Where those choices are kept.
+  const KEPT_KEY = 'a3d-models-form';
+  // Puts the kept choices back in the form.
+  function restoreForm() {
+    let kept = {};
+    try {
+      kept = JSON.parse(localStorage.getItem(KEPT_KEY) || '{}');
+    } catch {
+      /* nothing kept */
+    }
+    for (const id of KEPT) {
+      const box = $(id);
+      const ok = box.tagName !== 'SELECT' || [...box.options].some((o) => o.value === kept[id]);
+      if (kept[id] != null && ok) box.value = kept[id];
+    }
+  }
+  for (const id of KEPT)
+    $(id).addEventListener('change', () => {
+      try {
+        localStorage.setItem(KEPT_KEY, JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, $(k).value]))));
+      } catch {
+        /* private mode: not kept */
+      }
+    });
 
   // ----- Models: checks against the art, and done -----
   // What each verdict reads as: a word beside its mark, never colour alone.
@@ -1152,7 +1352,8 @@
       $('mc-msg').textContent = err(e);
     }
   };
-  $('mc-run').onclick = async () => {
+  // Runs every check on the chosen model and draws the panel again. Returns what to tell the person.
+  async function runChecks() {
     const id = $('mc-model').value;
     checking = true;
     for (const b of CHECK_HELD) $(b).disabled = true;
@@ -1168,7 +1369,9 @@
     // the panel is drawn again for the model now chosen, then says how the run went
     await paintChecks().catch(() => {});
     $('mc-msg').textContent = said;
-  };
+    return said;
+  }
+  $('mc-run').onclick = runChecks;
   // Marks the chosen model done (refused unless its checks are clear) or not done.
   async function setDone(done) {
     try {

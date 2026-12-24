@@ -368,3 +368,14 @@ ol.checks img {
   object-fit: contain;
   border-radius: 6px;
 }
+
+/* Models: the window shows it will take the files being dragged over it */
+dialog.dropping {
+  outline: 2px dashed var(--cob-ink);
+  outline-offset: -6px;
+}
+/* how long a job has run, under what it says */
+.clock {
+  font-variant-numeric: tabular-nums;
+  margin-top: 0;
+}
