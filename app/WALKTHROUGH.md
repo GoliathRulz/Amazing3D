@@ -81,8 +81,8 @@ on the server.
    background. Give its **Height in metres**.
    You can also drop the pictures anywhere on the Models window: files named with front, side or back go into the
    matching box.
-3. Press **Make the model only** and wait several minutes. The studio stays usable, and the time it has run shows
-   under it.
+3. Press **Make the model only** and wait several minutes. The app makes two shapes, fits each closer to all three
+   pictures, and keeps the best. The studio stays usable, and the time it has run shows under it.
 4. Look at the three pictures: grey is where the shape and your art agree, red is art the shape misses and blue is
    shape your art does not have. The line above them gives each view's match; the art check needs 96%.
 5. Press **Use as the Original**, or **Leave it**. Then Paint it.
@@ -95,6 +95,21 @@ stops there and says why under that step. Your height, what the model is and its
 
 The shape has no paint and no skeleton yet: Paint it comes next. Its three views are kept with the model, so lesson 12's checks can run at once.
 Your art stays on your computer.
+
+**First shape** (desktop app, once the model tools of lesson 12 are set up) makes a start from the same three pictures
+with no graphics card and no AI:
+
+1. Pick the **Front**, **Side** and **Back** views, give the **Height in metres**, and say which way the figure's nose
+   points in the side picture. The wrong way round builds it back to front, so the app always asks.
+2. Press **Make a first shape** and wait a minute or more. It cuts one shape out of your art's outlines and bends up to
+   three of your own finished models, the ones closest to your art.
+3. Look at the clay picture and the three outlines (grey, red and blue as above). **Show the next try** goes through all
+   of them; the text says which one it would keep and what each began from.
+4. Press **Use as the Original**, or **Leave it**. Your art goes into Paint it for the next step.
+
+It gives the right outline and size, not a finished figure: a shape cut from art has no face or fingers, and a bent
+model keeps the face and clothes of the one it began from. With an NVIDIA card, Make the model gives far more detail.
+More finished models in your library mean closer ones to begin from.
 
 **Paint it** (desktop app, once the model tools of lesson 12 are set up) lays your art on a model with no paint:
 
@@ -270,6 +285,26 @@ Keys and tokens are kept in this computer's protected store (Windows Credential 
 Linux secret service), never in a file, and never shown again. Addresses on this computer and your home network work
 as they are; another computer must be turned on with **Allow another computer** and reached over https. The app makes
 every call itself, so the page never holds a key. The web edition does not offer the AI window yet.
+
+## Lesson 14. Learning (desktop app)
+
+Amazing3D gets better at picking its best first shape by practising on your own finished models. There is no AI in it,
+and nothing leaves your computer. It needs the model tools of lesson 12.
+
+1. Press **Learning** in the bar. It says how many lessons this computer has learned and, once some practice is done, how
+   often the learned choice beats the plain one on models it had not seen. What was learned is used only while it does.
+2. Press **Practise now**. Each finished model gives one lesson, about a minute each, for up to half an hour. **Stop** ends
+   it and keeps the lessons already learned.
+3. On Windows, **Practise while this computer is idle** does the same by itself: after ten minutes with no key or mouse
+   used, when the processor is mostly free and the computer is not on its battery. It stops as soon as a button needs
+   the model tools. Clear the box to turn it off.
+4. **Undo the last practice** takes back a day's lessons, or the last import, and does not learn them again.
+   **Forget everything** (press it twice) deletes all lessons and the list of tries. Your models are never touched.
+5. **Export lessons** writes `learned-lessons.jsonl` into your project folder, and **Import lessons** takes such a file
+   from another computer. It holds numbers and file fingerprints: no names, pictures or models.
+
+**What each button tried** lists what First shape, Make the model, Paint it and Rig it did, how close each came, and
+whether you kept it.
 
 ## When something goes wrong
 

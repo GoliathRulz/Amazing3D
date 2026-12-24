@@ -14,6 +14,7 @@
   <span class="ver" id="ver"></span>
   <span class="grow"></span>
   <button type="button" id="b-models">Models</button>
+  <button type="button" id="b-learn" hidden>Learning</button>
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
@@ -76,6 +77,24 @@
         <div class="row"><button type="button" class="go" id="sh-keep">Use as the Original</button><button type="button" id="sh-drop">Leave it</button></div>
       </div>
     </fieldset>
+    <fieldset id="fs" hidden>
+      <legend>First shape, with no graphics card</legend>
+      <p class="muted">Makes a first shape on the processor, with no AI: cut from your art's outlines, and bent from the finished models in your library that are closest to it. It has the right outline and size but little detail: a shape cut from art has no face or fingers. It is a start to work on, or to compare with Make the model.</p>
+      <div class="row">
+        <label>Front <input type="file" id="fs-front" accept=".png,image/png"></label>
+        <label>Side <input type="file" id="fs-side" accept=".png,image/png"></label>
+        <label>Back <input type="file" id="fs-back" accept=".png,image/png"></label>
+        <label>Height in metres <input type="number" id="fs-height" min="0.1" max="20" step="0.01" value="1.75"></label>
+      </div>
+      <label>In the side picture, the figure's nose points <select id="fs-faces"><option value="">pick one</option><option value="left">to the left</option><option value="right">to the right</option></select></label>
+      <div class="row"><button type="button" class="go" id="fs-make">Make a first shape</button><button type="button" id="fs-stop" hidden>Stop</button></div>
+      <p class="muted" id="fs-said" role="status"></p>
+      <div id="fs-made" hidden>
+        <p id="fs-which"></p>
+        <div class="row"><img id="fs-p-corner" alt="The shape from the front corner"><img id="fs-p-front" alt="The shape over the front view"><img id="fs-p-side" alt="The shape over the side view"><img id="fs-p-back" alt="The shape over the back view"></div>
+        <div class="row"><button type="button" id="fs-next">Show the next try</button><button type="button" class="go" id="fs-keep">Use as the Original</button><button type="button" id="fs-drop">Leave it</button></div>
+      </div>
+    </fieldset>
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
     <fieldset id="m-make">
       <legend>Make the rest from the Original</legend>
@@ -134,6 +153,21 @@
   <div class="row"><button type="button" id="m-open" hidden>Open project folder</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
+<dialog id="d-learn" aria-labelledby="l-title">
+  <h2 id="l-title">Learning</h2>
+  <p class="muted">Amazing3D learns from your own finished models, on this computer, with no AI and nothing sent anywhere. It rebuilds a finished model from its outlines, measures the rebuild against the real one, and keeps the score as a lesson. The lessons help First shape pick its best try.</p>
+  <p id="l-state" role="status"></p>
+  <p class="muted" id="l-worth"></p>
+  <label class="check"><input type="checkbox" id="l-on"> Practise while this computer is idle</label>
+  <p class="muted" id="l-idle"></p>
+  <div class="row"><button type="button" class="go" id="l-now">Practise now</button><button type="button" id="l-stop" hidden>Stop</button><button type="button" id="l-undo">Undo the last round</button><button type="button" id="l-forget">Forget everything</button></div>
+  <div class="row"><button type="button" id="l-export">Export lessons</button><label>Import lessons <input type="file" id="l-import" accept=".jsonl"></label></div>
+  <p class="msg" id="l-msg" role="status"></p>
+  <h3>What each button tried</h3>
+  <ol id="l-tries" class="audit"></ol>
+  <div class="row"><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
 <dialog id="d-security" aria-labelledby="s-title">
   <h2 id="s-title">Security</h2>
   <div class="status" id="s-status"></div>
@@ -184,7 +218,7 @@
 <dialog id="d-help" aria-labelledby="h-title">
   <h2 id="h-title">Help: models, updates and security</h2>
   <div class="help">
-    <details id="h-walk"><summary>Walkthrough: every feature in thirteen short lessons</summary>
+    <details id="h-walk"><summary>Walkthrough: every feature in fourteen short lessons</summary>
       <ol class="walk">
         <li><b>First start.</b> Web edition: type the setup code from the server's log, a user name and a password of 12 or more characters. You see the version in the bar and the studio's front page.</li>
         <li><b>Look round the studio.</b> Press Enter Amazing3D and follow its seven-step tour (Walkthrough in the studio starts it again). Working on picks the kind of work; the tabs are the workspaces; Ctrl K (Cmd K on a Mac) searches everything.</li>
@@ -199,6 +233,7 @@
         <li><b>Your data is kept.</b> Models, the Bin, settings and your account stay through a restart, an update and a roll back.</li>
         <li><b>Check a model against its art</b> (desktop app). Models, Checks: Set up model tools once (name a folder on another drive to keep the 1.2 GB off the system drive), pick the model, give its front, side and back art as .png, Run checks. Each check says Passed, Fault, Does not apply or Could not run, with its pictures. Mark done only lights up when every check passed, does not apply, or found a fault you accepted with your reason, on the files as they are now.</li>
         <li><b>Your own AI</b> (desktop app). AI in the bar: pick Claude with your API key, or Ollama or LM Studio on this computer, press Save and try it (it says running, not running, wants a token or no model), pick a model, then Ask it something, with a picture or as a form. Keys and tokens stay in the computer's protected store.</li>
+        <li><b>Learning</b> (desktop app). Learning in the bar shows what Amazing3D learned from your own finished models, with no AI and nothing sent anywhere. Practise now teaches it; on Windows it also practises while the computer is idle, until you clear the box. Undo, Forget, Export and Import are there too, with a list of what each button tried. In Models, First shape uses it to make a start from your art with no graphics card.</li>
       </ol>
       <p class="muted">The full walkthrough, with what you should see at each step, is WALKTHROUGH.md in the app folder of the <a href="https://github.com/GoliathRulz/Amazing3D/blob/main/app/WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Amazing3D repository</a>. The studio's How to Use covers every workspace in depth.</p>
     </details>
@@ -243,5 +278,6 @@
 </dialog>
 <script src="/app/shell/ai.js"></script>
 <script src="/app/shell/shell.js"></script>
+<script src="/app/shell/learn.js"></script>
 </body>
 </html>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-learn-status"
+description = "Enables the learn_status command without any pre-configured scope."
+commands.allow = ["learn_status"]
+
+[[permission]]
+identifier = "deny-learn-status"
+description = "Denies the learn_status command without any pre-configured scope."
+commands.deny = ["learn_status"]

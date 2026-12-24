@@ -46,6 +46,17 @@ fn main() {
             "ai_secret",
             "ai_try",
             "ai_ask",
+            "learn_status",
+            "learn_set",
+            "learn_now",
+            "learn_stop",
+            "learn_undo",
+            "learn_forget",
+            "learn_export",
+            "learn_import",
+            "own_art",
+            "own_make",
+            "own_file",
         ])),
     )
     .expect("tauri build script");

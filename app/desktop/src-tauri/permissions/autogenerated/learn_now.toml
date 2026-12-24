@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-learn-now"
+description = "Enables the learn_now command without any pre-configured scope."
+commands.allow = ["learn_now"]
+
+[[permission]]
+identifier = "deny-learn-now"
+description = "Denies the learn_now command without any pre-configured scope."
+commands.deny = ["learn_now"]

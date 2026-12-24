@@ -362,7 +362,8 @@ ol.checks img {
 }
 /* The made shape's three pictures: one height, so the figure is the same size in each */
 #m-painted img,
-#sh-made img {
+#sh-made img,
+#fs-made img {
   height: 280px;
   max-width: 38%;
   object-fit: contain;

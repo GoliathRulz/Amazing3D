@@ -45,6 +45,10 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 anthropic = { version = "0.5", default-features = false, features = ["rustls"] }
 keyring-core = "1"
 
+# On Windows: how long the keyboard and mouse have been still, and whether the computer runs on its battery (learn.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-own-make"
+description = "Enables the own_make command without any pre-configured scope."
+commands.allow = ["own_make"]
+
+[[permission]]
+identifier = "deny-own-make"
+description = "Denies the own_make command without any pre-configured scope."
+commands.deny = ["own_make"]

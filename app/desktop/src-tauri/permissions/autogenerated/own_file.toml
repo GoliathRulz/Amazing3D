@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-own-file"
+description = "Enables the own_file command without any pre-configured scope."
+commands.allow = ["own_file"]
+
+[[permission]]
+identifier = "deny-own-file"
+description = "Denies the own_file command without any pre-configured scope."
+commands.deny = ["own_file"]

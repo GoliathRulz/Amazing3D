@@ -12,6 +12,7 @@
 //! weekly scan when switched on.
 
 mod ai;
+mod learn;
 mod project;
 mod screens;
 mod serve;
@@ -48,8 +49,10 @@ impl<'a> Busy<'a> {
     fn take(flag: &'a AtomicBool) -> Result<Self, String> {
         Self::take_for(flag, "an install is already running")
     }
-    /// Takes the model-tools flag, or refuses when another model-tools job runs, in this window or another.
+    /// Takes the model-tools flag, or refuses when another model-tools job runs, in this window or another. Practice
+    /// gives way: it is ended first, so a button never waits for it.
     fn tools(flag: &'a AtomicBool) -> Result<Self, String> {
+        learn::give_way(flag);
         Self::take_for(
             flag,
             "the model tools are busy with another job (a setup, checks, Rig it, Paint it or a shape): wait for it to end",
@@ -466,7 +469,9 @@ async fn model_rig(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<V
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
         let _guard = Busy::tools(&a.tools_busy)?;
-        tools_of(&a).rig(&bytes)
+        let r = tools_of(&a).rig(&bytes);
+        learn::of(&a).note("Rig it", "rigged", &r);
+        r
     })
     .await
     .map_err(|e| e.to_string())?
@@ -475,9 +480,12 @@ async fn model_rig(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<V
 /// One result of the last rig (the rigged model or one of its pictures), as raw bytes.
 #[tauri::command]
 fn rig_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
-    tools_of(&app.state::<App>())
-        .rig_file(&name)
-        .map(tauri::ipc::Response::new)
+    let a = app.state::<App>();
+    // the page asks for the model itself only when the person keeps it
+    if name == "rigged.glb" {
+        learn::of(&a).kept("Rig it");
+    }
+    tools_of(&a).rig_file(&name).map(tauri::ipc::Response::new)
 }
 
 /// One art view for the next painting, sent as raw bytes with the view in a header.
@@ -503,7 +511,9 @@ async fn model_paint(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
     tauri::async_runtime::spawn_blocking(move || {
         let a = app.state::<App>();
         let _guard = Busy::tools(&a.tools_busy)?;
-        tools_of(&a).paint(&bytes)
+        let r = tools_of(&a).paint(&bytes);
+        learn::of(&a).note("Paint it", "painted", &r);
+        r
     })
     .await
     .map_err(|e| e.to_string())?
@@ -512,9 +522,12 @@ async fn model_paint(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
 /// One result of the last painting (the painted model or one of its pictures), as raw bytes.
 #[tauri::command]
 fn paint_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
-    tools_of(&app.state::<App>())
-        .paint_file(&name)
-        .map(tauri::ipc::Response::new)
+    let a = app.state::<App>();
+    // the page asks for the model itself only when the person keeps it
+    if name == "painted.glb" {
+        learn::of(&a).kept("Paint it");
+    }
+    tools_of(&a).paint_file(&name).map(tauri::ipc::Response::new)
 }
 
 /// The shape tools for this app: in the folder the person picked for them, else under the data folder.
@@ -588,7 +601,9 @@ async fn shape_make(app: AppHandle, height: f64) -> Result<Value, String> {
         let _guard = Busy::tools(&a.tools_busy)?;
         let s = shape_of(&a);
         s.unstop();
-        s.make(height)
+        let r = s.make(height);
+        learn::of(&a).note("Make the model", "made", &r);
+        r
     })
     .await
     .map_err(|e| e.to_string())?
@@ -597,7 +612,12 @@ async fn shape_make(app: AppHandle, height: f64) -> Result<Value, String> {
 /// One result of the last shape (the model or one of its comparison pictures), as raw bytes.
 #[tauri::command]
 fn shape_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
-    shape_of(&app.state::<App>()).file(&name).map(tauri::ipc::Response::new)
+    let a = app.state::<App>();
+    // the page asks for the model itself only when the person keeps it
+    if name == "shape.glb" {
+        learn::of(&a).kept("Make the model");
+    }
+    shape_of(&a).file(&name).map(tauri::ipc::Response::new)
 }
 
 /// Stop: asks a running shape setup or shape to end.
@@ -920,6 +940,7 @@ pub fn run() {
                 open_window(app.handle(), l)?;
             }
             tauri::async_runtime::spawn(timer(app.handle().clone()));
+            tauri::async_runtime::spawn(learn::practise_when_idle(app.handle().clone()));
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -971,7 +992,18 @@ pub fn run() {
             ai_save,
             ai_secret,
             ai_try,
-            ai_ask
+            ai_ask,
+            learn::learn_status,
+            learn::learn_set,
+            learn::learn_now,
+            learn::learn_stop,
+            learn::learn_undo,
+            learn::learn_forget,
+            learn::learn_export,
+            learn::learn_import,
+            learn::own_art,
+            learn::own_make,
+            learn::own_file
         ])
         .build(tauri::generate_context!())
         .expect("Amazing3D could not start")
