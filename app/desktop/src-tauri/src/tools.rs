@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -237,6 +238,19 @@ pub fn run_guarded(
     seconds: u64,
     need_mb: u64,
 ) -> Result<Ran, String> {
+    run_until(program, args, dir, tmp, (seconds, need_mb), None)
+}
+
+/// run_guarded for a job that gives way: it is ended, with what it started, as soon as the halt flag is set. The
+/// limits are the seconds it may take and the memory it must find free, in MB.
+pub fn run_until(
+    program: &Path,
+    args: &[String],
+    dir: &Path,
+    tmp: Option<&Path>,
+    (seconds, need_mb): (u64, u64),
+    halt: Option<&AtomicBool>,
+) -> Result<Ran, String> {
     room_for(need_mb)?;
     let mut cmd = Command::new(program);
     if let Some(t) = tmp {
@@ -299,7 +313,7 @@ pub fn run_guarded(
                 return Err(e.to_string());
             }
         }
-        if start.elapsed() > Duration::from_secs(seconds) {
+        if start.elapsed() > Duration::from_secs(seconds) || halt.is_some_and(|h| h.load(Ordering::SeqCst)) {
             end_tree(pid);
             let _ = child.kill();
             let _ = child.wait();

@@ -14,6 +14,7 @@
   <span class="ver" id="ver"></span>
   <span class="grow"></span>
   <button type="button" id="b-models">Models</button>
+  <button type="button" id="b-learn" hidden>Learning</button>
   <button type="button" id="b-update">Updates</button>
   <button type="button" id="b-security" class="sec"><span class="dot" id="sec-dot"></span>Security</button>
   <button type="button" id="b-help">Help</button>
@@ -75,6 +76,24 @@
         <div class="row"><button type="button" class="go" id="sh-keep">Use as the Original</button><button type="button" id="sh-drop">Leave it</button></div>
       </div>
     </fieldset>
+    <fieldset id="fs" hidden>
+      <legend>First shape, with no graphics card</legend>
+      <p class="muted">Makes a first shape on the processor, with no AI: cut from your art's outlines, and bent from the finished models in your library that are closest to it. It has the right outline and size but little detail: a shape cut from art has no face or fingers. It is a start to work on, or to compare with Make the model.</p>
+      <div class="row">
+        <label>Front <input type="file" id="fs-front" accept=".png,image/png"></label>
+        <label>Side <input type="file" id="fs-side" accept=".png,image/png"></label>
+        <label>Back <input type="file" id="fs-back" accept=".png,image/png"></label>
+        <label>Height in metres <input type="number" id="fs-height" min="0.1" max="20" step="0.01" value="1.75"></label>
+      </div>
+      <label>In the side picture, the figure's nose points <select id="fs-faces"><option value="">pick one</option><option value="left">to the left</option><option value="right">to the right</option></select></label>
+      <div class="row"><button type="button" class="go" id="fs-make">Make a first shape</button><button type="button" id="fs-stop" hidden>Stop</button></div>
+      <p class="muted" id="fs-said" role="status"></p>
+      <div id="fs-made" hidden>
+        <p id="fs-which"></p>
+        <div class="row"><img id="fs-p-corner" alt="The shape from the front corner"><img id="fs-p-front" alt="The shape over the front view"><img id="fs-p-side" alt="The shape over the side view"><img id="fs-p-back" alt="The shape over the back view"></div>
+        <div class="row"><button type="button" id="fs-next">Show the next try</button><button type="button" class="go" id="fs-keep">Use as the Original</button><button type="button" id="fs-drop">Leave it</button></div>
+      </div>
+    </fieldset>
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
     <fieldset id="m-make">
       <legend>Make the rest from the Original</legend>
@@ -131,6 +150,21 @@
     <p class="msg" id="mc-msg" role="status"></p>
   </section>
   <div class="row"><button type="button" id="m-open" hidden>Open project folder</button><span class="grow"></span><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="d-learn" aria-labelledby="l-title">
+  <h2 id="l-title">Learning</h2>
+  <p class="muted">Amazing3D learns from your own finished models, on this computer, with no AI and nothing sent anywhere. It rebuilds a finished model from its outlines, measures the rebuild against the real one, and keeps the score as a lesson. The lessons help First shape pick its best try.</p>
+  <p id="l-state" role="status"></p>
+  <p class="muted" id="l-worth"></p>
+  <label class="check"><input type="checkbox" id="l-on"> Practise while this computer is idle</label>
+  <p class="muted" id="l-idle"></p>
+  <div class="row"><button type="button" class="go" id="l-now">Practise now</button><button type="button" id="l-stop" hidden>Stop</button><button type="button" id="l-undo">Undo the last round</button><button type="button" id="l-forget">Forget everything</button></div>
+  <div class="row"><button type="button" id="l-export">Export lessons</button><label>Import lessons <input type="file" id="l-import" accept=".jsonl"></label></div>
+  <p class="msg" id="l-msg" role="status"></p>
+  <h3>What each button tried</h3>
+  <ol id="l-tries" class="audit"></ol>
+  <div class="row"><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 
 <dialog id="d-security" aria-labelledby="s-title">
@@ -215,5 +249,6 @@
   <div class="row"><button type="button" id="a-logout">Sign out</button><span class="grow"></span><button type="button" data-close>Close</button></div>
 </dialog>
 <script src="/app/shell/shell.js"></script>
+<script src="/app/shell/learn.js"></script>
 </body>
 </html>

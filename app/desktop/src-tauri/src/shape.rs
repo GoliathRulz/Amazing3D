@@ -30,6 +30,15 @@ const CARD_MB: u64 = 8000;
 /// The shortest and tallest figure that can be asked for, in metres.
 const HEIGHTS: (f64, f64) = (0.1, 20.0);
 
+/// Errs unless a height is one a figure can have, in metres.
+pub fn check_height(height: f64) -> Result<(), String> {
+    // written this way round so that a height that is not a number is refused too
+    if !(height >= HEIGHTS.0 && height <= HEIGHTS.1) {
+        return Err(format!("the height is {} to {} metres", HEIGHTS.0, HEIGHTS.1));
+    }
+    Ok(())
+}
+
 /// The lock file of the shape tools' libraries for this computer's system, or None where shapes are not offered.
 pub fn lock_name() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -216,10 +225,7 @@ impl Shape {
         if !self.ready() {
             return Err("set up the shape tools first".into());
         }
-        // written this way round so that a height that is not a number is refused too
-        if !(height >= HEIGHTS.0 && height <= HEIGHTS.1) {
-            return Err(format!("the height is {} to {} metres", HEIGHTS.0, HEIGHTS.1));
-        }
+        check_height(height)?;
         let art = self.dir.join("art");
         if let Some(v) = VIEWS.iter().find(|v| !art.join(format!("{v}.png")).is_file()) {
             return Err(format!("give the {v} view first"));
