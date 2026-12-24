@@ -396,3 +396,24 @@ dialog.dropping {
 .screens li span {
   flex: 1 1 260px;
 }
+
+/* the AI window: the question box and the answer, which may be long */
+textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  background: #0d1220;
+  color: var(--ink);
+  border: 1px solid #2c3456;
+  border-radius: 6px;
+}
+.ai-answer {
+  white-space: pre-wrap;
+  max-height: 40vh;
+  overflow: auto;
+  margin: 8px 0 0;
+}
+.ai-answer:empty {
+  display: none;
+}
