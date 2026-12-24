@@ -5,7 +5,12 @@ window names the version; write the rest for the person deciding whether to inst
 
 ## 1.6.3 (2026-12-24)
 
-Fixes from the Windows walk of every screen.
+Fixes from the Windows walk of every screen. 1.6.2 was never published: its Windows build stopped on the folder fix
+below, so 1.6.3 carries all of 1.6.2.
+
+- Set up again on Windows: a folder that did not exist yet was never seen as inside the tools folder when Windows
+  spelled the same place two ways (a short name such as RUNNER~1 and its long name), so the same-folder guard could
+  miss. A new folder is now named from its nearest folder that exists.
 
 - New window no longer freezes the app on Windows. The new window stayed blank and the app stopped answering until it
   was forced closed; the window is now opened the way Tauri's documentation gives for Windows.

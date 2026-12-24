@@ -452,7 +452,16 @@ pub fn picked_folder(folder: &str) -> Result<PathBuf, String> {
 /// A folder as the system names it: the real path when it exists (letter case, links and .. resolved), else as given,
 /// with Windows' letter case set aside, since Windows treats D:\Tools and d:\tools as one folder.
 fn folder_key(p: &Path) -> String {
-    let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    // a folder that does not exist yet is named from its nearest one that does, so both read the same way (Windows
+    // gives a canonical path its long names, so C:\Users\RUNNER~1\new and C:\Users\RUNNER~1 would not match)
+    let mut real = None;
+    for base in p.ancestors() {
+        if let Ok(b) = std::fs::canonicalize(base) {
+            real = Some(p.strip_prefix(base).map(|rest| b.join(rest)).unwrap_or(b));
+            break;
+        }
+    }
+    let real = real.unwrap_or_else(|| p.to_path_buf());
     let k = real.display().to_string();
     let k = k
         .strip_prefix(r"\\?\")
@@ -980,9 +989,28 @@ mod tests {
             assert!(same_folder(&mine, &other_case));
         }
         assert!(!same_folder(&mine, &d.join("Tools")));
-        assert!(inside(&mine.join("venv"), &mine));
+        assert!(
+            inside(&mine.join("venv"), &mine),
+            "a folder not made yet is still inside"
+        );
+        assert!(inside(&mine.join("a").join("b"), &d.join("Tools")));
         assert!(inside(&mine, &mine));
         assert!(!inside(&d.join("Tools2"), &d.join("Tools")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_not_made_yet_is_named_like_its_parent_through_a_link() {
+        // a link stands in for a Windows short name: the same folder reached by two spellings
+        let d = std::env::temp_dir().join(format!("a3d-link-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("real").join("Tools")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("short")).unwrap();
+        assert!(inside(
+            &d.join("short").join("Tools").join("venv"),
+            &d.join("real").join("Tools")
+        ));
+        assert!(same_folder(&d.join("short").join("new"), &d.join("real").join("new")));
         let _ = std::fs::remove_dir_all(&d);
     }
 
