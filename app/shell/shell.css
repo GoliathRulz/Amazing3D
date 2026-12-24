@@ -141,6 +141,10 @@ h3 {
   color: var(--mut);
   font-size: 13px;
 }
+/* anything the app hides stays hidden, though .row, a form row or an input sets its own display */
+[hidden] {
+  display: none !important;
+}
 .row {
   display: flex;
   gap: 8px;
@@ -278,9 +282,6 @@ details input {
   display: block;
   margin: 6px 0;
 }
-details input[hidden] {
-  display: none;
-}
 input[type='file'] {
   display: block;
   font: inherit;
@@ -299,10 +300,6 @@ input[type='file'] {
 }
 
 /* Models, Checks: one row per check, its verdict in words, its pictures beside the art */
-/* a row in the Checks section hides when the app says so, though .row sets its own display */
-#mc [hidden] {
-  display: none;
-}
 #mc {
   border-top: 1px solid var(--mut);
   margin-top: 1rem;

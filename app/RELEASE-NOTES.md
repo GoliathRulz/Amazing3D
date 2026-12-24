@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.6.3 (2026-12-24)
+
+Fixes from the Windows walk of every screen.
+
+- New window no longer freezes the app on Windows. The new window stayed blank and the app stopped answering until it
+  was forced closed; the window is now opened the way Tauri's documentation gives for Windows.
+- Rows the app hides stay hidden: "Set up shape tools" no longer shows once the shape tools are set up, and the
+  update form shows the authenticator code box only when a code is set.
+
 ## 1.6.2 (2026-12-24)
 
 Fixes from a deep check of the whole app, and a memory guard.
