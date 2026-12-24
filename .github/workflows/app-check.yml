@@ -52,3 +52,21 @@ jobs:
       - run: node app/tools/stage-desktop.mjs
       - name: Desktop app tests
         run: cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --locked
+
+  # The same desktop tests on Windows, so a fault that shows only there (a path spelled two ways, a window built
+  # in a synchronous command) is found on the pull request instead of stopping a release.
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (node24)
+        with:
+          node-version: 22
+      - run: node app/tools/stage-desktop.mjs
+      - name: Desktop app tests
+        run: cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --locked
