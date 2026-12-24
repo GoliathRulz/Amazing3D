@@ -772,9 +772,29 @@
         ? 'Set up the model tools first (Checks, below).'
         : ready
           ? 'Made on this computer with ' + s.card + '. Your art is not sent anywhere.'
-          : 'This needs the shape tools: about 12 GB, in ' +
+          : 'This needs the shape tools: about 13 GB, in ' +
             s.folder +
-            ' unless you name another folder, with 22 GB free to set them up. Each file is checked against its fingerprint. If it is stopped, it goes on from there next time.';
+            ' unless you name another folder, with 22 GB free to set them up. ' +
+            offerRoom(s) +
+            'Each file is checked against its fingerprint. If it is stopped, it goes on from there next time.';
+  }
+  // When the drive the shape tools would go on is short of room, offers a folder on a roomier one in the empty box, for
+  // the person to take, change or clear. Returns the sentence that says so.
+  function offerRoom(s) {
+    if (!s.room || !s.room.better) return '';
+    const { drive, free } = s.room.better;
+    const box = $('sh-folder');
+    if (!box.value && !box.dataset.offered) box.value = drive + 'Amazing3D';
+    box.dataset.offered = '1';
+    return (
+      'That drive has ' +
+      s.room.free +
+      ' GB free and ' +
+      drive +
+      ' has ' +
+      free +
+      ' GB, so a folder there is filled in. '
+    );
   }
   // Runs one shape job with the form held and Stop shown, telling the person how far it is.
   async function shapeJob(work) {

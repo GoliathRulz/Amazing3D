@@ -5,8 +5,11 @@
 # Run again after a stop, it keeps what is already whole and goes on from there.
 # Works with: shape.rs (runs it with the model tools' Python), shapesteps.py, kit/tools/makeshape.py (the fingerprints).
 # Usage: shapesetup.py <kit folder> <lock file> <shape folder>. The last line printed is what the person reads.
+#        shapesetup.py --room <shape folder> prints, as JSON, that drive's free space and a roomier drive if it is short.
 # Exit 0 set up, 3 it cannot be set up here or was stopped, 1 anything else.
+import ctypes
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -16,8 +19,12 @@ import urllib.request
 
 from shapesteps import leave, run, say, stop_asked
 
-# Free space the setup needs on the drive, in GB: the tools come to about 12, and downloads need room while they unpack.
+# Free space the setup needs on the drive, in GB: the tools come to about 13, and downloads need room while they unpack.
 ROOM = 22
+# A drive with less room than this, in GB, is called short, and a roomier one is offered.
+CROWDED = 60
+# What Windows calls a drive that is built in.
+FIXED = 3
 # The longest the libraries may take to install, and to start once, in seconds.
 INSTALL_SECONDS = 2 * 60 * 60
 START_SECONDS = 10 * 60
@@ -124,8 +131,45 @@ def last(said):
     return (marked or lines or ['no reason given'])[-1]
 
 
+def drives():
+    """Lists this computer's own drives, by their root. Drives that can be pulled out and network drives are left out."""
+    if os.name != 'nt':
+        return []
+    kind = ctypes.windll.kernel32.GetDriveTypeW
+    return [root for root in os.listdrives() if kind(root) == FIXED]
+
+
+def free_gb(path):
+    """Returns the free space, in GB, of the drive a path is on, whether or not the path exists yet."""
+    while not os.path.isdir(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    return shutil.disk_usage(path).free / 1e9
+
+
+def room(folder, roots):
+    """
+    Tells how much room the folder's drive has, and names a roomier drive when that one is short: it cannot hold the
+    tools, or it is a small system drive they would crowd.
+    """
+    here = free_gb(folder)
+    said = {'free': round(here)}
+    others = []
+    for root in roots:
+        try:
+            others.append((free_gb(root), root))
+        except OSError:
+            continue
+    best = max(others, default=(0, ''))
+    if here < CROWDED and best[0] >= ROOM and best[0] > here:
+        said['better'] = {'drive': best[1], 'free': round(best[0])}
+    return said
+
+
 def main():
     """Sets up what is missing, in the order that finds a problem soonest, and starts the tools once."""
+    if sys.argv[1] == '--room':
+        print(json.dumps(room(os.path.abspath(sys.argv[2]), drives())))
+        return
     kit_folder, lock, folder = (os.path.abspath(p) for p in sys.argv[1:4])
     os.makedirs(folder, exist_ok=True)
     sys.path.insert(0, os.path.join(kit_folder, 'tools'))

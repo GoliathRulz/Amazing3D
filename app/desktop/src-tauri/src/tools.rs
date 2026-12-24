@@ -241,12 +241,13 @@ pub fn check_png(b: &[u8]) -> Result<(), String> {
 /// The name of the model tools' own folder inside a folder the user picks, so Set up never touches their other files.
 pub const OWN_FOLDER: &str = "Amazing3D model tools";
 
-/// A folder the user picked for tools: it must be the full path of one that exists.
+/// A folder the user picked for tools, given as a full path. It is made when it does not exist yet.
 pub fn picked_folder(folder: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(folder.trim());
-    if !p.is_absolute() || !p.is_dir() {
-        return Err("give the full path of an existing folder for the tools".into());
+    if !p.is_absolute() {
+        return Err("give the folder for the tools as a full path, such as D:\\Tools".into());
     }
+    std::fs::create_dir_all(&p).map_err(|e| format!("{} cannot be used for the tools: {e}", p.display()))?;
     Ok(p)
 }
 
@@ -818,12 +819,18 @@ mod tests {
     }
 
     #[test]
-    fn a_picked_folder_must_be_real_and_gets_our_own_folder() {
+    fn a_picked_folder_is_made_and_gets_our_own_folder() {
         let d = std::env::temp_dir().join(format!("a3d-pick-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(chosen_dir(&d.display().to_string()).unwrap(), d.join(OWN_FOLDER));
         assert!(chosen_dir("relative/folder").is_err());
-        assert!(chosen_dir(&d.join("not-there").display().to_string()).is_err());
+        let new = d.join("not-there").join("yet");
+        assert_eq!(chosen_dir(&new.display().to_string()).unwrap(), new.join(OWN_FOLDER));
+        assert!(new.is_dir());
+        // a file where the folder should be is said, not replaced
+        std::fs::write(d.join("file"), b"kept").unwrap();
+        assert!(chosen_dir(&d.join("file").display().to_string()).is_err());
+        assert_eq!(std::fs::read(d.join("file")).unwrap(), b"kept");
         let _ = std::fs::remove_dir_all(&d);
     }
 

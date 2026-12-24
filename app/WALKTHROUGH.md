@@ -75,7 +75,8 @@ on the server.
 12) makes the Original from three pictures of a figure:
 
 1. The first time, type a folder on a drive with 22 GB free in **Folder for the shape tools** and press **Set up shape
-   tools**. It downloads about 12 GB. **Stop** ends it; pressing Set up again goes on from there.
+   tools**. A folder that does not exist yet is made. When your system drive is short of room, the app fills in a
+   folder on a roomier drive for you to take or change. It downloads about 13 GB. **Stop** ends it; pressing Set up again goes on from there.
 2. Pick the **Front**, **Side** and **Back** views: `.png` pictures of the same standing figure, each alone on a clear
    background. Give its **Height in metres**.
 3. Press **Make the model** and wait several minutes. The studio stays usable.
@@ -201,9 +202,9 @@ does not apply, on its files as they are now.
 
 1. Press **Models**. Under **Checks**, press **Set up model tools**. The app finds Python 3.13 itself; if it can't,
    type the full path of its python program and press Set up again.
-2. To keep the 1.2 GB off your system drive, type the full path of an existing folder, for example `D:\Tools`, in
-   **Folder for the model tools**. The app makes its own folder, `Amazing3D model tools`, inside it, and keeps its
-   temporary files there too. Leave it empty to use the app's data folder.
+2. To keep the 1.2 GB off your system drive, type the full path of a folder, for example `D:\Tools`, in
+   **Folder for the model tools**. The app makes the folder if it is not there yet, and its own folder, `Amazing3D
+   model tools`, inside it, and keeps its temporary files there too. Leave it empty to use the app's data folder.
 3. Wait a few minutes. Every file is checked against the fingerprint (SHA-256) written into the app before it is used.
 
 You should see: "Model tools are set up", with the Python and Blender versions and the folder they are in. To move

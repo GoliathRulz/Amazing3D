@@ -3,6 +3,14 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.6.1 (2026-12-24)
+
+- Paint it: a painted back is often lit along its outline, and that light showed from the side as pale bands down the
+  hat, sleeves and trousers. The side picture now paints those places.
+- Set up tools: a folder you name that does not exist yet is made, where it used to stop with an error.
+- Make the model: when the drive the shape tools would go on is short of room, the app says how much is free and fills
+  in a folder on a roomier drive, for you to take, change or clear.
+
 ## 1.6.0 (2026-12-24)
 
 - **Paint it** (desktop, with the model tools set up; no graphics card needed): in Models, lays your front, side and
