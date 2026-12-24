@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.9.2 (2026-12-24)
+
+- Rules from Character Rig Kit commit 0b84da9: 1091 rules: a painted back is lit along its outline, so the side picture
+  paints the skin that turns away from it (L1247). `kit/tools/shapepaint.py` follows it: no pale bands down a figure's
+  side.
+
 ## 1.9.1 (2026-12-24)
 
 - `amazing3d/help/avalon.js` no longer links a private web page from a comment; it points to `docs/AVALON.md`. The
