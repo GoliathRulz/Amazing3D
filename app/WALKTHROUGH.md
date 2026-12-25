@@ -165,6 +165,11 @@ After 30 days in the Bin, its files are removed the next time Amazing3D starts. 
 - **Lands**: ready landscapes made from a seed. Open one to sculpt, paint, add water and walk it.
 - **Surfaces**: every walking surface and transition piece, seen from standing height.
 
+**Author** changes a model: open a working copy, then pick a brush under **Brushes** and drag on the model. **Grab**,
+**Smooth** and **Inflate** shape it, **Paint** colours it, **Clear eye** takes off a painted eye, and **Undo** takes back
+one stroke. **Paint from the art** colours it from its front, side and back pictures. **Pick piece** and **Parts
+library** move a hat or a bag to another model. The original file stays as it is: **Export working GLB** saves yours.
+
 ## Lesson 7. Updates
 
 1. Press **Updates**, then **Check now**.
