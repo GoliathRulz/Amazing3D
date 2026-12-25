@@ -3,6 +3,11 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.4 (2026-12-25)
+
+- A check's result line now shows what the check found, not a note from Blender that came after it (the Limbs check
+  said "INFO: glTF import finished" instead of its fault).
+
 ## 1.10.3 (2026-12-25)
 
 - Popped-out panes now look like the studio. They opened in windows of their own but unstyled, because the window
