@@ -3,6 +3,12 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.9.2 (2026-12-25)
+
+- The studio knows it is inside the app. With the next rules pack, Fit to Art offers Open Models in the app instead of
+  a command to copy, and the Queue says Models makes your models, instead of pointing to a board the app does not
+  have. Until that rules pack arrives, nothing changes.
+
 ## 1.9.1 (2026-12-25)
 
 Fixes from a full test on Windows.
