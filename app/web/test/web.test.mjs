@@ -19,6 +19,7 @@ import { makeKey } from './sign-helper.mjs';
 import { readTarGz, writeTarGz } from '../lib/tar.mjs';
 import { readPublicKey, verify } from '../lib/minisign.mjs';
 import * as totp from '../lib/totp.mjs';
+import { studioFile } from '../lib/studio.mjs';
 
 // The app folder, a temporary folder removed after the run, and the test keys.
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -57,9 +58,37 @@ function extract(gz, dest) {
     fs.writeFileSync(p, f.data);
   }
 }
+// Every address the rules pack's studio loads: from its page, through each script's imports. The two catalogues
+// (.json) are left out: the app answers them itself.
+function studioLoads(root) {
+  const seen = new Set();
+  const todo = ['/amazing3d/'];
+  while (todo.length) {
+    const at = todo.pop();
+    if (seen.has(at) || at.endsWith('.json')) continue;
+    seen.add(at);
+    const file = studioFile(path.join(root, 'amazing3d'), at);
+    if (!file || !fs.existsSync(file) || at.endsWith('.min.js')) continue;
+    const loads = /(?:from |import )'([^']+)'|(?:src|href)="([^"]+)"/g;
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(loads)) {
+      const to = m[1] || m[2];
+      if (/^(\/amazing3d\/|\.\.?\/)/.test(to)) todo.push(new URL(to, 'http://a' + at).pathname);
+    }
+  }
+  return [...seen];
+}
 const notes = (v) => 'Amazing3D ' + v + '\n\nA test update.\n';
 
 // ----- unit checks -----
+test("studio: every file the rules pack's studio loads is one the app serves", () => {
+  const files = studioLoads(path.dirname(APP));
+  assert.ok(files.includes('/amazing3d/engine/amazing3d.min.js'), "the walk reads the studio's imports");
+  for (const f of files) {
+    const on = studioFile(path.join(APP, '..', 'amazing3d'), f);
+    assert.ok(on && fs.existsSync(on), f + ' must be served');
+  }
+});
+
 test('minisign: the real signed SHA256SUMS of rules v1.0.1 passes with keys/rules.pub, and fails changed', () => {
   const fx = path.join(APP, 'web', 'test', 'fixtures');
   const data = fs.readFileSync(path.join(fx, 'v1.0.1-SHA256SUMS'));

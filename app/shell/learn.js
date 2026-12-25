@@ -214,7 +214,7 @@
       t.from +
       '. Outline shared with your art: ' +
       VIEWS.map((v) => v + ' ' + percent(t.match[v])).join(', ') +
-      '. Grey: both agree. Red: art the shape misses. Blue: shape your art does not have.';
+      '. That compares outlines only, not the face, the fingers or the surface. Grey: both agree. Red: art the shape misses. Blue: shape your art does not have.';
     for (const p of ['corner', ...VIEWS]) await picture(p);
     $('fs-next').hidden = first.tries.length < 2;
     $('fs-made').hidden = false;

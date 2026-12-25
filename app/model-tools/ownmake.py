@@ -123,7 +123,8 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     best = tries[report['kept']]
     words = ', '.join('%s %.1f%%' % (v, int(1000 * best['match'][v]) / 10) for v in VIEWS)
-    print('Best of %d, begun from %s. Outline shared with your art: %s.' % (len(tries), best['from'], words))
+    print('Best of %d, begun from %s. Outline shared with your art: %s. '
+          'That compares outlines only: a first shape has no face or fingers of its own.' % (len(tries), best['from'], words))
 
 
 if __name__ == '__main__':

@@ -8,7 +8,15 @@ import path from 'node:path';
 // The file types and top-level files the studio may load from the rules pack, the shape of a safe file name, and the
 // model paths and types it may load from the project.
 const CODE = new Set(['html', 'js', 'mjs', 'css', 'json', 'txt', 'png', 'jpg', 'webp']);
-const TOP = new Set(['project.mjs', 'artaudit.mjs', 'glb-bitmaps.js', 'cues.js', 'cues-data.js']);
+const TOP = new Set([
+  'project.mjs',
+  'sculpt.mjs',
+  'parts.mjs',
+  'artaudit.mjs',
+  'glb-bitmaps.js',
+  'cues.js',
+  'cues-data.js',
+]);
 const NAME = /^[a-z0-9][a-z0-9._-]{0,80}$/i;
 const MODEL = /^\/assets\/models\/([a-z0-9-]+)\/(?:([a-z0-9-]+)\/)?([a-z0-9][a-z0-9._-]{0,80})$/i;
 const MODEL_TYPES = new Set(['json', 'glb', 'gltf', 'bin', 'png', 'jpg', 'jpeg', 'webp', 'ogg', 'mp3', 'wav', 'txt']);

@@ -3,6 +3,18 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.0 (2026-12-25)
+
+Brushes in the studio, with rules pack 1.11.0 inside.
+
+- Author, Brushes: grab, smooth or inflate the surface, both sides at once if you like; paint, or pick a colour from
+  the model; clear a painted eye. Each stroke is one step to undo.
+- Author, Paint from the art: the model's front, side and back pictures colour what each of them can see.
+- Author, Parts library: keep a hat, a buckle or a bag from one model and add it to another.
+- Versions before this one cannot open the Author with rules pack 1.11.0. If it stopped opening, this update brings it
+  back.
+- First shape now says that its match compares outlines only, not the face, the fingers or the surface.
+
 ## 1.9.2 (2026-12-25)
 
 - The studio knows it is inside the app. With the next rules pack, Fit to Art offers Open Models in the app instead of

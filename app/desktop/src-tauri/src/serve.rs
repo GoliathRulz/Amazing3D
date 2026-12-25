@@ -22,8 +22,10 @@ pub const EMPTY_LIBRARY: &str = r#"{"version":1,"categories":[{"id":"characters"
 
 /// The file types the studio may load from the rules pack, and the only top-level files it may load there.
 const STUDIO_CODE: [&str; 9] = ["html", "js", "mjs", "css", "json", "txt", "png", "jpg", "webp"];
-const STUDIO_TOP: [&str; 5] = [
+const STUDIO_TOP: [&str; 7] = [
     "project.mjs",
+    "sculpt.mjs",
+    "parts.mjs",
     "artaudit.mjs",
     "glb-bitmaps.js",
     "cues.js",
@@ -287,6 +289,45 @@ mod tests {
         assert_eq!(ask("GET", "/assets/models/goose/goose.glb").body().len(), 4096);
         assert_eq!(ask("HEAD", "/assets/models/goose/goose.phone.glb").status(), 404);
         std::fs::remove_dir_all(&project).unwrap();
+    }
+
+    /// The addresses a studio file loads: its imports, and the scripts and styles a page names (the app answers the
+    /// two catalogues, .json, itself).
+    fn loads(text: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        for (before, end) in [("from '", '\''), ("import '", '\''), ("src=\"", '"'), ("href=\"", '"')] {
+            for part in text.split(before).skip(1) {
+                let to = part.split(end).next().unwrap_or_default();
+                if to.starts_with("/amazing3d/") || to.starts_with("./") || to.starts_with("../") {
+                    found.push(to.to_string());
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn serves_every_file_the_studio_loads() {
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../amazing3d");
+        let base = tauri::Url::parse("http://a3d.localhost/amazing3d/").unwrap();
+        let mut todo = vec![base.clone()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(url) = todo.pop() {
+            if !seen.insert(url.path().to_string()) || url.path().ends_with(".json") {
+                continue;
+            }
+            let Some(Target::Studio(file)) = route(url.path(), Path::new("/b"), &pack, Path::new("/p")) else {
+                panic!("{} must be served", url.path());
+            };
+            let text = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
+            if !file.to_string_lossy().ends_with(".min.js") {
+                todo.extend(loads(&text).iter().map(|to| url.join(to).unwrap()));
+            }
+        }
+        assert!(
+            seen.contains("/amazing3d/sculpt.mjs"),
+            "the walk reads the studio's imports"
+        );
     }
 
     #[test]
