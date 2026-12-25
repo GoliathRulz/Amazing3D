@@ -3,6 +3,13 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.1 (2026-12-25)
+
+- Make PC and Phone now makes the Phone version of a detailed character whose face alone kept it over the limit. When
+  cutting the body harder is not enough, the face is thinned as lightly as the gentlest face step does, and the line
+  under the button says so: look it over close up before you use it. A model that still cannot fit is refused, with
+  why.
+
 ## 1.10.0 (2026-12-25)
 
 Brushes in the studio, with rules pack 1.11.0 inside.

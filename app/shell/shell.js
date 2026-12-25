@@ -759,6 +759,8 @@
       same: ', the face as built',
       thinned: ', the face lightly thinned: look at it close up',
       rough: ', cut harder than usual to fit, any face kept as built: look it over before you use it',
+      roughThinned:
+        ', cut harder than usual to fit and the face lightly thinned: look it over close up before you use it',
       none: '',
     };
     return new Promise((resolve, reject) => {
