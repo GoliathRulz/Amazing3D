@@ -4,7 +4,8 @@
 // Run: node --test app/web/test/
 // Flow: each test builds on the last: pack, install, set up, sign in, update, scan, roll back, with the server's fetch
 // pointed at a stand-in.
-// Works with: pack-web.mjs, server.mjs, lib/tar.mjs, lib/minisign.mjs, lib/totp.mjs, sign-helper.mjs.
+// Works with: pack-web.mjs, server.mjs, lib/tar.mjs, lib/minisign.mjs, lib/totp.mjs, sign-helper.mjs, and
+// shell-make.mjs (the tests of Make it all, run with these).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -20,6 +21,7 @@ import { readTarGz, writeTarGz } from '../lib/tar.mjs';
 import { readPublicKey, verify } from '../lib/minisign.mjs';
 import * as totp from '../lib/totp.mjs';
 import { studioFile } from '../lib/studio.mjs';
+import './shell-make.mjs';
 
 // The app folder, a temporary folder removed after the run, and the test keys.
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

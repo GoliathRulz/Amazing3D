@@ -841,7 +841,7 @@
     $('m-painted').hidden = false;
     return true;
   }
-  // Makes the painted model the Original.
+  // Makes the painted model the Original. Returns true once it is; throws, changing nothing, when it cannot be read.
   async function keepPaint() {
     // the PC and Phone versions made before have no paint, so they are made again
     made = { original: new Uint8Array(await api.paintFile('painted.glb')) };
@@ -849,6 +849,7 @@
     madeSideRight = paintedSideRight;
     $('m-painted').hidden = true;
     $('m-made').textContent = 'The painted model is now the Original. Next: Rig it, or Make PC and Phone.';
+    return true;
   }
   $('m-paint').onclick = () => making(paintStep);
   $('m-paint-keep').onclick = () => (keeping = making(keepPaint));
@@ -868,12 +869,13 @@
     $('m-rigged').hidden = false;
     return true;
   }
-  // Makes the rigged model the Original.
+  // Makes the rigged model the Original. Returns true once it is; throws, changing nothing, when it cannot be read.
   async function keepRig() {
     // the art stays: rigging does not change which pictures the model is checked against
     made = { original: new Uint8Array(await api.rigFile('rigged.glb')) };
     $('m-rigged').hidden = true;
     $('m-made').textContent = 'The rigged model is now the Original. Next: Make PC and Phone.';
+    return true;
   }
   $('m-rig').onclick = () => making(rigStep);
   $('m-keep').onclick = () => (keeping = making(keepRig));
@@ -1017,7 +1019,8 @@
     return { art, sideRight: r.sideRight };
   }
   $('sh-make').onclick = () => shapeJob(shapeStep);
-  // Makes the shape the Original and remembers its art for the checks.
+  // Makes the shape the Original and remembers its art for the checks. Returns true once it is, or null when it could
+  // not be read; the form is then left as it was.
   async function keepShape(art, sideRight) {
     try {
       const bytes = new Uint8Array(await api.shapeFile('shape.glb'));
@@ -1029,8 +1032,10 @@
       paintOriginal();
       $('sh-made').hidden = true;
       $('sh-said').textContent = 'The shape is now the Original. Next: Paint it.';
+      return true;
     } catch (e) {
       $('sh-said').textContent = err(e);
+      return null;
     }
   }
   $('sh-drop').onclick = () => {
@@ -1125,15 +1130,16 @@
   // ----- Models: Make it all, from the art to a model in the library with its checks run -----
   // The keeping a Keep button started last, so Make it all can wait for the new Original before the next step.
   let keeping = Promise.resolve();
-  // Waits for the person to press Keep (true) or Leave (false) on a result, when they asked to look after each step;
-  // otherwise keeps it at once. The Keep button's own handler does the keeping, so this only waits for it to finish.
+  // Waits for the person to press Keep or Leave on a result, when they asked to look after each step; otherwise keeps
+  // it at once. The Keep button's own handler does the keeping, so this only waits for it to finish. Returns true when
+  // the result is the new Original, false when it was left, and null when keeping it failed.
   function review(keepId, dropId, keep) {
-    if (!$('sh-look').checked) return keep().then(() => true);
+    if (!$('sh-look').checked) return keep();
     return new Promise((resolve) => {
       const kept = () => {
         $(dropId).removeEventListener('click', left);
         // the button's own handler runs first; the next step waits until it has made the new Original
-        setTimeout(() => resolve(keeping.then(() => true)), 0);
+        setTimeout(() => resolve(keeping), 0);
       };
       const left = () => {
         $(keepId).removeEventListener('click', kept);
@@ -1171,21 +1177,27 @@
       const shape = await shapeJob(shapeStep);
       // the step's own words say why it stopped; the last line keeps them, as it writes over the same line
       if (!shape) return stopped('the shape: ' + $('sh-said').textContent);
-      if (!(await review('sh-keep', 'sh-drop', () => keepShape(shape.art, shape.sideRight))))
-        return stopped('the shape: left.');
+      // a result that could not be kept stops here: going on would use the Original from before it
+      let kept = await review('sh-keep', 'sh-drop', () => keepShape(shape.art, shape.sideRight));
+      if (!kept) return stopped('the shape: ' + (kept === null ? $('sh-said').textContent : 'left.'));
       await idle();
       done.push('shape');
       if (!$('m-paint-row').hidden) {
         if (!(await making(paintStep))) return stopped('Paint it: ' + $('m-made').textContent);
-        if (!(await review('m-paint-keep', 'm-paint-drop', () => making(keepPaint)))) return stopped('Paint it: left.');
+        kept = await review('m-paint-keep', 'm-paint-drop', () => making(keepPaint));
+        if (!kept) return stopped('Paint it: ' + (kept === null ? $('m-made').textContent : 'left.'));
         await idle();
         done.push('painted');
       }
       if (!$('m-rig').hidden && $('m-shape').value === 'figure') {
         // a figure that cannot be rigged (not standing, say) still goes on, unrigged
         if (!(await making(rigStep))) unrigged = ' Not rigged: ' + $('m-made').textContent;
-        else if (await review('m-keep', 'm-drop', () => making(keepRig))) done.push('rigged');
-        else unrigged = ' Not rigged: the rig was left.';
+        else {
+          kept = await review('m-keep', 'm-drop', () => making(keepRig));
+          if (kept === null) return stopped('Rig it: ' + $('m-made').textContent);
+          if (kept) done.push('rigged');
+          else unrigged = ' Not rigged: the rig was left.';
+        }
         await idle();
       }
       await making(makeTiers);

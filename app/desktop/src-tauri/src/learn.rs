@@ -198,7 +198,7 @@ impl Learn {
     }
 
     /// Marks the last thing a button made as kept by the person.
-    pub fn kept(&self, button: &str) {
+    fn kept(&self, button: &str) {
         let mut rows = lines(&self.tries());
         for l in rows.iter_mut().rev() {
             let mut v: Value = serde_json::from_str(l).unwrap_or(Value::Null);
@@ -211,6 +211,15 @@ impl Learn {
                 return;
             }
         }
+    }
+
+    /// Passes on a file a button made, as it was read. The page asks for the model itself only when the person keeps
+    /// it, so a model that was read is marked kept; one that could not be read is not.
+    pub fn handed(&self, button: &str, model: bool, read: Result<Vec<u8>, String>) -> Result<Vec<u8>, String> {
+        if model && read.is_ok() {
+            self.kept(button);
+        }
+        read
     }
 
     /// Runs one of the two scripts with the model tools' Python: the rules pack, this folder, the finished models and
@@ -669,11 +678,9 @@ pub async fn own_make(app: AppHandle, height: f64, side_right: bool) -> Result<V
 #[tauri::command]
 pub fn own_file(app: AppHandle, number: usize, name: String) -> Result<tauri::ipc::Response, String> {
     let l = of(&app.state::<App>());
-    // the page asks for the model itself only when the person keeps it
-    if name == "shape.glb" {
-        l.kept("First shape");
-    }
-    l.file(number, &name).map(tauri::ipc::Response::new)
+    let read = l.file(number, &name);
+    l.handed("First shape", name == "shape.glb", read)
+        .map(tauri::ipc::Response::new)
 }
 
 #[cfg(test)]
@@ -728,6 +735,20 @@ mod tests {
             l.note("Paint it", "painted", &Err("x".into()));
         }
         assert_eq!(lines(&l.tries()).len(), KEEP_TRIES);
+        clear(&l);
+    }
+
+    #[test]
+    fn a_model_is_marked_kept_only_once_it_was_read() {
+        let l = learn("handed");
+        l.note("Rig it", "rigged", &Ok(json!({ "rigged": true, "said": "Rigged." })));
+        let marked = || l.status()["tries"][0]["kept"] == true;
+        assert_eq!(l.handed("Rig it", true, Err("gone".into())), Err("gone".into()));
+        assert!(!marked(), "a model that could not be read is not kept");
+        assert_eq!(l.handed("Rig it", false, Ok(vec![1])), Ok(vec![1]));
+        assert!(!marked(), "a picture is not the model");
+        assert_eq!(l.handed("Rig it", true, Ok(vec![2])), Ok(vec![2]));
+        assert!(marked());
         clear(&l);
     }
 
