@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.10 (2026-12-25)
+
+Better first shapes, with rules pack 1.12.0 inside.
+
+- First shape no longer puts a flat disc on the body where the tip of a braid or the end of a strap hangs free in the
+  side picture. It takes a little longer, because the outlines are cut once more. A first shape still has no face or
+  fingers of its own.
+- On a model with no skeleton, the stretch and limb checks now say they do not apply.
+
 ## 1.10.9 (2026-12-25)
 
 - Make it all now stops when a shape, painting or rig it just made cannot be read back, and its last line says why.
