@@ -6,6 +6,8 @@
 # Works with: shape.rs (runs it with the model tools' Python), shapesteps.py, kit/tools/makeshape.py (the fingerprints).
 # Usage: shapesetup.py <kit folder> <lock file> <shape folder>. The last line printed is what the person reads.
 #        shapesetup.py --room <shape folder> prints, as JSON, that drive's free space and a roomier drive if it is short.
+#        shapesetup.py --check <kit folder> <lock file> <shape folder> fetches nothing; exit 0 when what is there is
+#        whole.
 # Exit 0 set up, 3 it cannot be set up here or was stopped, 1 anything else.
 import ctypes
 import hashlib
@@ -35,10 +37,43 @@ QUIET = 60
 PROOF = 'import torch, diffusers, transformers, cv2; t = torch.ones(2, device="cuda"); assert float(t.sum()) == 2.0'
 
 
+def mark_of(folder, path):
+    """Returns where the fingerprint a weight file was checked against is noted, outside the weights folder."""
+    return os.path.join(folder, 'marks', os.path.relpath(path, folder) + '.sha256')
+
+
+def kept(folder, path, want, name):
+    """Whether a weight file already there is the one wanted. Its fingerprint is worked out once and noted, so a later
+    setup or check reads the note; a file from other pins is not the one wanted, and is fetched again."""
+    if not os.path.isfile(path):
+        return False
+    mark = mark_of(folder, path)
+    if os.path.isfile(mark) and open(mark).read().strip() == want:
+        return True
+    say(folder, 'Checking ' + name)
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while piece := f.read(PIECE):
+            h.update(piece)
+    if h.hexdigest() != want:
+        return False
+    note(mark, want)
+    return True
+
+
+def note(mark, want):
+    """Notes the fingerprint a weight file was checked against."""
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    with open(mark, 'w') as f:
+        f.write(want)
+
+
 def fetch(folder, url, path, want, name):
     """Downloads one file, going on from what an earlier try left, and keeps it only when its SHA-256 is the one wanted."""
-    if os.path.isfile(path):
+    if kept(folder, path, want, name):
         return
+    if os.path.isfile(path):
+        os.remove(path)
     part = path + '.part'
     os.makedirs(os.path.dirname(path), exist_ok=True)
     have = os.path.getsize(part) if os.path.exists(part) else 0
@@ -71,6 +106,7 @@ def fetch(folder, url, path, want, name):
         os.remove(part)
         leave('%s did not match its fingerprint, so it was thrown away. Set up again fetches it afresh.' % name)
     os.replace(part, path)
+    note(mark_of(folder, path), want)
 
 
 def code(folder, kit):
@@ -165,16 +201,40 @@ def room(folder, roots):
     return said
 
 
+def whole(folder, kit, lock):
+    """Whether the libraries, code and weights already there are the ones the app and rules pack want. Fetches nothing."""
+    venv = os.path.join(folder, 'venv')
+    py = os.path.join(venv, 'Scripts', 'python.exe') if os.name == 'nt' else os.path.join(venv, 'bin', 'python')
+    mark = os.path.join(folder, 'libraries.sha256')
+    with open(lock, 'rb') as f:
+        now = hashlib.sha256(f.read()).hexdigest()
+    if not (os.path.isfile(py) and os.path.isfile(mark) and open(mark).read() == now):
+        return False
+    home = os.path.join(folder, 'code')
+    if not (os.path.isdir(home) and kit.code_digest(home) == kit.CODE['sha256']):
+        return False
+    files = kit.WEIGHTS['files'].items()
+    return all(kept(folder, os.path.join(folder, 'weights', *n.split('/')), w, 'the shape model') for n, w in files)
+
+
 def main():
     """Sets up what is missing, in the order that finds a problem soonest, and starts the tools once."""
     if sys.argv[1] == '--room':
         print(json.dumps(room(os.path.abspath(sys.argv[2]), drives())))
         return
+    check = sys.argv[1] == '--check'
+    if check:
+        del sys.argv[1]
     kit_folder, lock, folder = (os.path.abspath(p) for p in sys.argv[1:4])
     os.makedirs(folder, exist_ok=True)
     sys.path.insert(0, os.path.join(kit_folder, 'tools'))
     import makeshape as kit
 
+    if check:
+        if not whole(folder, kit, lock):
+            leave('The shape tools need setting up again.')
+        print('The shape tools you have are whole.')
+        return
     done = os.path.isfile(os.path.join(folder, 'libraries.sha256'))
     free = shutil.disk_usage(folder).free / 1e9
     if not done and free < ROOM:

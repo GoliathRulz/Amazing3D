@@ -9,7 +9,7 @@
     "allow-project-open", "allow-rules-rollback", "allow-tools-status", "allow-tools-setup", "allow-model-art", "allow-model-art-side",
     "allow-checks-get", "allow-checks-accept", "allow-checks-run", "allow-model-rig", "allow-rig-file",
     "allow-paint-art", "allow-model-paint", "allow-paint-file", "allow-model-done",
-    "allow-shape-status", "allow-shape-setup", "allow-shape-art", "allow-shape-make", "allow-shape-file", "allow-shape-stop", "allow-shape-progress",
+    "allow-shape-status", "allow-shape-setup", "allow-shape-recheck", "allow-shape-art", "allow-shape-make", "allow-shape-file", "allow-shape-stop", "allow-shape-progress",
     "allow-ai-state", "allow-ai-save", "allow-ai-secret", "allow-ai-try", "allow-ai-ask",
     "allow-learn-status", "allow-learn-set", "allow-learn-now", "allow-learn-stop", "allow-learn-undo", "allow-learn-forget", "allow-learn-export", "allow-learn-import", "allow-own-art", "allow-own-make", "allow-own-file"
   ]

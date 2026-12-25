@@ -87,15 +87,52 @@ impl Shape {
         let s: Value = serde_json::from_slice(&std::fs::read(self.dir.join("state.json")).unwrap_or_default())
             .unwrap_or(Value::Null);
         let now = self.lock_mark();
-        let py = if cfg!(windows) {
-            self.dir.join("venv").join("Scripts").join("python.exe")
-        } else {
-            self.dir.join("venv").join("bin").join("python")
-        };
         now.is_some()
             && s["lock"].as_str() == now.as_deref()
             && s["pins"].as_str() == self.pins_mark().as_deref()
-            && py.is_file()
+            && self.python().is_file()
+    }
+    /// Whether the tools were set up by an app from before the rules' pins were noted: the lock matches and their
+    /// Python is there, but no pins were written. What is there may well be whole, so it is checked before any setup
+    /// is asked.
+    pub fn unnoted(&self) -> bool {
+        let s: Value = serde_json::from_slice(&std::fs::read(self.dir.join("state.json")).unwrap_or_default())
+            .unwrap_or(Value::Null);
+        let now = self.lock_mark();
+        now.is_some() && s["lock"].as_str() == now.as_deref() && s["pins"].is_null() && self.python().is_file()
+    }
+    /// Where the shape tools' own Python is.
+    fn python(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.dir.join("venv").join("Scripts").join("python.exe")
+        } else {
+            self.dir.join("venv").join("bin").join("python")
+        }
+    }
+    /// Checks the tools an older app set up against what the rules pin now, fetching nothing, and notes them as set
+    /// up when they are whole. Tools that are not whole are left for Set up shape tools.
+    pub fn recheck(&self) -> Result<Value, String> {
+        if !self.unnoted() {
+            return Ok(self.status());
+        }
+        let lock = lock_name()
+            .map(|n| self.tools.kit.join(n))
+            .ok_or("shapes are not made on this system yet")?;
+        let args = ["--check".into(), self.tools.rules.join("kit"), lock, self.dir.clone()];
+        let (code, _) = self.job("shapesetup.py", &args, SETUP_SECONDS, 0)?;
+        if code == Some(0) {
+            self.note()?;
+        }
+        Ok(self.status())
+    }
+    /// Notes the tools as set up from the lock file and pins of now.
+    fn note(&self) -> Result<(), String> {
+        write_whole(
+            &self.dir.join("state.json"),
+            json!({ "lock": self.lock_mark(), "pins": self.pins_mark() })
+                .to_string()
+                .as_bytes(),
+        )
     }
     /// Whether a setup has fetched anything into the folder yet. A folder holding only what a setup makes before its
     /// first download (its temp folder, a progress line) has not begun, so another folder may still be picked.
@@ -123,7 +160,7 @@ impl Shape {
     pub fn status(&self) -> Value {
         let mut r = json!({
             "ready": self.ready(), "folder": self.dir.display().to_string(), "supported": self.lock_mark().is_some(),
-            "progress": self.progress(),
+            "progress": self.progress(), "recheck": self.unnoted(),
         });
         if r["supported"] == true {
             match card() {
@@ -200,12 +237,7 @@ impl Shape {
             self.forget();
             return Err(said);
         }
-        write_whole(
-            &self.dir.join("state.json"),
-            json!({ "lock": self.lock_mark(), "pins": self.pins_mark() })
-                .to_string()
-                .as_bytes(),
-        )?;
+        self.note()?;
         Ok(self.status())
     }
 
@@ -279,6 +311,33 @@ mod tests {
             dir: d.join("shape"),
             tools,
         }
+    }
+
+    #[test]
+    fn tools_an_older_app_set_up_are_checked_not_set_up_again() {
+        let s = shape("unnoted");
+        assert!(!s.unnoted(), "no tools at all is not an older setup");
+        let Some(lock) = lock_name() else {
+            return; // shapes are not made on this system, so there is nothing to check
+        };
+        std::fs::create_dir_all(&s.tools.kit).unwrap();
+        std::fs::write(s.tools.kit.join(lock), "torch==1\n").unwrap();
+        let pins = s.tools.rules.join("kit").join("tools");
+        std::fs::create_dir_all(&pins).unwrap();
+        let code = "CODE = {\n    'commit': 'aaa',\n}\nWEIGHTS = {\n    'revision': 'bbb',\n}\n";
+        std::fs::write(pins.join("makeshape.py"), format!("x = 1\n{code}")).unwrap();
+        std::fs::create_dir_all(s.python().parent().unwrap()).unwrap();
+        std::fs::write(s.python(), "").unwrap();
+        let state = |v: Value| std::fs::write(s.dir.join("state.json"), v.to_string()).unwrap();
+        state(json!({ "lock": s.lock_mark() }));
+        assert!(
+            s.unnoted() && !s.ready(),
+            "a setup from before the pins were noted is checked first"
+        );
+        s.note().unwrap();
+        assert!(!s.unnoted() && s.ready(), "once noted it is ready");
+        state(json!({ "lock": "another" }));
+        assert!(!s.unnoted(), "tools from another lock file need setting up again");
     }
 
     #[test]

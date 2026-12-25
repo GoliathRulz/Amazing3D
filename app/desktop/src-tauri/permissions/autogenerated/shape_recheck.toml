@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shape-recheck"
+description = "Enables the shape_recheck command without any pre-configured scope."
+commands.allow = ["shape_recheck"]
+
+[[permission]]
+identifier = "deny-shape-recheck"
+description = "Denies the shape_recheck command without any pre-configured scope."
+commands.deny = ["shape_recheck"]
