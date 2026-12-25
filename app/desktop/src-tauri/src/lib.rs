@@ -723,12 +723,26 @@ fn shell_url() -> WebviewUrl {
     WebviewUrl::CustomProtocol(u.parse().expect("a fixed address"))
 }
 
+/// Whether the studio may open a window: only a blank one, which the studio fills itself (a pane or the 3D view popped
+/// out to another screen). Tauri denies every new window unless told, so without this Pop out did nothing; any other
+/// address stays denied, so no page can open a site in a window of the app.
+fn popup_allowed(url: &tauri::Url) -> bool {
+    url.as_str() == "about:blank"
+}
+
 /// Opens one Amazing3D window with the given label at the app's own address.
 fn open_window(app: &AppHandle, label: &str) -> Result<(), String> {
     WebviewWindowBuilder::new(app, label, shell_url())
         .title("Amazing3D")
         .inner_size(1360.0, 860.0)
         .min_inner_size(900.0, 600.0)
+        .on_new_window(|url, _features| {
+            if popup_allowed(&url) {
+                tauri::webview::NewWindowResponse::Allow
+            } else {
+                tauri::webview::NewWindowResponse::Deny
+            }
+        })
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -1017,6 +1031,22 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::popup_allowed;
+
+    #[test]
+    fn only_a_blank_window_may_pop_out() {
+        assert!(popup_allowed(&"about:blank".parse().unwrap()));
+        for u in [
+            "https://example.com/",
+            "http://a3d.localhost/",
+            "a3d://localhost/",
+            "about:srcdoc",
+            "file:///C:/x",
+        ] {
+            assert!(!popup_allowed(&u.parse().unwrap()), "{u}");
+        }
+    }
+
     use super::*;
 
     #[test]
