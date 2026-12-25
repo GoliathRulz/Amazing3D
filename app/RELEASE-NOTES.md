@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.3 (2026-12-25)
+
+- Popped-out panes now look like the studio. They opened in windows of their own but unstyled, because the window
+  had no way to the app's files; each is now made as a window of the app. A pop-out still opens only blank and has
+  no app commands, and the pop-outs close when the last app window closes.
+- When Make it all stops at the shape or at Paint it, its last line now says why (not enough free memory, say),
+  instead of only where.
+- While the app checks shape tools from an older setup, the Set up button is hidden, so it cannot be pressed midway.
+
 ## 1.10.2 (2026-12-25)
 
 - Make it all can no longer be pressed again while it runs. Its button stayed live between steps, so a second run

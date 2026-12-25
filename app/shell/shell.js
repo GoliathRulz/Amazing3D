@@ -899,6 +899,7 @@
     // tools an older app set up are checked first, fetching nothing, so an update does not ask for them again
     if (s.recheck && !ready && !rechecked && api.shapeRecheck) {
       rechecked = true;
+      $('sh-setup-row').hidden = true;
       $('sh-tools').textContent = 'Checking the shape tools you already have. Nothing is downloaded...';
       await api.shapeRecheck().catch(() => null);
       return paintShape();
@@ -1168,13 +1169,14 @@
     $('sh-all').disabled = true;
     try {
       const shape = await shapeJob(shapeStep);
-      if (!shape) return stopped('the shape.');
+      // the step's own words say why it stopped; the last line keeps them, as it writes over the same line
+      if (!shape) return stopped('the shape: ' + $('sh-said').textContent);
       if (!(await review('sh-keep', 'sh-drop', () => keepShape(shape.art, shape.sideRight))))
         return stopped('the shape: left.');
       await idle();
       done.push('shape');
       if (!$('m-paint-row').hidden) {
-        if (!(await making(paintStep))) return stopped('Paint it.');
+        if (!(await making(paintStep))) return stopped('Paint it: ' + $('m-made').textContent);
         if (!(await review('m-paint-keep', 'm-paint-drop', () => making(keepPaint)))) return stopped('Paint it: left.');
         await idle();
         done.push('painted');
