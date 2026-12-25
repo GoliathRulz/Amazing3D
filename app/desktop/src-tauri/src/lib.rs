@@ -22,6 +22,7 @@ mod updates;
 
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -748,16 +749,47 @@ fn open_window(app: &AppHandle, label: &str) -> Result<(), String> {
         .title("Amazing3D")
         .inner_size(1360.0, 860.0)
         .min_inner_size(900.0, 600.0)
-        .on_new_window(|url, _features| {
-            if popup_allowed(&url) {
-                tauri::webview::NewWindowResponse::Allow
-            } else {
-                tauri::webview::NewWindowResponse::Deny
-            }
+        .on_new_window({
+            let app = app.clone();
+            move |url, features| pop_window(&app, &url, features)
         })
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// A window the studio opens for a pane or the 3D view. It is made as a window of the app, not left to the system's
+/// webview, so it reaches the app's own address and its stylesheets load: a window the webview made itself had no
+/// way to the app's files and came up unstyled. Only a blank window is made, and it stays blank: it is given no way
+/// to go to any other address, and it has no app commands (only the app's own windows do, by their labels).
+fn pop_window(
+    app: &AppHandle,
+    url: &tauri::Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> NewWindowResponse<tauri::Wry> {
+    if !popup_allowed(url) {
+        return NewWindowResponse::Deny;
+    }
+    let a = app.state::<App>();
+    let label = format!("pop-{}", a.next_window.fetch_add(1, Ordering::SeqCst));
+    let blank = WebviewUrl::External(url.clone());
+    let built = WebviewWindowBuilder::new(app, label, blank)
+        .window_features(features)
+        .on_navigation(popup_allowed)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&title);
+        })
+        .title("Amazing3D")
+        .build();
+    match built {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(_) => NewWindowResponse::Deny,
+    }
+}
+
+/// Whether only pop-out windows are left open: they belong to a window that has closed, so they go too.
+fn only_pop_outs_left(labels: &[String]) -> bool {
+    !labels.is_empty() && labels.iter().all(|l| l.starts_with("pop-"))
 }
 
 /// The labels of the windows to open at start (the main one and any extra ones left open last time).
@@ -973,7 +1005,12 @@ pub fn run() {
             // a window closed while others stay open is forgotten; the last one keeps the set for next time
             if let tauri::WindowEvent::Destroyed = e {
                 let app = w.app_handle();
-                if !app.webview_windows().is_empty() {
+                let left: Vec<String> = app.webview_windows().keys().cloned().collect();
+                if only_pop_outs_left(&left) {
+                    for p in app.webview_windows().values() {
+                        let _ = p.close();
+                    }
+                } else if !left.is_empty() {
                     remember_windows(app);
                 }
             }
@@ -1045,6 +1082,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::popup_allowed;
+
+    #[test]
+    fn pop_outs_close_with_the_last_app_window() {
+        let l = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(super::only_pop_outs_left(&l(&["pop-3", "pop-4"])));
+        assert!(!super::only_pop_outs_left(&l(&["main", "pop-3"])));
+        assert!(!super::only_pop_outs_left(&l(&["w-2"])));
+        assert!(
+            !super::only_pop_outs_left(&[]),
+            "nothing left is the app closing, not pop-outs to close"
+        );
+    }
 
     #[test]
     fn only_a_blank_window_may_pop_out() {
