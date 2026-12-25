@@ -14,7 +14,7 @@
     "eslint": "10.17.0",
     "espree": "11.2.0",
     "globals": "17.15.0",
-    "postcss": "8.5.6",
+    "postcss": "8.5.35",
     "prettier": "3.10.3"
   }
 }
