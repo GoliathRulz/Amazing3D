@@ -3,6 +3,13 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.7 (2026-12-25)
+
+- Amazing3D now cleans up after itself. Each check, Rig it and Paint it removes its temporary files when it ends,
+  whether it worked or not, and keeps only its results. Only the rules pack in use and the one Roll back returns to
+  stay on disk. When the app starts, it removes what an earlier run left unfinished. Your models, the model and
+  shape tools, and the last results are never removed.
+
 ## 1.10.6 (2026-12-25)
 
 - On Windows, Put back now closes the popped-out window completely. Before, the pane went back but an empty window

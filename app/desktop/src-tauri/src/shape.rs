@@ -147,6 +147,13 @@ impl Shape {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
+    /// Removes what a run that never finished left: its temporary folder and progress line. The shape tools, their
+    /// weights and the last shape made stay. Called when the app starts, while nothing runs.
+    pub fn tidy(&self) {
+        let _ = std::fs::remove_dir_all(self.dir.join("tmp"));
+        let _ = std::fs::remove_file(self.dir.join("progress.txt"));
+        self.unstop();
+    }
     /// Clears a Stop left from before, at the start of a new job.
     pub fn unstop(&self) {
         let _ = std::fs::remove_file(self.dir.join("stop"));
@@ -383,6 +390,22 @@ mod tests {
         assert!(s.begun());
         s.forget();
         assert!(s.dir.join("weights").is_dir(), "a folder with downloads in it stays");
+        let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
+    }
+
+    #[test]
+    fn tidy_keeps_the_tools_and_the_last_shape() {
+        let s = shape("tidy");
+        for f in ["tmp/x.bin", "progress.txt", "stop", "venv/keep", "out/shape.glb"] {
+            let f = s.dir.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b"x").unwrap();
+        }
+        s.tidy();
+        for gone in ["tmp", "progress.txt", "stop"] {
+            assert!(!s.dir.join(gone).exists(), "{gone} is still there");
+        }
+        assert!(s.dir.join("venv/keep").is_file() && s.dir.join("out/shape.glb").is_file());
         let _ = std::fs::remove_dir_all(s.dir.parent().unwrap());
     }
 

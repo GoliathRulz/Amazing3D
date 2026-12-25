@@ -547,9 +547,20 @@ impl Tools {
             &serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?,
         )
     }
-    /// The model tools' own temporary folder, emptied at each setup.
+    /// The model tools' own temporary folder, emptied after every setup, check and job.
     fn tmp(&self) -> PathBuf {
         self.dir.join("tmp")
+    }
+
+    /// Removes what no finished step needs: the temporary folder, a half-made environment a crash left behind and the
+    /// copy of the model each job was given. A job's results stay until the next run of that job replaces them.
+    /// Called when the app starts, while nothing runs.
+    pub fn tidy(&self) {
+        let _ = std::fs::remove_dir_all(self.tmp());
+        let _ = std::fs::remove_dir_all(self.dir.join("venv-new"));
+        for job in [&RIG, &PAINT] {
+            let _ = std::fs::remove_file(self.dir.join(job.folder).join("model.glb"));
+        }
     }
     /// The environment's Python when set up, else None.
     pub fn python(&self) -> Option<PathBuf> {
@@ -701,13 +712,17 @@ impl Tools {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let input = dir.join("model.glb");
         std::fs::write(&input, model).map_err(|e| e.to_string())?;
-        let args: Vec<String> = [self.kit.join(job.script), self.rules.join("kit"), input]
+        let args: Vec<String> = [self.kit.join(job.script), self.rules.join("kit"), input.clone()]
             .iter()
             .chain(more)
             .chain([&dir.join("out")])
             .map(|p| p.display().to_string())
             .collect();
-        let ran = run_guarded(&py, &args, &dir, Some(&self.tmp()), job.seconds, NEED_BLENDER_MB)?;
+        let ran = run_guarded(&py, &args, &dir, Some(&self.tmp()), job.seconds, NEED_BLENDER_MB);
+        // a job leaves only its results: its temporary files and its copy of the model go, whether it worked or not
+        let _ = std::fs::remove_dir_all(self.tmp());
+        let _ = std::fs::remove_file(&input);
+        let ran = ran?;
         let made = ran.code == Some(0) && job.files.iter().all(|f| dir.join("out").join(f).is_file());
         // the scripts say in plain words why it cannot be done (exit 3); anything else is a fault of the tools
         let said = match ran.code {
@@ -864,6 +879,8 @@ impl Tools {
             }
             rows.push(row);
         }
+        // the checks leave only their results and pictures: Blender's temporary files go
+        let _ = std::fs::remove_dir_all(self.tmp());
         let res = json!({
             "at": crate::updates::iso(crate::updates::now_ms()),
             "files": fingerprint(model_dir),
@@ -991,6 +1008,37 @@ mod tests {
 
     fn check(args: &[&str], needs: &[&str]) -> Value {
         json!({ "args": args, "needs": needs })
+    }
+
+    #[test]
+    fn tidy_leaves_only_what_a_finished_step_needs() {
+        let d = std::env::temp_dir().join(format!("a3d-tidy-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for f in [
+            "tmp/blender/a.png",
+            "venv-new/x",
+            "rig/model.glb",
+            "rig/out/rigged.glb",
+            "venv/keep",
+            "state.json",
+        ] {
+            let f = d.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b"x").unwrap();
+        }
+        let t = Tools {
+            dir: d.clone(),
+            kit: d.clone(),
+            rules: d.clone(),
+        };
+        t.tidy();
+        for gone in ["tmp", "venv-new", "rig/model.glb"] {
+            assert!(!d.join(gone).exists(), "{gone} is still there");
+        }
+        for kept in ["rig/out/rigged.glb", "venv/keep", "state.json"] {
+            assert!(d.join(kept).is_file(), "{kept} went");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
