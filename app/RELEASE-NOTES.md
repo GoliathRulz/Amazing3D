@@ -3,6 +3,20 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.9.1 (2026-12-25)
+
+Fixes from a full test on Windows.
+
+- Make PC and Phone no longer stops at "Make this version by hand" for a dense made shape. When the gentle cuts cannot
+  fit, the body is cut harder, only as hard as the limit needs, any face is kept as built, and the line under the
+  button tells you to look it over first. A model whose kept face alone is over the limit is still refused, with why.
+- Check results say what was found in plain words. The check's own printed line is one click away, under What the
+  check printed.
+- Accept with an empty reason now asks for the reason instead of taking the acceptance back.
+- Picking a new file clears the old "Added" or "Not added" line.
+- The studio's front page no longer reads every version of each model it shows: asking whether the PC and Phone
+  versions exist now reads nothing from the file, so the front page loads faster and holds less memory.
+
 ## 1.9.0 (2026-12-24)
 
 Amazing3D learns from your own models, on your computer, with no AI.

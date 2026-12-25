@@ -755,7 +755,12 @@
     const said = [];
     const count = (n) => n.toLocaleString();
     // how the face came through, in words
-    const FACES = { same: ', the face as built', thinned: ', the face lightly thinned: look at it close up', none: '' };
+    const FACES = {
+      same: ', the face as built',
+      thinned: ', the face lightly thinned: look at it close up',
+      rough: ', cut harder than usual to fit, any face kept as built: look it over before you use it',
+      none: '',
+    };
     return new Promise((resolve, reject) => {
       const worker = new Worker('/app/shell/tiers-worker.js', { type: 'module' });
       worker.onerror = () => {
@@ -799,6 +804,10 @@
     paintOriginal();
   };
   $('m-tiers').onclick = () => making(makeTiers);
+  // A new file or art picked makes the last Added or Not added line old news.
+  $('m-form').addEventListener('change', (ev) => {
+    if (ev.target.type === 'file') $('m-msg').textContent = '';
+  });
   // The largest art picture taken, in bytes.
   const MOST_ART = 30 * 1024 * 1024;
   // The art the last painting was made from, kept with the model when the painting is.
@@ -1252,7 +1261,8 @@
 
   // ----- Models: checks against the art, and done -----
   // What each verdict reads as: a word beside its mark, never colour alone.
-  const VERDICT = { pass: 'Passed', fault: 'Fault', 'n/a': 'Does not apply', error: 'Could not run' };
+  // Paints one model's check results (results.js).
+  const paintResults = window.A3DResults.mount({ $, el, when, api, err, models: () => state.models });
   let tools = null;
   // Whether the checks are running now: the model list and its controls stay held until they end, also when the
   // Models window is closed and opened again.
@@ -1330,73 +1340,6 @@
   }
   // Shows one model's check results: each verdict in words, what it said, and its pictures. Results for a model that
   // is no longer the chosen one (an answer that came late) are left unshown.
-  function paintResults(r, id) {
-    if (id !== $('mc-model').value) return;
-    const list = $('mc-list');
-    list.replaceChildren();
-    $('mc-sideright').checked = !!r.sideRight;
-    const art = r.art || [];
-    $('mc-when').textContent =
-      (art.length ? 'Art views: ' + art.join(', ') + '. ' : 'No art views yet: add them above. ') +
-      (r.at
-        ? 'Last checked ' + when(r.at) + (r.current ? '.' : ', before the files changed: run the checks again.')
-        : 'Not checked yet.');
-    for (const c of r.checks || []) {
-      const li = el('li', 'check ' + String(c.result).replace('/', ''));
-      const h = el('h4', null, c.name + ': ');
-      h.append(el('b', null, VERDICT[c.result] || c.result));
-      li.append(h, el('p', 'muted', c.what), el('p', null, c.said));
-      if (c.result === 'fault') li.append(acceptBox(id, c));
-      for (const pic of c.pictures || []) {
-        const img = el('img');
-        img.src = '/assets/models/' + id + '/checks/' + pic + '?t=' + encodeURIComponent(r.at || '');
-        img.alt = c.name + ': ' + pic.replace(/\.png$/, '').replace(/-/g, ' ');
-        img.loading = 'lazy';
-        li.append(img);
-      }
-      list.append(li);
-    }
-    $('mc-done').disabled = !r.clear;
-    const item = ((state.models && state.models.items) || []).find((x) => x.id === id);
-    $('mc-undone').hidden = !(item && item.done);
-  }
-  // A fault's acceptance: the owner's reason and a Take back button, or Accept this fault, which asks for the reason.
-  function acceptBox(id, c) {
-    const box = el('div', 'accept');
-    if (c.accepted) {
-      box.append(el('p', null, 'Accepted ' + when(c.accepted.at) + ': ' + c.accepted.reason));
-      const back = el('button', null, 'Take back');
-      back.type = 'button';
-      back.onclick = () => saveAccept(id, c.id, null);
-      box.append(back);
-      return box;
-    }
-    const open = el('button', null, 'Accept this fault');
-    open.type = 'button';
-    open.onclick = () => {
-      const why = el('input');
-      why.type = 'text';
-      why.maxLength = 500;
-      why.placeholder = 'Why this fault is right for this model';
-      why.setAttribute('aria-label', 'Why the ' + c.name + ' fault is accepted');
-      const save = el('button', 'go', 'Accept');
-      save.type = 'button';
-      save.onclick = () => saveAccept(id, c.id, why.value.trim());
-      box.replaceChildren(why, save);
-      why.focus();
-    };
-    box.append(open);
-    return box;
-  }
-  // Saves or takes back one acceptance and repaints the results.
-  async function saveAccept(id, check, reason) {
-    try {
-      paintResults(await api.accept(id, check, reason), id);
-      $('mc-msg').textContent = reason ? 'Accepted, with your reason.' : 'Taken back.';
-    } catch (e) {
-      $('mc-msg').textContent = 'Not accepted: ' + err(e);
-    }
-  }
   $('mc-setup').onclick = async () => {
     const b = $('mc-setup');
     b.disabled = true;

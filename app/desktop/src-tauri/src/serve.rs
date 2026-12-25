@@ -210,6 +210,15 @@ pub fn respond(method: &str, path: &str, bundle: &Path, rules: &Path, project: &
             }
             Err(_) => missing(),
         },
+        // A HEAD asks only whether the file is there: the studio asks it of every version of the piece it shows,
+        // so it never reads (or sends) a model's bytes.
+        Some(Target::Studio(f)) | Some(Target::Model(f)) if method == "HEAD" => {
+            if f.is_file() {
+                answer(StatusCode::OK, mime(&f.to_string_lossy()), STUDIO_CSP, Vec::new())
+            } else {
+                missing()
+            }
+        }
         Some(Target::Studio(f)) | Some(Target::Model(f)) => match std::fs::read(&f) {
             Ok(b) => answer(StatusCode::OK, mime(&f.to_string_lossy()), STUDIO_CSP, b),
             Err(_) => missing(),
@@ -263,6 +272,21 @@ mod tests {
         for p in ["/", "/app/shell/shell.js", "/app/shell/tiers.js"] {
             assert!(!policy(p).contains("wasm"), "{p}");
         }
+    }
+
+    #[test]
+    fn a_head_says_whether_a_model_is_there_without_its_bytes() {
+        let project = std::env::temp_dir().join(format!("a3d-head-{}", std::process::id()));
+        let dir = project.join("assets/models/goose");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("goose.glb"), vec![7u8; 4096]).unwrap();
+        let ask = |m: &str, p: &str| respond(m, p, Path::new("/b"), Path::new("/r"), &project);
+        let head = ask("HEAD", "/assets/models/goose/goose.glb");
+        assert_eq!(head.status(), 200);
+        assert!(head.body().is_empty());
+        assert_eq!(ask("GET", "/assets/models/goose/goose.glb").body().len(), 4096);
+        assert_eq!(ask("HEAD", "/assets/models/goose/goose.phone.glb").status(), 404);
+        std::fs::remove_dir_all(&project).unwrap();
     }
 
     #[test]
