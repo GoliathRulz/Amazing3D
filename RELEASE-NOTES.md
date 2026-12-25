@@ -2,6 +2,16 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.11.0 (2026-12-25)
+
+- The studio's Brushes panel (`amazing3d/studio/brushes.js`, `studio/paint.js`, `sculpt.mjs`, `parts.mjs`, new): sculpt
+  with grab, smooth and inflate, mirrored; paint and pick colours on the model; clear a painted eye; paint a model from
+  its front, side and back art; keep a piece on a parts shelf and add it to another model. `amazing3d/project.mjs` keeps
+  these edits (up to 1,000) and undo no longer replays the whole journal.
+- The self-run recipe book (`amazing3d/selfrun.mjs`) takes recipes of models their owner approved, never counted as a
+  pass, lends a family it does not know the recipes of its body plan, and a draft writes the recipe that makes its
+  start. `amazing3d/SELF-RUN.md` and `amazing3d/STUDIO-GUIDE.md` say how. Rules unchanged: 1097.
+
 ## 1.10.0 (2026-12-24)
 
 - Rules from Character Rig Kit commit cbe236e: 1097 rules (from 1095): what was learned is used only where it wins on
