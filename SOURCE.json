@@ -186,7 +186,6 @@
   "app/keys/README.md": "f82835a41b00297028d593173a36a68235f4a0413f8fa0c8db9df8c6da6989a0",
   "app/keys/rules.pub": "6efcee02a56d502f6ef4f7ab34be1a9834e68df1dc85149a87d4ac8be24b4d9f",
   "app/keys/update.pub": "b10ecea2606d2ea5809333b512342f7330cfe473442fb8c54c17075cdff63d9f",
-  "app/model-tools/__pycache__/shapesteps.cpython-313.pyc": "90157a3c160521c7bd0130c47dca4edc915d59d988353efcde740d797a0e21e8",
   "app/model-tools/armfind.py": "d18ee6a596ba8e404ae92871fd8435e67d8a2f7fbc3924901e431a34641678af",
   "app/model-tools/autopaint.py": "2b1bb3320aee31acd36b2a49e34490137c16b5ab7a29b1e70103f61ad3c9e900",
   "app/model-tools/autorig.py": "2b35d28cdea690cda9dd74d8b3e242718fc664898940f01336df1c883ccd7e01",
