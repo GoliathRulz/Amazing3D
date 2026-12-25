@@ -836,10 +836,8 @@ test('tiers: a lighter version is under its limit, a sound file, and keeps the f
   const rough = await makeTier(new Uint8Array(bumpy), 4000);
   assert.equal(rough.face, 'rough');
   assert.ok(facts(rough.bytes).all <= 4000 && facts(rough.bytes).all > 3000, 'cut to the limit');
-  // a head too big to keep whole under the limit: the face is thinned as lightly as the last step thins it, and said
-  const headed = await makeTier(figure(80, 0.05), 4000);
-  assert.equal(headed.face, 'roughThinned');
-  assert.ok(facts(headed.bytes).all <= 4000, 'under the limit: ' + facts(headed.bytes).all);
+  // with a head, the face is never thinned to make the rough cut: too small for a kept head is still refused
+  await assert.rejects(makeTier(figure(80, 0.05), 4000), /cannot go under 4,000 triangles/);
   await assert.rejects(makeTier(whole, 20), /cannot go under 20 triangles/);
   await assert.rejects(makeTier(new Uint8Array(40), 20), /not a glTF 2.0/);
   await assert.rejects(makeTier(whole.subarray(0, whole.length - 400), 9000), /cut short/);

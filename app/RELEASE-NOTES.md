@@ -5,10 +5,6 @@ window names the version; write the rest for the person deciding whether to inst
 
 ## 1.10.1 (2026-12-25)
 
-- Make PC and Phone now makes the Phone version of a detailed character whose face alone kept it over the limit. When
-  cutting the body harder is not enough, the face is thinned as lightly as the gentlest face step does, and the line
-  under the button says so: look it over close up before you use it. A model that still cannot fit is refused, with
-  why.
 - Pop out works in the desktop app. Every pane's Pop out button said the window was blocked, because the app let no
   page open a window. The studio may now open its own blank pop-out windows; any other address stays blocked.
 
