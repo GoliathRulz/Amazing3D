@@ -90,8 +90,8 @@ on the server.
 **Make it all** does every step in one press: type a **Name** first, pick the three views and the height, and press
 **Make it all**. It makes the shape, paints it, rigs a figure, makes the PC and Phone versions, adds the model to the
 library and runs its checks, then says which steps ran. Tick **Stop to look after each step** to see each result and
-press its Use or Leave yourself. If a step cannot be done (a Phone version that cannot get light enough, say), it
-stops there and says why under that step. Your height, what the model is and its category are kept for next time.
+press its Use or Leave yourself. If a step cannot be done (a Phone version that cannot get light enough, or a result
+that cannot be read back, say), it stops there and says why under that step. Your height, what the model is and its category are kept for next time.
 
 The shape has no paint and no skeleton yet: Paint it comes next. Its three views are kept with the model, so lesson 12's checks can run at once.
 Your art stays on your computer.

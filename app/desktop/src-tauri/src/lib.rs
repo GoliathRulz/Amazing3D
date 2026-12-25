@@ -482,11 +482,10 @@ async fn model_rig(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<V
 #[tauri::command]
 fn rig_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
     let a = app.state::<App>();
-    // the page asks for the model itself only when the person keeps it
-    if name == "rigged.glb" {
-        learn::of(&a).kept("Rig it");
-    }
-    tools_of(&a).rig_file(&name).map(tauri::ipc::Response::new)
+    let read = tools_of(&a).rig_file(&name);
+    learn::of(&a)
+        .handed("Rig it", name == "rigged.glb", read)
+        .map(tauri::ipc::Response::new)
 }
 
 /// One art view for the next painting, sent as raw bytes with the view in a header.
@@ -524,11 +523,10 @@ async fn model_paint(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
 #[tauri::command]
 fn paint_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
     let a = app.state::<App>();
-    // the page asks for the model itself only when the person keeps it
-    if name == "painted.glb" {
-        learn::of(&a).kept("Paint it");
-    }
-    tools_of(&a).paint_file(&name).map(tauri::ipc::Response::new)
+    let read = tools_of(&a).paint_file(&name);
+    learn::of(&a)
+        .handed("Paint it", name == "painted.glb", read)
+        .map(tauri::ipc::Response::new)
 }
 
 /// The shape tools for this app: in the folder the person picked for them, else under the data folder.
@@ -626,11 +624,10 @@ async fn shape_make(app: AppHandle, height: f64) -> Result<Value, String> {
 #[tauri::command]
 fn shape_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
     let a = app.state::<App>();
-    // the page asks for the model itself only when the person keeps it
-    if name == "shape.glb" {
-        learn::of(&a).kept("Make the model");
-    }
-    shape_of(&a).file(&name).map(tauri::ipc::Response::new)
+    let read = shape_of(&a).file(&name);
+    learn::of(&a)
+        .handed("Make the model", name == "shape.glb", read)
+        .map(tauri::ipc::Response::new)
 }
 
 /// Stop: asks a running shape setup or shape to end.

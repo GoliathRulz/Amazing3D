@@ -3,6 +3,14 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.9 (2026-12-25)
+
+- Make it all now stops when a shape, painting or rig it just made cannot be read back, and its last line says why.
+  Before, it went on without it: an older model still in the form, or the new one unpainted or unrigged, could be
+  added to the library under the new name, and the last line said every step had worked. If a model you made with
+  Make it all does not look like its art, make it again.
+- The Learning list marks a result as kept only once its model was read.
+
 ## 1.10.8 (2026-12-25)
 
 - Fixes a freeze: if Amazing3D was closed while a pane was popped out, the next pop out after starting again froze the
