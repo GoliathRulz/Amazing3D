@@ -3,6 +3,11 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.6 (2026-12-25)
+
+- On Windows, Put back now closes the popped-out window completely. Before, the pane went back but an empty window
+  could stay on screen.
+
 ## 1.10.5 (2026-12-25)
 
 - A check's result line passes over Blender's notes that carry a time ("05:14:08 | INFO: glTF import finished"),
