@@ -34,6 +34,7 @@ fn main() {
             "paint_file",
             "shape_status",
             "shape_setup",
+            "shape_recheck",
             "shape_art",
             "shape_make",
             "shape_file",

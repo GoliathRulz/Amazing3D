@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.2 (2026-12-25)
+
+- Make it all can no longer be pressed again while it runs. Its button stayed live between steps, so a second run
+  could start on top of the first.
+- When Make it all cannot rig a figure, its last line now says why. The reason was written over by the steps after it.
+- After an update, shape tools set up by an older app are checked where they are, with nothing downloaded, instead
+  of asking for Set up shape tools again. Each weight file's fingerprint is now noted once it is checked, so a later
+  rules pack that pins new weights fetches them afresh rather than keeping the old file.
+
 ## 1.10.1 (2026-12-25)
 
 - Pop out works in the desktop app. Every pane's Pop out button said the window was blocked, because the app let no

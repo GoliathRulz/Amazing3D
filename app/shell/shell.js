@@ -37,6 +37,7 @@
         rig: (bytes) => tauri.invoke('model_rig', bytes),
         shape: () => tauri.invoke('shape_status'),
         shapeSetup: (folder) => tauri.invoke('shape_setup', { folder: folder || null }),
+        shapeRecheck: () => tauri.invoke('shape_recheck'),
         shapeArt: (view, bytes) => tauri.invoke('shape_art', bytes, { headers: { 'a3d-view': view } }),
         shapeMake: (height) => tauri.invoke('shape_make', { height }),
         shapeFile: (name) => tauri.invoke('shape_file', { name }),
@@ -725,7 +726,7 @@
       return null;
     } finally {
       stop();
-      for (const b of buttons) b.disabled = false;
+      for (const b of buttons) b.disabled = heldByAll(b);
     }
   }
   // Shows how long a job has run, each second, in the given element; returns the function that stops it. When the
@@ -886,6 +887,8 @@
   const ASK_EVERY = 3000;
   // Whether a shape job of this window is running: the form keeps its shape until it ends.
   let shaping = false;
+  // Whether shape tools an older app set up have been checked in this window, so the check runs once.
+  let rechecked = false;
   // Shows whether shapes can be made on this computer, and what is needed first. Hidden where they never can be.
   async function paintShape() {
     if (!api.shape || shaping) return;
@@ -893,6 +896,13 @@
     $('sh').hidden = !s.supported;
     if (!s.supported) return;
     const ready = s.ready && s.cardFits && tools && tools.ready;
+    // tools an older app set up are checked first, fetching nothing, so an update does not ask for them again
+    if (s.recheck && !ready && !rechecked && api.shapeRecheck) {
+      rechecked = true;
+      $('sh-tools').textContent = 'Checking the shape tools you already have. Nothing is downloaded...';
+      await api.shapeRecheck().catch(() => null);
+      return paintShape();
+    }
     $('sh-body').hidden = !ready;
     $('sh-setup-row').hidden = ready || !s.cardFits || !(tools && tools.ready);
     $('sh-tools').textContent = !s.cardFits
@@ -959,7 +969,7 @@
       stop();
       clearTimeout(ask);
       shaping = false;
-      for (const b of held) b.disabled = false;
+      for (const b of held) b.disabled = heldByAll(b);
       $('sh-stop').hidden = true;
     }
   }
@@ -1136,14 +1146,25 @@
   async function idle() {
     while (shaping || $('m-tiers').disabled) await new Promise((r) => setTimeout(r, 50));
   }
+  // Whether Make it all is running: its own button stays off between its steps, so a second run cannot start on top.
+  let allRunning = false;
+  // Whether a button stays off when a step ends: Make it all's own, while it runs.
+  function heldByAll(b) {
+    return allRunning && b.id === 'sh-all';
+  }
   // Runs every step in order from the art picked in Make the model: the shape, Paint it, Rig it for a figure, the PC
   // and Phone versions, Add to the library and the checks. Stops at the first step that fails or is left, and says
   // which steps ran.
   async function makeItAll() {
+    if (allRunning) return;
     const done = [];
+    // why the figure was not rigged, kept for the last line, as the steps after it write over the line under Rig it
+    let unrigged = '';
     const say = (t) => ($('sh-said').textContent = t);
-    const stopped = (why) => say((done.length ? 'Done: ' + done.join(', ') + '. ' : '') + 'Stopped at ' + why);
+    const stopped = (why) =>
+      say((done.length ? 'Done: ' + done.join(', ') + '.' + unrigged + ' ' : '') + 'Stopped at ' + why);
     if (!$('m-name').value.trim()) return say('Give the model a name first (Name, above).');
+    allRunning = true;
     $('sh-all').disabled = true;
     try {
       const shape = await shapeJob(shapeStep);
@@ -1160,7 +1181,9 @@
       }
       if (!$('m-rig').hidden && $('m-shape').value === 'figure') {
         // a figure that cannot be rigged (not standing, say) still goes on, unrigged
-        if ((await making(rigStep)) && (await review('m-keep', 'm-drop', () => making(keepRig)))) done.push('rigged');
+        if (!(await making(rigStep))) unrigged = ' Not rigged: ' + $('m-made').textContent;
+        else if (await review('m-keep', 'm-drop', () => making(keepRig))) done.push('rigged');
+        else unrigged = ' Not rigged: the rig was left.';
         await idle();
       }
       await making(makeTiers);
@@ -1174,12 +1197,13 @@
         return stopped('Add to the library.');
       }
       done.push('added');
-      if (!id) return say('Done: ' + done.join(', ') + '.');
+      if (!id) return say('Done: ' + done.join(', ') + '.' + unrigged);
       $('mc-model').value = id;
       const said = await runChecks();
       done.push('checks run');
-      say('Done: ' + done.join(', ') + '. ' + said + ' Its results are in Checks, below.');
+      say('Done: ' + done.join(', ') + '.' + unrigged + ' ' + said + ' Its results are in Checks, below.');
     } finally {
+      allRunning = false;
       $('sh-all').disabled = false;
     }
   }

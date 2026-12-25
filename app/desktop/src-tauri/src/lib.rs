@@ -581,6 +581,18 @@ async fn shape_setup(app: AppHandle, folder: Option<String>) -> Result<Value, St
     .map_err(|e| e.to_string())?
 }
 
+/// Checks shape tools an older app set up, fetching nothing, so an update does not ask for them to be set up again.
+#[tauri::command]
+async fn shape_recheck(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::tools(&a.tools_busy)?;
+        shape_of(&a).recheck()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// One art view for the next shape, sent as raw bytes with the view in a header.
 #[tauri::command]
 fn shape_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
@@ -996,6 +1008,7 @@ pub fn run() {
             paint_file,
             shape_status,
             shape_setup,
+            shape_recheck,
             shape_art,
             shape_make,
             shape_file,
