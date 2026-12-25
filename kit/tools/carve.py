@@ -8,7 +8,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('front'); ap.add_argument('side'); ap.add_argument('back'); ap.add_argument('out')
 ap.add_argument('--height', type=float, default=1.72); ap.add_argument('--res', type=float, default=None)
 ap.add_argument('--power', type=float, default=2.2); ap.add_argument('--back-tol', type=float, default=0.02)
-ap.add_argument('--side-faces', default='left'); ap.add_argument('--consist', type=float, default=0.0); ap.add_argument('--tail-below', type=float, default=0.0); ap.add_argument('--consist-above', type=float, default=0.6); ap.add_argument('--extra', nargs='*', default=[]); ap.add_argument('--extra-tol', type=float, default=0.015); ap.add_argument('--keep', nargs='*', default=[]); ap.add_argument('--register', action='store_true'); ap.add_argument('--limb', type=float, default=1.15); ap.add_argument('--sigma', type=float, default=1.0); ap.add_argument('--zsigma', type=float, default=0.0); ap.add_argument('--fur', default=''); ap.add_argument('--fur-tol', type=float, default=40.0); ap.add_argument('--tail-carve', action='store_true'); ap.add_argument('--crumb', type=float, default=0.02); ap.add_argument('--tail-above', type=float, default=0.0); ap.add_argument('--tail-views', default='fs'); ap.add_argument('--tail-behind', type=float, default=0.0); ap.add_argument('--tail-tip', nargs=2, default=None); ap.add_argument('--tail-grow', default='15,9'); ap.add_argument('--votes', type=int, default=2); ap.add_argument('--narrow', action='append', default=[]); ap.add_argument('--narrow-ease', type=float, default=0.0); ap.add_argument('--hollow', action='append', default=[]); ap.add_argument('--pad-top', action='append', default=[]); ap.add_argument('--barrel', action='append', default=[]); ap.add_argument('--spikes', type=float, default=0.0); ap.add_argument('--leg-xmax', type=float, default=0.0); ap.add_argument('--body-from', default=''); ap.add_argument('--tail-round', default=''); ap.add_argument('--mid', action='append', default=[]); ap.add_argument('--body-dump', default='')
+ap.add_argument('--side-faces', default='left'); ap.add_argument('--consist', type=float, default=0.0); ap.add_argument('--tail-below', type=float, default=0.0); ap.add_argument('--consist-above', type=float, default=0.6); ap.add_argument('--extra', nargs='*', default=[]); ap.add_argument('--extra-tol', type=float, default=0.015); ap.add_argument('--keep', nargs='*', default=[]); ap.add_argument('--register', action='store_true'); ap.add_argument('--limb', type=float, default=1.15); ap.add_argument('--loose', type=float, default=0.0); ap.add_argument('--loose-tall', type=float, default=0.08); ap.add_argument('--sigma', type=float, default=1.0); ap.add_argument('--zsigma', type=float, default=0.0); ap.add_argument('--fur', default=''); ap.add_argument('--fur-tol', type=float, default=40.0); ap.add_argument('--tail-carve', action='store_true'); ap.add_argument('--crumb', type=float, default=0.02); ap.add_argument('--tail-above', type=float, default=0.0); ap.add_argument('--tail-views', default='fs'); ap.add_argument('--tail-behind', type=float, default=0.0); ap.add_argument('--tail-tip', nargs=2, default=None); ap.add_argument('--tail-grow', default='15,9'); ap.add_argument('--votes', type=int, default=2); ap.add_argument('--narrow', action='append', default=[]); ap.add_argument('--narrow-ease', type=float, default=0.0); ap.add_argument('--hollow', action='append', default=[]); ap.add_argument('--pad-top', action='append', default=[]); ap.add_argument('--barrel', action='append', default=[]); ap.add_argument('--spikes', type=float, default=0.0); ap.add_argument('--leg-xmax', type=float, default=0.0); ap.add_argument('--body-from', default=''); ap.add_argument('--tail-round', default=''); ap.add_argument('--mid', action='append', default=[]); ap.add_argument('--body-dump', default='')
 A = ap.parse_args(); NARROW_EASE = A.narrow_ease or 0.06
 RES_PER_H = 230
 if A.res is None: A.res = min(0.004, A.height / RES_PER_H)
@@ -278,6 +278,16 @@ for bb_ in A.barrel:
                 LT[ok_, lgi_, 0] = np.polyval(fx_, zz_)
                 if A.leg_xmax > 0: LT[ok_, lgi_, 0] = np.clip(LT[ok_, lgi_, 0], -A.leg_xmax, A.leg_xmax)
     BARREL.append((y0, y1, qy, pr, W, top, bot, neckw, legw, cw_, tw_, lg_, ly0_, ly1_, botx, wm_, LT))
+LOOSE = np.zeros(Ms.shape, bool)
+if A.loose > 0:
+    LOOSE = Ms & (np.nan_to_num(sh) < np.nan_to_num(sh).max(1, keepdims=True) * 0.5)
+    lab_, n_ = ndimage.label(LOOSE)
+    for i_, sl_ in enumerate(ndimage.find_objects(lab_), 1):
+        me_ = lab_ == i_; t_, b_ = sl_[0].start, sl_[0].stop
+        above = t_ > 0 and (Ms[t_ - 1] & me_[t_]).any(); below = b_ < Ms.shape[0] and (Ms[b_] & me_[b_ - 1]).any()
+        tall = b_ - t_; foot = b_ > Ms.shape[0] - 0.02 * H * ks; flat = sl_[1].stop - sl_[1].start > 2 * tall
+        if foot or below or not above or flat or tall > A.loose_tall * H * ks: LOOSE[me_] = False
+    print('loose ends: %d pixels of the side view' % LOOSE.sum())
 F = np.full((len(xs), len(ys), len(zs)), -1.0, np.float32)
 for iz, z in enumerate(zs):
     rf = int((H - z) * kf); rs = int((H - z) * ks); rb = int((H - z) * kb)
@@ -359,6 +369,11 @@ for iz, z in enumerate(zs):
     if A.limb > 0:
         lim = fhm[:, None] * A.limb; narrow = lim < shm[None, :] * 0.75
         V = np.where(narrow, np.abs(dsm[None, :] / np.maximum(lim, 1e-4)) ** A.power, V)
+    if A.loose > 0 and LOOSE[rs].any():
+        lim = shm[None, :] * A.loose; thin = inn_f[:, None] & (lim < fhm[:, None] * 0.75) & (inn_s & LOOSE[rs, ccs])[None, :]
+        off = ((cfx - fm[rf, ccf]) / kf)[:, None]
+        with np.errstate(invalid='ignore', divide='ignore'):
+            U = np.where(thin, np.abs(off / np.maximum(lim, 1e-4)) ** A.power, U)
     sl = np.clip(1 - (U + V), -1, 1)
     if A.consist > 0:
         a = Ff[rf, np.clip(cfx, 0, Mf.shape[1] - 1)][:, None]; b = Fs[rs, np.clip(csy, 0, Ms.shape[1] - 1)][None, :]

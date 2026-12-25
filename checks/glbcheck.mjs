@@ -703,7 +703,8 @@ function main(argv) {
     if (!opts.kind || opts.kind === 'character') r.fails.push(...armsFile(file));
     if (fourLegged(file)) r.fails.push(...hindFile(file)); }
   if (!argv.includes('--no-track')) {
-    const v = versionOf(file), tr = v ? track(file, lightsFor(v.tier, !r.fails.length)) : { configured: false, ok: true, said: '' };
+    const v = versionOf(file), lt = v ? lightsFor(v.tier, !r.fails.length) : {};
+    const tr = Object.keys(lt).length ? track(file, lt) : { configured: false, ok: true, said: v && v.tier === 'slow' ? 'no Slow column on the tracker yet (L1226)' : '' };
     r.info.tracker = tr.said;
     if (tr.configured && !tr.ok) r.fails.push('S160 the model tracker was not told (' + tr.said + '): every model is on the tracker (npm run queue -- add <board>/<ref>), or pass --no-track for a throwaway file');
   }

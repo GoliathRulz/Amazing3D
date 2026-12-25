@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "cbe236e",
+    "commit": "fe4bbeb",
     "copied": "2026-12-25"
   },
   "rules": {
-    "kept": 1097,
+    "kept": 1104,
     "leftOut": 61,
     "checklistKept": 18
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "f35aeb58ab23e5cc99e148acd3cf7de52c3537383a751ac06e0d01cfe2887d0a",
+    "rules": "de82a42f8ff2978e1915a0bd773f8f94be09c9677a22b01360e9c44cb6ba415f",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "36328462623ec18a74f023d8dac3c55494f6566138524298dbeb7fff333ff8f3",
@@ -82,7 +82,7 @@
     "STUDIO-GUIDE.md (kit words)": "074fe7c51b9473bfda0800463cc6882a5ba2bd16bdf7b7da0f3ad5109e4760d1"
   },
   "files": {
-    "rules.json": "a7c0e06bdf800449fb1c027a1d90cdaf0a60a3d9cb8d1416025b470750159e3b",
+    "rules.json": "0059ed452b967dd9edda814c3353b5a7b7bb0360b923097586267b3793bc4ef1",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -149,7 +149,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "f4fcc426d36307254348a021d2b2113c315d835edcaadcebd6e35065e3b64195",
     "studio/help-pack.js": "f9a65b4d48242d2292bad5cf4fbb8ca981d7ee825c67541095bb108fa4a7dd63",
-    "studio/rules.js": "2a9085ff521ed1abb3dce11639e46d94ec70ca0cdce13a2fcd76974785f44a75",
-    "studio/kit-source.js": "ba90dd5e854661ddc6511460cdc2e02618ad376bce3b95b3c7cc348dc2514d85"
+    "studio/rules.js": "0e8fb02a7ca2a5425ee308d087a10324af256fa24f4ab6e1630c8a75a1761212",
+    "studio/kit-source.js": "64feac6b438c0201cf2ce6f86dffda2c5e41d743e9bdbcdf2f46a01dc4d537d3"
   }
 }

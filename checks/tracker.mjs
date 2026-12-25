@@ -7,13 +7,14 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RANKED = ['red', 'yellow', 'green'];
 
 export function versionOf(file) {
-  const m = /^(.+?)(\.(pc|phone))?\.(glb|gltf)$/i.exec(path.basename(String(file)));
+  const m = /^(.+?)(\.(pc|phone|slow))?\.(glb|gltf)$/i.exec(path.basename(String(file)));
   return m ? { name: m[1].toLowerCase(), tier: (m[3] || 'original').toLowerCase() } : null;
 }
 
 export function lightsFor(tier, passed) {
   if (tier === 'pc') return { pc: passed ? 'green' : 'yellow' };
   if (tier === 'phone') return { mobile: passed ? 'green' : 'yellow' };
+  if (tier === 'slow') return {};
   return { base: 'yellow' };
 }
 

@@ -5,7 +5,7 @@ model (carve, head fitter, outline fit, side rounder, paint, spec script, creatu
 in the recipe, so the next model of its kind starts from it and a self-run loop can try its settings without an agent.
 
     python tools/recipe.py <recipe.json> [--work <dir>] [--settings <settings.json>] [--set tool.--flag=value ...]
-        [--from <step>] [--to <step>] [--timeout 1800] [--dry]
+        [--from <step>] [--to <step>] [--timeout 1800] [--dry] [--keep-work]
 
 Run it with the Python that has bpy (the Blender steps run in it, as `python rig/paint.py -- ...`). The recipe:
 
@@ -47,12 +47,20 @@ outlinefit.json, roundsides.json, layover.json), the settings used and the verdi
 check met with its known fix, the rest named in recipe-run.json's repair.fixes for the self-run), and `limbs` (tools/limbcheck.py, L1059: forearms and hands against
 the art, front and side), added after the export when the recipe leaves it out. Exit 0: built, the layover, the limbs and
 the checks passed. 3: built, a layover bar, a limb reading or a check missed. 1: a step failed (its
-log's last lines are printed). 2: a bad recipe. A script step runs only a .py file inside the recipe's folder."""
+log's last lines are printed). 2: a bad recipe. A script step runs only a .py file inside the recipe's folder.
+
+Clean-up is part of every run (L1225): each step's temporary files go to <work>/tmp, removed when the run ends,
+whatever its verdict. A whole run that built (exit 0 or 3) then keeps only what it made: every model (.glb), the logs,
+recipe-run.json and each step's reports and pictures. The carve, paint and rig working files (.blend, .obj and the
+rest) are removed, and recipe-run.json says how much ("tidied"); a script step's folder is left as it is. A failed run, or a
+part run (--from or --to), keeps its working files so a --from run can carry on from them. --keep-work keeps them
+always."""
 import os
 import sys
 import json
 import time
 import shlex
+import shutil
 import subprocess
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -84,11 +92,12 @@ def die(msg, code=2):
 def parse():
     a = sys.argv[1:]
     if not a or a[0].startswith('--'): print(__doc__); sys.exit(2)
-    o = {'recipe': a[0], 'work': None, 'settings': {}, 'from': None, 'to': None, 'timeout': 1800, 'dry': False}
+    o = {'recipe': a[0], 'work': None, 'settings': {}, 'from': None, 'to': None, 'timeout': 1800, 'dry': False, 'keep': False}
     i = 1
     while i < len(a):
         f = a[i]
         if f == '--dry': o['dry'] = True; i += 1; continue
+        if f == '--keep-work': o['keep'] = True; i += 1; continue
         if i + 1 >= len(a): die('%s needs a value' % f)
         v = a[i + 1]
         if f == '--work': o['work'] = v
@@ -137,6 +146,38 @@ def fill(x, ctx):
     return x
 
 
+BUILT = ('built', 'layover-missed', 'limbs-missed', 'checks-missed')
+WORKING = ('carve', 'makeshape', 'bodystart', 'threefit', 'partstart', 'headfit', 'outlinefit', 'roundsides', 'paint',
+           'creature', 'skel', 'export')
+KEEP = ('.glb', '.json', '.png', '.jpg', '.txt', '.log')
+
+
+def size(path):
+    """Bytes under a file or folder."""
+    if os.path.isfile(path): return os.path.getsize(path)
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs)
+
+
+def tidy(work):
+    """Removes a built run's working files (.blend, .obj and the like) from the working steps' folders and files,
+    keeping every model, log, report and picture (L1225). Returns the files and megabytes removed."""
+    gone, mb = 0, 0.0
+    for name in sorted(os.listdir(work)):
+        p = os.path.join(work, name)
+        step = name.split('-', 1)[-1].split('.', 1)[0].replace('-joints', '')
+        if not (name[:2].isdigit() and step in WORKING): continue
+        if os.path.isfile(p):
+            if not name.endswith(KEEP): mb += size(p); gone += 1; os.remove(p)
+            continue
+        for d, _, fs in os.walk(p):
+            for f in fs:
+                fp = os.path.join(d, f)
+                if not f.endswith(KEEP): mb += os.path.getsize(fp); gone += 1; os.remove(fp)
+        for d, _, _ in sorted(os.walk(p), reverse=True):
+            if not os.listdir(d): os.rmdir(d)
+    return {'files': gone, 'mb': round(mb / 1e6, 1)}
+
+
 def main():
     o = parse()
     rpath = os.path.abspath(o['recipe']); rdir = os.path.dirname(rpath)
@@ -172,6 +213,8 @@ def main():
     state = {'carve': os.path.join(rdir, R['start']['carve']) if R.get('start', {}).get('carve') else None, 'blend': None, 'joints': None, 'glb': None}
     run = {'piece': R['piece'], 'family': R.get('family'), 'recipe': os.path.relpath(rpath, rdir), 'kit': KIT, 'settings': o['settings'], 'steps': [], 'started': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     py = sys.executable
+    tmp = os.path.join(work, 'tmp'); os.makedirs(tmp, exist_ok=True)
+    env = dict(os.environ, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
     verdict = 'built'
     for n, step in enumerate(R['steps'], 1):
         tool = step['tool']; script, bpy_, reads, makes = TOOLS[tool]
@@ -233,7 +276,7 @@ def main():
             t0 = time.time(); log = os.path.join(work, 'logs', '%02d-%s.log' % (n, tool))
             with open(log, 'w') as lf:
                 try:
-                    code = subprocess.run(cmd, cwd=rdir, stdout=lf, stderr=subprocess.STDOUT, timeout=o['timeout']).returncode
+                    code = subprocess.run(cmd, cwd=rdir, stdout=lf, stderr=subprocess.STDOUT, timeout=o['timeout'], env=env).returncode
                 except subprocess.TimeoutExpired:
                     code = 'timeout'
             rec.update({'seconds': round(time.time() - t0, 1), 'exit': code, 'log': os.path.relpath(log, work)})
@@ -260,6 +303,9 @@ def main():
     if rep: run['repair'] = {'changed': rep.get('changed'), 'left': rep.get('left', []), 'fixes': [r for r in rep.get('checks', []) if r.get('fix')]}
     lay = next((s.get('layover') for s in run['steps'] if s.get('layover')), None)
     if lay: run['layover'] = {'views': {k: v['layover'] for k, v in lay['views'].items()}, 'mean': lay.get('mean'), 'fails': lay.get('fails', [])}
+    shutil.rmtree(tmp, ignore_errors=True)
+    if not (o['dry'] or o['keep'] or o['from'] or o['to']) and verdict in BUILT:
+        run['tidied'] = tidy(work)
     run['finished'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     json.dump(run, open(os.path.join(work, 'recipe-run.json'), 'w'), indent=1)
     print('recipe: %s (%s)' % (run['verdict'], os.path.join(work, 'recipe-run.json')))

@@ -8,7 +8,8 @@ their rest length. Any count above zero fails.
 Usage: blender --background --python tools/stretchcheck.py -- model.glb [more.glb ...] [--max 4] [--mesh body]
 
 Flow: import each file, play each action on its armature at six frames, compare evaluated edge lengths with the rest
-lengths, print one line per file (clip:count), exit 1 when any clip has a stretched edge.
+lengths, print one line per file (clip:count), exit 1 when any clip has a stretched edge, 2 when no file has a
+skeleton (the check does not apply).
 Works with: tools/handsolid.py (fixes the usual cause), tools/tiers.sh-style ship runs (run it on every tier).
 """
 
@@ -20,11 +21,15 @@ SAMPLES = 6
 
 
 def stretched(bpy, path, most, prefix):
-    """Import one glTF and return {clip: worst count of stretched edges} over its body meshes."""
+    """Import one glTF and return {clip: worst count of stretched edges} over its body meshes, or None when it has no
+    skeleton, so nothing in it can stretch."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=path)
     sc = bpy.context.scene
-    arm = [o for o in sc.objects if o.type == 'ARMATURE'][0]
+    arms = [o for o in sc.objects if o.type == 'ARMATURE']
+    if not arms:
+        return None
+    arm = arms[0]
     out = {}
     for o in [o for o in sc.objects if o.type == 'MESH' and o.name.startswith(prefix)]:
         rest = np.array([v.co[:] for v in o.data.vertices])
@@ -55,10 +60,18 @@ def main():
     prefix = a[a.index('--mesh') + 1] if '--mesh' in a else 'body'
     files = [f for i, f in enumerate(a) if not f.startswith('--') and (i == 0 or a[i - 1] not in ('--max', '--mesh'))]
     bad = 0
+    bare = 0
     for f in files:
         res = stretched(bpy, f, most, prefix)
+        if res is None:
+            bare += 1
+            print('stretch', f.split('/')[-1], 'no skeleton')
+            continue
         bad += sum(res.values())
         print('stretch', f.split('/')[-1], ' '.join('%s:%d' % kv for kv in sorted(res.items())))
+    if bare == len(files):
+        print('stretchcheck: does not apply: no skeleton, so nothing moves or stretches')
+        sys.exit(2)
     print('stretchcheck: %s' % ('pass' if bad == 0 else 'FAIL, %d stretched edges' % bad))
     sys.exit(1 if bad else 0)
 
