@@ -369,12 +369,13 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-/// The last line a check printed that has words on it: what the person reads.
+/// The last line a check printed that has words on it: what the person reads. Blender's own notes ("INFO: glTF
+/// import finished in 0.06s") are passed over, as they can come after the check's verdict.
 pub fn last_line(out: &str) -> String {
     out.lines()
         .rev()
         .map(str::trim)
-        .find(|l| !l.is_empty())
+        .find(|l| !l.is_empty() && !l.starts_with("INFO:"))
         .unwrap_or("")
         .chars()
         .take(300)
@@ -1177,6 +1178,11 @@ mod tests {
         };
         assert_eq!(crash.verdict(), "error");
         assert_eq!(crash.said(), "KeyError: 'a'");
+        assert_eq!(
+            last_line("limbs: the left arm is 12% short\nINFO: glTF import finished in 0.06s\n"),
+            "limbs: the left arm is 12% short",
+            "Blender's notes never hide the verdict"
+        );
         let fault = Ran {
             code: Some(3),
             out: "limbcheck: FAIL: 10 of 18\n".into(),
