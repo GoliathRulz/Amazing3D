@@ -237,7 +237,8 @@ does not apply, on its files as they are now.
    type the full path of its python program and press Set up again.
 2. To keep the 1.2 GB off your system drive, type the full path of a folder, for example `D:\Tools`, in
    **Folder for the model tools**. The app makes the folder if it is not there yet, and its own folder, `Amazing3D
-   model tools`, inside it, and keeps its temporary files there too. Leave it empty to use the app's data folder.
+   model tools`, inside it, and keeps its temporary files there too. They are removed when each check or job ends.
+   Leave it empty to use the app's data folder.
 3. Wait a few minutes. Every file is checked against the fingerprint (SHA-256) written into the app before it is used.
 
 You should see: "Model tools are set up", with the Python and Blender versions and the folder they are in. To move

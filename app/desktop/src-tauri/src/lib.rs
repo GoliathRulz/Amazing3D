@@ -7,9 +7,9 @@
 //! (daily, or on Check now) and for the security scan (weekly, or on Scan now), both switchable off, and only to the
 //! fixed addresses in updates.rs and tauri.conf.json. Nothing installs without the person's Install now.
 //! Works with: serve.rs, updates.rs, app/shell/shell.js (the commands below), capabilities/shell.json.
-//! Flow: run() starts Tauri: setup() makes the data folders, empties the Bin of expired models, reopens the remembered
-//! windows and starts the timer; the bar's commands below answer through state_of(); the timer runs the daily check and
-//! weekly scan when switched on.
+//! Flow: run() starts Tauri: setup() makes the data folders, empties the Bin of expired models, tidies what old runs
+//! left, reopens the remembered windows and starts the timer; the bar's commands below answer through state_of(); the
+//! timer runs the daily check and weekly scan when switched on.
 
 mod ai;
 mod learn;
@@ -1023,6 +1023,13 @@ pub fn run() {
                 tools_busy: AtomicBool::new(false),
                 bin_token: fresh_token(),
             });
+            // before anything runs, what an earlier run left and no longer needs goes
+            {
+                let a = app.state::<App>();
+                tools_of(&a).tidy();
+                shape_of(&a).tidy();
+                updates::tidy_rules(&a.paths);
+            }
             for l in &windows {
                 open_window(app.handle(), l)?;
             }

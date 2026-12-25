@@ -522,7 +522,30 @@ pub async fn install_rules(paths: &Paths, version: &str, ua: &str) -> Result<(),
     paths.change_settings(|s| {
         s["rulesPrevious"] = json!(from);
         s["rules"] = json!(version);
-    })
+    })?;
+    tidy_rules(paths);
+    Ok(())
+}
+
+/// Keeps only the rules packs the app can use: the one in use and the one Roll back returns to. Older installed packs
+/// and a half-written download a crash left (v<version>.incoming) are removed. The pack the app carries is never in
+/// this folder. Called after every rules install and when the app starts.
+pub fn tidy_rules(paths: &Paths) {
+    let keep: Vec<String> = [Some(paths.active_rules().0), rules_rollback_target(paths)]
+        .into_iter()
+        .flatten()
+        .map(|v| format!("v{v}"))
+        .collect();
+    for e in std::fs::read_dir(paths.data.join("rules"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.path().is_dir() && name.starts_with('v') && !keep.contains(&name) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// The rules version Roll back would return to (the one in use before the last rules install), or None.
@@ -744,6 +767,36 @@ mod tests {
             None,
             "a record that could not be read is a finding"
         );
+    }
+
+    #[test]
+    fn only_the_rules_in_use_and_the_one_to_go_back_to_are_kept() {
+        let d = std::env::temp_dir().join(format!("a3d-tidy-rules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let bundle = d.join("bundle");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join("VERSION.json"), r#"{"rules":"1.0.0"}"#).unwrap();
+        let p = Paths {
+            bundle,
+            data: d.join("data"),
+        };
+        for v in ["v1.1.0", "v1.2.0", "v1.3.0", "v1.4.0.incoming"] {
+            let r = p.data.join("rules").join(v).join("amazing3d");
+            std::fs::create_dir_all(&r).unwrap();
+            std::fs::write(r.join("rules.json"), "{}").unwrap();
+        }
+        p.write("settings.json", &json!({ "rules": "1.3.0", "rulesPrevious": "1.2.0" }))
+            .unwrap();
+        tidy_rules(&p);
+        let mut left: Vec<String> = std::fs::read_dir(p.data.join("rules"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["v1.2.0", "v1.3.0"]);
+        assert_eq!(p.active_rules().0, "1.3.0");
+        assert_eq!(rules_rollback_target(&p).as_deref(), Some("1.2.0"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
