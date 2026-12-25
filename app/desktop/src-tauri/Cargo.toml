@@ -58,6 +58,8 @@ strip = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
+# the WebView2 types, to close a pop-out's whole window when its page asks to close (the same version wry uses)
+webview2-com = "0.39"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

@@ -782,10 +782,39 @@ fn pop_window(
         .title("Amazing3D")
         .build();
     match built {
-        Ok(window) => NewWindowResponse::Create { window },
+        Ok(window) => {
+            close_with_page(&window);
+            NewWindowResponse::Create { window }
+        }
         Err(_) => NewWindowResponse::Deny,
     }
 }
+
+/// Closes a pop-out's whole window when its page asks to close (Put back calls window.close()). On Windows the webview
+/// answers that by destroying only its own part, which left the window frame open, so the app closes the window too.
+#[cfg(windows)]
+fn close_with_page(w: &tauri::WebviewWindow) {
+    use webview2_com::WindowCloseRequestedEventHandler;
+    let win = w.clone();
+    let _ = w.with_webview(move |pv| {
+        // SAFETY: the WebView2 calls are made on the main thread, where with_webview runs this, on a live webview
+        unsafe {
+            let Ok(core) = pv.controller().CoreWebView2() else {
+                return;
+            };
+            let close = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                let _ = win.close();
+                Ok(())
+            }));
+            let mut token = 0i64;
+            let _ = core.add_WindowCloseRequested(&close, &mut token);
+        }
+    });
+}
+
+/// Elsewhere the webview closes the whole window itself, so nothing more is needed.
+#[cfg(not(windows))]
+fn close_with_page(_w: &tauri::WebviewWindow) {}
 
 /// Whether only pop-out windows are left open: they belong to a window that has closed, so they go too.
 fn only_pop_outs_left(labels: &[String]) -> bool {
