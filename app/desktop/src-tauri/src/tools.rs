@@ -369,17 +369,30 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-/// The last line a check printed that has words on it: what the person reads. Blender's own notes ("INFO: glTF
-/// import finished in 0.06s") are passed over, as they can come after the check's verdict.
+/// The last line a check printed that has words on it: what the person reads. Blender's own notes ("05:14:08 |
+/// INFO: glTF import finished in 0.06s", with or without its time) are passed over, as they can come after the check's
+/// verdict.
 pub fn last_line(out: &str) -> String {
     out.lines()
         .rev()
         .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with("INFO:"))
+        .find(|l| !l.is_empty() && !blender_note(l))
         .unwrap_or("")
         .chars()
         .take(300)
         .collect()
+}
+
+/// Whether a line is one of Blender's own notes: "INFO: ...", or a time and "| INFO: ...".
+fn blender_note(l: &str) -> bool {
+    let rest = l.split_once(" | ").map_or(l, |(time, rest)| {
+        if time.bytes().all(|b| b.is_ascii_digit() || b == b':' || b == b'.') {
+            rest
+        } else {
+            l
+        }
+    });
+    rest.starts_with("INFO:")
 }
 
 /// What an exit code means for a check: pass, fault, n/a (does not apply) or error.
@@ -1182,6 +1195,16 @@ mod tests {
             last_line("limbs: the left arm is 12% short\nINFO: glTF import finished in 0.06s\n"),
             "limbs: the left arm is 12% short",
             "Blender's notes never hide the verdict"
+        );
+        assert_eq!(
+            last_line("limbs: fine\n05:14:08 | INFO: glTF import finished in 0.06s\n"),
+            "limbs: fine",
+            "a timed Blender note is passed over too"
+        );
+        assert_eq!(
+            last_line("a | INFO: kept"),
+            "a | INFO: kept",
+            "only a time before the bar makes it a note"
         );
         let fault = Ran {
             code: Some(3),
