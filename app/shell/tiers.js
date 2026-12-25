@@ -32,6 +32,8 @@ const STEPS = [
   { body: 0.005, skin: 0.00125, detail: 0, face: 'thinned' },
   { body: 0.0075, skin: 0.0019, detail: 0.0003, face: 'thinned' },
 ];
+// The last resort when no step fits: the body may move by up to 4 in 100 of the model's size; the face stays as built.
+const ROUGH = { body: 0.04, skin: 0, detail: 0 };
 // The eyes and the layers laid on them, cut for no version.
 const EYE = /^(shape_)?eye(ball)?s?\d*[._]?[LR]?(_(iris|irisring|pupil|shine))?$|iris|pupil/i;
 // How much a changed normal or texture place counts against a changed shape.
@@ -237,11 +239,20 @@ export async function makeTier(bytes, limit) {
     for (const p of parts) if (p.cut.length !== p.index.length) store(glb, p);
     return { bytes: writeGlb(glb), before, after, face: has ? step.face : 'none' };
   }
+  // No step keeps every cut out of sight: cut the body harder, only as hard as the limit needs, the face kept as
+  // built, and say so, so the person looks at it before using it instead of meeting a dead end.
+  const rough = { body: ROUGH.body * size, skin: ROUGH.skin * size, detail: ROUGH.detail * size };
+  least = Math.min(least, cutAll(parts, rough, 1));
+  if (least <= limit) {
+    const after = smallest(parts, rough, limit);
+    for (const p of parts) if (p.cut.length !== p.index.length) store(glb, p);
+    return { bytes: writeGlb(glb), before, after, face: 'rough' };
+  }
   throw new Error(
     'It cannot go under ' +
       limit.toLocaleString('en-US') +
       ' triangles without the cuts showing (' +
       least.toLocaleString('en-US') +
-      ' is the least). Make this version by hand.',
+      ' is the least, even with the body cut hard, because the face, eyes and joins are kept). Make this version by hand.',
   );
 }

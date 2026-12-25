@@ -698,7 +698,8 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
 });
 
 // Builds a .glb figure: a dense round body and a head on a head bone, each a ball of rows by rows squares.
-function figure(rows) {
+// bump: how far the body's skin rises and falls, as a share of its width (0 for a smooth ball).
+function figure(rows, bump = 0) {
   const place = [];
   const index = [];
   const joints = [];
@@ -712,7 +713,8 @@ function figure(rows) {
       for (let j = 0; j <= rows; j++) {
         const a = (Math.PI * i) / rows;
         const b = (2 * Math.PI * j) / rows;
-        place.push(wide * Math.sin(a) * Math.cos(b), up + wide * Math.cos(a), wide * Math.sin(a) * Math.sin(b));
+        const r = wide * (1 + (bone === 0 ? bump * Math.sin(i * 7.3 + j * 3.1) * Math.sin(j * 5.7) : 0));
+        place.push(r * Math.sin(a) * Math.cos(b), up + r * Math.cos(a), r * Math.sin(a) * Math.sin(b));
         joints.push(bone, 0, 0, 0);
         pulls.push(1, 0, 0, 0);
         if (i < rows && j < rows) {
@@ -798,6 +800,15 @@ test('tiers: a lighter version is under its limit, a sound file, and keeps the f
   const phone = await makeTier(whole, 8000);
   assert.equal(phone.face, 'thinned');
   assert.ok(facts(phone.bytes).all <= 8000);
+  // a bumpy body no gentle step brings under the limit is cut harder and said to be, never a dead end
+  // (a raw made shape: one bumpy skin with no head bone)
+  const bumpy = Buffer.from(figure(80, 0.05));
+  bumpy.write('"name":"hxad"', bumpy.indexOf('"name":"head"'));
+  const rough = await makeTier(new Uint8Array(bumpy), 4000);
+  assert.equal(rough.face, 'rough');
+  assert.ok(facts(rough.bytes).all <= 4000 && facts(rough.bytes).all > 3000, 'cut to the limit');
+  // with a head, the face is never thinned to make the rough cut: too small for a kept head is still refused
+  await assert.rejects(makeTier(figure(80, 0.05), 4000), /cannot go under 4,000 triangles/);
   await assert.rejects(makeTier(whole, 20), /cannot go under 20 triangles/);
   await assert.rejects(makeTier(new Uint8Array(40), 20), /not a glTF 2.0/);
   await assert.rejects(makeTier(whole.subarray(0, whole.length - 400), 9000), /cut short/);
