@@ -2,6 +2,18 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.12.0 (2026-12-25)
+
+- Rules from Character Rig Kit commit fe4bbeb: 1104 rules (from 1097): every model ships a Slow version for slow devices
+  that saves bytes, never the face (S46, L1226); every production step cleans up after itself (S47, L1225); a face
+  check fails on a blank shot (L1227); posing a model hundreds of times runs a slice a frame (L1223); a check that needs
+  a skeleton says it does not apply to a model without one (L1224); what hangs free in the side view is as wide as it
+  is deep (L1270).
+- `kit/tools/carve.py` takes `--loose` and `--loose-tall` (off by default), and `kit/tools/ownshape.py` passes
+  `--loose`, so a hanging braid tip no longer leaves a flat disc: the two go together. `kit/tools/recipe.py` cleans up
+  after every run; `checks/limbcheck.py`, `checks/stretchcheck.py`, `checks/glbcheck.mjs` and `checks/tracker.mjs`
+  follow the new rules.
+
 ## 1.11.0 (2026-12-25)
 
 - The studio's Brushes panel (`amazing3d/studio/brushes.js`, `studio/paint.js`, `sculpt.mjs`, `parts.mjs`, new): sculpt

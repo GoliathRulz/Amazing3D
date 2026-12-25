@@ -25,11 +25,12 @@ export function tierOf(rel) {
   const parts = rel.toLowerCase().split(/[\\/]/);
   const name = parts.pop();
   const has = (t) => parts.includes(t) || new RegExp('(^|[._-])' + t + '([._-]|$)').test(name.replace(/\.glb$/, ''));
-  return has('phone') ? 'phone' : has('pc') ? 'pc' : 'original';
+  return has('slow') ? 'slow' : has('phone') ? 'phone' : has('pc') ? 'pc' : 'original';
 }
 
 export function pack(root, opts = {}) {
-  const caps = { pc: opts.pc || 60000, phone: opts.phone || 20000 };
+  const caps = { pc: opts.pc || 60000, phone: opts.phone || 20000, slow: opts.slow || opts.phone || 20000 };
+  const slowBytes = opts.slowBytes || 2000000;
   const outfitDir = (opts.outfits || 'outfits').toLowerCase();
   const files = glbs(root).map((rel) => {
     const abs = path.join(root, rel);
@@ -56,8 +57,11 @@ export function pack(root, opts = {}) {
   });
   const fails = [];
   for (const f of files) for (const x of f.fails) fails.push(f.file + ': ' + x);
+  for (const f of files)
+    if (f.tier === 'slow' && f.bytes > slowBytes)
+      fails.push(f.file + ': slow file ' + f.bytes + ' bytes over ' + slowBytes);
   const tiers = {};
-  for (const t of ['original', 'pc', 'phone']) {
+  for (const t of ['original', 'pc', 'phone', 'slow']) {
     const body = files.filter((f) => f.tier === t && f.role === 'body'),
       wear = files.filter((f) => f.tier === t && f.role === 'outfit');
     if (!body.length && !wear.length) continue;
@@ -131,16 +135,22 @@ export function selfTest() {
     tierOf('merc.phone.glb') === 'phone' && tierOf('merc.pc.glb') === 'pc' && tierOf('merc.glb') === 'original',
   );
   t('a word that only holds pc is not pc', tierOf('npcs/epic.glb') === 'original');
+  t('slow by name and folder', tierOf('merc.slow.glb') === 'slow' && tierOf('Slow/merc.glb') === 'slow');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'a3dpack-'));
   try {
     fs.mkdirSync(path.join(dir, 'outfits'));
     writeGlb(path.join(dir, 'body.phone.glb'), tinyModel({ tris: 15000 }));
     writeGlb(path.join(dir, 'outfits', 'coat.phone.glb'), tinyModel({ tris: 6000 }));
+    writeGlb(path.join(dir, 'body.slow.glb'), tinyModel({ tris: 21000 }));
     const m = pack(dir, {});
-    t('every file hashed', m.files.length === 2 && m.files.every((f) => /^[0-9a-f]{64}$/.test(f.sha256)));
+    t('every file hashed', m.files.length === 3 && m.files.every((f) => /^[0-9a-f]{64}$/.test(f.sha256)));
     t(
       'dressed phone over 20000 fails',
       m.fails.some((f) => f.startsWith('phone: dressed figure 21000')),
+    );
+    t(
+      'slow over 20000 fails',
+      m.fails.some((f) => f.startsWith('slow: dressed figure 21000')),
     );
     t('never called done', m.verdict.startsWith('PROTOTYPE') && m.checksNotRun.length === NOT_RUN.length);
   } finally {
@@ -163,10 +173,12 @@ function main(argv) {
     const i = argv.indexOf(k);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const root = argv.find((a, i) => !a.startsWith('--') && !(i > 0 && /^--(kind|pc|phone|outfits)$/.test(argv[i - 1])));
+  const root = argv.find(
+    (a, i) => !a.startsWith('--') && !(i > 0 && /^--(kind|pc|phone|slow|slow-bytes|outfits)$/.test(argv[i - 1])),
+  );
   if (!root || !fs.existsSync(root)) {
     console.error(
-      'usage: node tools/a3dpack.mjs <folder> [--kind character] [--pc N] [--phone N] [--outfits dir] [--write] [--json]',
+      'usage: node tools/a3dpack.mjs <folder> [--kind character] [--pc N] [--phone N] [--slow N] [--slow-bytes B] [--outfits dir] [--write] [--json]',
     );
     process.exit(2);
   }
@@ -174,6 +186,8 @@ function main(argv) {
     kind: arg('--kind'),
     pc: +arg('--pc') || 0,
     phone: +arg('--phone') || 0,
+    slow: +arg('--slow') || 0,
+    slowBytes: +arg('--slow-bytes') || 0,
     outfits: arg('--outfits'),
   });
   if (argv.includes('--write'))

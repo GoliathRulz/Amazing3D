@@ -33,7 +33,9 @@ for o in list(sc.objects):
     if o in shapes_ or (o.type == 'MESH' and HIDE and re.search(HIDE, o.name)): bpy.data.objects.remove(o, do_unlink=True)
 bpy.context.view_layer.update()
 arm = next((o for o in sc.objects if o.type == 'ARMATURE'), None)
-if arm is None: raise SystemExit('limbcheck: no skeleton in ' + src)
+if arm is None:
+    print('limbcheck: does not apply: no skeleton in ' + src)
+    sys.exit(2)
 B = {b.name: (arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local) for b in arm.data.bones}
 dg = bpy.context.evaluated_depsgraph_get(); lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
 for o in sc.objects:

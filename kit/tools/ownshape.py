@@ -36,13 +36,14 @@ import threefit as tf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CUT = ['--limb', '1.4', '--sigma', '1.4']
+TIDY = ['--loose', '1.5']
 CUT_SECONDS = 900
 
 
-def cut(art, height, side_faces, folder):
+def cut(art, height, side_faces, folder, more=()):
     """Cuts a shape out of the three outlines with tools/carve.py; returns its points and faces, or None and why not."""
     args = [sys.executable, os.path.join(HERE, 'carve.py'), art['front'], art['side'], art['back'], folder]
-    args += ['--height', str(height), '--side-faces', side_faces, *CUT]
+    args += ['--height', str(height), '--side-faces', side_faces, *CUT, *more]
     said = subprocess.run(args, capture_output=True, text=True, timeout=CUT_SECONDS)
     if said.returncode:
         return None, (said.stderr.strip().splitlines() or ['no reason given'])[-1][:200]
@@ -106,6 +107,14 @@ def tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
     return rows, faults
 
 
+def tidy(row, art, height, side_faces):
+    """Cuts the outlines again with no hanging discs, in place of the cut chosen on; a fault changes nothing."""
+    with tempfile.TemporaryDirectory(prefix='ownshape-') as work:
+        made, _ = cut(art, height, side_faces, os.path.join(work, 'cut'), TIDY)
+    if made:
+        row.update(bulk(*made, height), mesh=made, over=covers(*made, tf.read_art(art, side_faces)))
+
+
 def write(folder, mesh):
     """Writes the shape as carve.obj for the kit's tools and shape.glb for the app."""
     os.makedirs(folder, exist_ok=True)
@@ -137,6 +146,9 @@ def main():
         print('ownshape: no shape could be made: ' + '; '.join(faults), file=sys.stderr)
         sys.exit(2)
     place, proof = ex.choose(rows, ex.read([ex.SEED, *o.lessons]))
+    for r in rows:
+        if r['way'] == 'cut':
+            tidy(r, art, o.height, o.side_faces)
     kept = rows[place]
     write(o.out, kept['mesh'])
     for i, r in enumerate(rows):
