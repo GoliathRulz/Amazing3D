@@ -1036,6 +1036,16 @@
         $('mc-msg').textContent = err(e);
       });
   };
+  // The studio is told it runs in the app (same origin only), so its Fit to Art and Queue offer this Models window,
+  // and asking for it opens it.
+  const studio = $('studio');
+  const tellStudio = () => studio.contentWindow && studio.contentWindow.postMessage({ a3d: 'app' }, location.origin);
+  studio.addEventListener('load', tellStudio);
+  tellStudio();
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== studio.contentWindow || ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.a3d === 'open-models' && !$('d-models').open) $('b-models').onclick();
+  });
   $('m-open').onclick = async () => {
     try {
       await api.openProject();
