@@ -3,6 +3,12 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.8 (2026-12-25)
+
+- Fixes a freeze: if Amazing3D was closed while a pane was popped out, the next pop out after starting again froze the
+  whole app. Popped-out windows no longer have their place saved, so this cannot happen, and a saved place left by an
+  earlier version is passed over. A popped-out window now opens where the page puts it each time.
+
 ## 1.10.7 (2026-12-25)
 
 - Amazing3D now cleans up after itself. Each check, Rig it and Paint it removes its temporary files when it ends,

@@ -816,6 +816,12 @@ fn close_with_page(w: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 fn close_with_page(_w: &tauri::WebviewWindow) {}
 
+/// Whether a window's place and size are saved and restored: every window but a pop-out. Restoring a saved pop-out
+/// froze the app on the first pop out after a start; a pop-out opens where the page asks instead.
+fn remembers_place(label: &str) -> bool {
+    !label.starts_with("pop-")
+}
+
 /// Whether only pop-out windows are left open: they belong to a window that has closed, so they go too.
 fn only_pop_outs_left(labels: &[String]) -> bool {
     !labels.is_empty() && labels.iter().all(|l| l.starts_with("pop-"))
@@ -973,7 +979,12 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // pop-out windows are left out: restoring a saved pop-out's place froze the app on the next pop out (1.10.8)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filter(remembers_place)
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("a3d", |ctx, request| {
@@ -1129,6 +1140,15 @@ mod tests {
             !super::only_pop_outs_left(&[]),
             "nothing left is the app closing, not pop-outs to close"
         );
+    }
+
+    #[test]
+    fn a_pop_outs_place_is_never_saved_or_restored() {
+        // a saved pop-out place froze the next pop out after a start (1.10.4: 4 of 4 with one saved, 0 of 4 clean)
+        assert!(!super::remembers_place("pop-1"));
+        assert!(!super::remembers_place("pop-12"));
+        assert!(super::remembers_place("main"));
+        assert!(super::remembers_place("w-2"));
     }
 
     #[test]
