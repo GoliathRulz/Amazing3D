@@ -7,13 +7,18 @@ number of eyes must be the art's. The record beside the model carries the file's
 build counts for nothing.
 
 Usage: python3 tools/eyegate.py model.glb [model.pc.glb model.phone.glb] --art front.png --outline eyes.json
-           [--proj proj.json] [--py blender-python] [--looked picture.png "what the picture shows"]
+           [--proj proj.json] [--py blender-python] [--looked picture.png "what the picture shows"] [--worn MESH[,MESH]]
+       python3 tools/eyegate.py model.glb --side side.png --faces left|right --outline eyes.json [--proj proj.json]
        python3 tools/eyegate.py model.glb --none "why the art has no eyes"
        python3 tools/eyegate.py --self-test
   --art      the ORIGINAL straight front painting, eyes still drawn in (never the copy with its eyes painted out)
   --outline  {"eyes": [[[x, y], ...], ...]}: each eye traced whole on that painting, its white included, in its pixels
+  --side     an animal with its eyes on the sides of its head (a horse): the painting seen from the side it faces to in
+             the picture. Each eye is judged from its own side, the far one on the mirrored painting; both must pass
   --looked   a close-up and what it shows, for a glow or a glossy rim that is no eye: it answers one of the two paint
              signs (the skin round an eye, or the front view), never both at once and never a second eye further out
+  --worn     worn pieces beside an eye, by name (a bridle): the paint is judged with them taken off, so a brown strap on
+             a white coat is not read as eye white. The eye's shape is still judged with them on, and the record names them
   Needs numpy, Pillow and Blender's python (bpy), as the two checks it runs do.
 
 Flow: run tools/eyepaint.py on each file (paint, and the seen part of each eye), lay that part on the outline with
@@ -29,6 +34,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+from wornoff import take_off
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -86,6 +93,57 @@ def run(cmd):
     return p.returncode, p.stdout
 
 
+def mirrored(art, outline, proj, folder):
+    """Write the mirror image of a side painting, its eye outline and its placing, and return the three paths."""
+    from PIL import Image, ImageOps
+
+    im = Image.open(art)
+    out = [os.path.join(folder, n) for n in ('art.png', 'eyes.json', 'proj.json')]
+    ImageOps.mirror(im).save(out[0])
+    eyes = [[[im.width - x, y] for x, y in e] for e in json.load(open(outline))['eyes']]
+    with open(out[1], 'w', encoding='utf-8') as f:
+        json.dump({'eyes': eyes}, f)
+    if not proj:
+        return out[0], out[1], None
+    place = json.load(open(proj))['front']
+    with open(out[2], 'w', encoding='utf-8') as f:
+        json.dump({'front': [place[0], im.width - place[1], *place[2:]]}, f)
+    return out
+
+
+def views(a, opt, mirror=None):
+    """Return each view to judge: its eyepaint words, art, outline and placing. One from the front, two for --side."""
+    here = (opt('--side') or opt('--art'), opt('--outline'), opt('--proj'))
+    if '--side' not in a:
+        return [([], *here)]
+    other = 'left' if opt('--faces') == 'right' else 'right'
+    return [
+        (['--from', opt('--faces')], *here),
+        (['--from', other], *(mirror(*here) if mirror else mirrored(*here, tempfile.mkdtemp()))),
+    ]
+
+
+def refused(worn):
+    """Return whether taking these pieces off a tiny made-up model is refused."""
+    size = {'body': 90, 'bridle': 9, 'eye_L': 9}
+    j = {
+        'nodes': [{'name': k, 'mesh': i} for i, k in enumerate(size)],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': i}}]} for i in range(len(size))],
+        'accessors': [{'count': n} for n in size.values()],
+    }
+    text, folder = json.dumps(j).encode(), tempfile.mkdtemp()
+    text += b' ' * (-len(text) % 4)
+    made, out = os.path.join(folder, 'a.glb'), os.path.join(folder, 'b.glb')
+    with open(made, 'wb') as f:
+        f.write(b'glTF' + (2).to_bytes(4, 'little') + (20 + len(text)).to_bytes(4, 'little'))
+        f.write(len(text).to_bytes(4, 'little') + b'JSON' + text)
+    try:
+        take_off(made, out, worn)
+    except ValueError:
+        return True
+    return sorted(set(size) - set(worn)) != sorted(eye_parts(out) + ['body'])
+
+
 def self_test():
     """Hold the strict reading: each answer the checks let through must fail here, and a clean one must pass."""
     ring = 'eyepaint: a.glb: pass (eye1: 0.0% of 90 ring points look; eye2: 0.1% of 88 ring points look)'
@@ -108,8 +166,20 @@ def self_test():
         ('a crash fails', read_paint(1, '', 2, False)),
         ('a clean shape answer passes', not read_shape(0, shape, 2)),
         ('an eye with no spot in the art fails', read_shape(0, lost, 2)),
+        ('an eye is never worn', refused(['eye_L'])),
+        ('the body is never worn', refused(['body'])),
+        ('a name the model lacks is refused', refused(['hat'])),
+        ('a strap comes off', not refused(['bridle'])),
         ('no eyes measured fails', read_shape(0, '{"eyes": 0, "fails": []}', 2)),
         ('a shape crash fails', read_shape(1, '', 2)),
+    ]
+    both = lambda k: {'--side': 's.png', '--faces': 'right', '--outline': 'e.json'}.get(k)
+    one = lambda k: {'--art': 'f.png', '--outline': 'e.json'}.get(k)
+    pair = views(['--side'], both, lambda *here: ('m.png', 'm.json', None))
+    tests += [
+        ('a front painting is judged once, from the front', views([], one) == [([], 'f.png', 'e.json', None)]),
+        ('a side painting judges both sides', [v[0] for v in pair] == [['--from', 'right'], ['--from', 'left']]),
+        ('the far side is judged on the mirrored painting', [v[1] for v in pair] == ['s.png', 'm.png']),
     ]
     bad = [name for name, ok in tests if not ok]
     print('eyegate: self-test ' + ('passes' if not bad else 'FAILS: ' + '; '.join(bad)))
@@ -126,7 +196,7 @@ def main(a):
         return a[a.index(k) + 1] if k in a else None
 
     files = [f for f in a if re.search(r'\.(glb|gltf)$', f)]
-    art, none, outline, looked = opt('--art'), opt('--none'), opt('--outline'), None
+    art, none, outline, looked = opt('--side') or opt('--art'), opt('--none'), opt('--outline'), None
     want = len(json.load(open(outline))['eyes']) if outline else 0
     if '--looked' in a:
         i = a.index('--looked')
@@ -139,7 +209,10 @@ def main(a):
             'usage: python3 tools/eyegate.py model.glb ... --art front.png --outline eyes.json | --none "why the art has no eyes"'
         )
         return 2
-    worst = 0
+    if '--side' in a and opt('--faces') not in ('left', 'right'):
+        print('eyegate: --side needs --faces left or right, the way the painting faces')
+        return 2
+    worst, worn = 0, (opt('--worn') or '').split(',') if '--worn' in a else []
     for f in files:
         rec = {'sha256': hashlib.sha256(open(f, 'rb').read()).hexdigest(), 'eyes': want, 'fails': []}
         if none is not None:
@@ -147,24 +220,29 @@ def main(a):
             if eye_parts(f):
                 rec['fails'].append('--none was given, but the model has eyes: ' + ', '.join(eye_parts(f)[:4]))
         else:
-            seen = os.path.join(tempfile.mkdtemp(), 'seen.npz')
-            code, text = run(
-                [opt('--py') or sys.executable, os.path.join(HERE, 'eyepaint.py'), '--', f, '--visible', seen]
-            )
-            rec['fails'] += read_paint(code, text, want, looked)
-            proj = ['--proj', opt('--proj')] if opt('--proj') else []
-            cmd = [
-                sys.executable,
-                os.path.join(HERE, 'eyeart.py'),
-                '--visible',
-                seen,
-                '--art',
-                art,
-                '--outline',
-                outline,
-            ]
-            code, text = run(cmd + proj + ['--png', re.sub(r'\.(glb|gltf)$', '.eyes.png', f)])
-            rec['fails'] += read_shape(code, text, want)
+            bare = f
+            if worn:
+                bare, rec['worn'] = os.path.join(tempfile.mkdtemp(), 'bare.glb'), worn
+                try:
+                    take_off(f, bare, worn)
+                except ValueError as e:
+                    print('eyegate: %s: %s' % (os.path.basename(f), e))
+                    return 2
+            for words, pic, trace, place in views(a, opt):
+                seen = os.path.join(tempfile.mkdtemp(), 'seen.npz')
+                paint = [opt('--py') or sys.executable, os.path.join(HERE, 'eyepaint.py'), '--', f, '--visible', seen]
+                code, text = run(paint + words)
+                if worn:
+                    code, text = run([bare if p == f else p for p in paint[:-2]] + words)
+                side = ' '.join(words[1:] + ['side: ']) if words else ''
+                rec['fails'] += [side + why for why in read_paint(code, text, want, looked)]
+                shape = [sys.executable, os.path.join(HERE, 'eyeart.py'), '--visible', seen, '--art', pic]
+                shape += ['--outline', trace] + (['--proj', place] if place else [])
+                png = re.sub(r'\.(glb|gltf)$', ('.' + words[1] if words else '') + '.eyes.png', f)
+                code, text = run(shape + ['--png', png])
+                rec['fails'] += [side + why for why in read_shape(code, text, want)]
+            if '--side' in a:
+                rec['seen'] = 'each eye from its own side'
             rec['art'] = {'file': os.path.basename(art), 'sha256': hashlib.sha256(open(art, 'rb').read()).hexdigest()}
             if looked:
                 rec['looked'] = looked

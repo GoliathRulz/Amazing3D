@@ -30,6 +30,10 @@ import { bakeFall } from './damage-world.mjs';
 const ENGINE = new URL('./engine/rapier3d.min.js.gz', import.meta.url);
 // The ways a part may be knocked off, as [out, along]: one is picked by the machine's seed, so two never fall alike.
 const BLOWS = [[1, 0.2], [0.8, -0.6]];
+// A part at the machine's nose or tail comes off that way, clear of the body, a little to one side or the other.
+const END_BLOWS = [[0.3, 1], [-0.45, 1]];
+// How near the middle line, and how far from the middle, such a part stands, in metres.
+const END_ASIDE = 0.15, END_ALONG = 0.75;
 // A wheel rolls off along its own track, a little outward, fore or aft.
 const WHEEL_BLOWS = [[0.35, 1], [0.7, 1]];
 
@@ -47,7 +51,9 @@ export function bakeAll(RAPIER, spec) {
   for (const p of spec.parts) {
     if (p.kind === 'body') continue;
     const side = p.pivot[0] >= 0 ? 1 : -1, end = p.pivot[2] >= 0 ? 1 : -1;
-    falls[p.id] = (p.kind === 'wheel' ? WHEEL_BLOWS.map(([x, z]) => [x * side, z * end]) : BLOWS.map(([x, z]) => [x * side, z])).map((dir) => bakeFall(RAPIER, spec, p.id, dir));
+    const atEnd = Math.abs(p.pivot[0]) < END_ASIDE && Math.abs(p.pivot[2]) > END_ALONG;
+    if (p.blows) { falls[p.id] = p.blows.map((dir) => bakeFall(RAPIER, spec, p.id, dir)); continue; }
+    falls[p.id] = (p.kind === 'wheel' || atEnd ? (atEnd ? END_BLOWS : WHEEL_BLOWS).map(([x, z]) => [x * side, z * end]) : BLOWS.map(([x, z]) => [x * side, z])).map((dir) => bakeFall(RAPIER, spec, p.id, dir));
   }
   return falls;
 }

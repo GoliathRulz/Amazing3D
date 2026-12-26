@@ -447,13 +447,15 @@ if A.link:
         sl_ = boxes_[c_ - 1]; pc_ = solid_[sl_] == c_; a_, b_ = pc_.any(1), pc_.any(0)
         new_ = max((a_ & ~fr_[sl_[0], sl_[2]]).sum() / a_.sum(), (b_ & ~sd_[sl_[1], sl_[2]]).sum() / b_.sum())
         if new_ < 0.5: continue
-        wide_ = tuple(slice(max(0, s_.start - reach_), s_.stop + reach_) for s_ in sl_); lab_ = solid_[wide_]; way_ = raw_[wide_] | (lab_ == c_) | (lab_ == main_)
-        step_ = np.full(lab_.shape, -1, np.int32); now_ = lab_ == c_; step_[now_] = 0; hit_ = None
-        for k_ in range(1, reach_ + 1):
-            nxt_ = ndimage.binary_dilation(now_, ball_) & way_ & (step_ < 0)
-            if not nxt_.any(): break
-            step_[nxt_] = k_; now_ = nxt_; at_ = np.argwhere(nxt_ & (lab_ == main_))
-            if len(at_): hit_ = at_[len(at_) // 2]; break
+        wide_ = tuple(slice(max(0, s_.start - reach_), s_.stop + reach_) for s_ in sl_); lab_ = solid_[wide_]; hit_ = None
+        for way_ in (raw_[wide_] | (lab_ == c_) | (lab_ == main_), np.ones(lab_.shape, bool)):
+            if hit_ is not None: break
+            step_ = np.full(lab_.shape, -1, np.int32); now_ = lab_ == c_; step_[now_] = 0
+            for k_ in range(1, reach_ + 1):
+                nxt_ = ndimage.binary_dilation(now_, ball_) & way_ & (step_ < 0)
+                if not nxt_.any(): break
+                step_[nxt_] = k_; now_ = nxt_; at_ = np.argwhere(nxt_ & (lab_ == main_))
+                if len(at_): hit_ = at_[len(at_) // 2]; break
         if hit_ is None: continue
         path_ = np.zeros(lab_.shape, bool); p_ = hit_; path_[tuple(p_)] = True
         while step_[tuple(p_)] > 0:

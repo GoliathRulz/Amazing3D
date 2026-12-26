@@ -1,5 +1,6 @@
 import { track, versionOf, lightsFor } from './tracker.mjs';
 import { armsFile, auditFile, eyesFile, faceFile, hindFile } from './artaudit.mjs';
+import { checkFile as legsInBreath } from './forecheck.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -291,7 +292,8 @@ export function headCheck(json, buffers, F, W, info, opts = {}) {
   (json.nodes || []).forEach((n) => { if (n.mesh === undefined || n.skin === undefined || String(json.skins[n.skin].joints) !== String(sk0.joints)) return;
     for (const pr of json.meshes[n.mesh].primitives) { const at = pr.attributes || {}; if (at.JOINTS_0 === undefined || at.WEIGHTS_0 === undefined) continue; const P = acc(at.POSITION), J = acc(at.JOINTS_0), Wt = acc(at.WEIGHTS_0), I = pr.indices !== undefined ? acc(pr.indices) : null, shown = new Uint8Array(P.length / 3);
       if (I) { for (let t = 0; t + 2 < I.length; t += 3) if (I[t] !== I[t + 1] && I[t + 1] !== I[t + 2] && I[t] !== I[t + 2]) shown[I[t]] = shown[I[t + 1]] = shown[I[t + 2]] = 1; } else shown.fill(1);
-      for (let v = 0; v < P.length / 3; v++) { let w = 0; for (let k = 0; k < 4; k++) if (hk.has(J[4 * v + k]) && !isEar[J[4 * v + k]]) w += Wt[4 * v + k];
+      for (let v = 0; v < P.length / 3; v++) { let w = 0, ear = 0; for (let k = 0; k < 4; k++) { if (isEar[J[4 * v + k]]) ear += Wt[4 * v + k]; else if (hk.has(J[4 * v + k])) w += Wt[4 * v + k]; }
+        if (ear >= 0.5) continue;
         if (w >= 0.5) { own++; if (!shown[v]) hidden++; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[3 * v + k]); hiB[k] = Math.max(hiB[k], P[3 * v + k]); } }
         let bk = 0, bd = Infinity; for (let k = 0; k < jp.length; k++) { const dd = (P[3 * v] - jp[k][0]) ** 2 + (P[3 * v + 1] - jp[k][1]) ** 2 + (P[3 * v + 2] - jp[k][2]) ** 2; if (dd < bd) { bd = dd; bk = k; } }
         if (isS[bk] && w < 0.5) sTop = Math.max(sTop, P[3 * v + 1]);
@@ -634,6 +636,17 @@ export function armModel({ joined = true } = {}) {
   const bin = Buffer.concat(parts); json.buffers[0].byteLength = bin.length; return { json, buffers: [bin] };
 }
 
+export function earModel() {
+  const at = [[0, 0, 0], [0, 1, 0], [0.4, 1.2, 0]], ring = (n, c, r) => Array.from({ length: n }, (_, i) => [c[0] + r * Math.sin(i * 2.4), c[1] + r * (2 * i / n - 1), c[2] + r * Math.cos(i * 2.4)]);
+  const pts = [...ring(60, at[1], 0.1).map((p) => [p, 1]), ...ring(120, at[2], 0.1).map((p) => [p, 2])], n = pts.length;
+  const bufs = [new Float32Array(pts.flatMap((q) => q[0])), new Uint8Array(pts.flatMap((q) => [q[1], 0, 0, 0])), new Float32Array(pts.flatMap(() => [1, 0, 0, 0])), new Float32Array(at.flatMap((p) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1]))].map((a) => Buffer.from(a.buffer));
+  let off = 0; const views = bufs.map((b) => { const v = { buffer: 0, byteOffset: off, byteLength: b.length }; off += b.length; return v; });
+  const json = { nodes: [{ name: 'body', mesh: 0, skin: 0 }, { name: 'spine', children: [2] }, { name: 'head', children: [3] }, { name: 'ear.L' }], meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+    skins: [{ joints: [1, 2, 3], inverseBindMatrices: 3 }], bufferViews: views, buffers: [{ byteLength: off }],
+    accessors: [['VEC3', 5126, n], ['VEC4', 5121, n], ['VEC4', 5126, n], ['MAT4', 5126, 3]].map(([type, componentType, count], i) => ({ bufferView: i, type, componentType, count })) };
+  return { json, buffers: [Buffer.concat(bufs)] };
+}
+
 export function selfTest() {
   const out = []; const t = (name, ok) => { if (!ok) out.push('self-test: ' + name); };
   const has = (r, id) => r.fails.some((f) => f.startsWith(id));
@@ -667,6 +680,7 @@ export function selfTest() {
     t('S139: a character\'s floating armour piece still fails (L751)', s139('part_armour', 'character'));
     t('S139: a machine\'s armour plate is not read as an arm (L751)', !s139('part_armour', 'vehicle'));
     t('S139: a machine\'s floating part named arm still fails (L751)', s139('part_arm', 'vehicle')); }
+  t('a big ear on its own bone is not skin the head left behind (L1260)', (() => { const m = earModel(), fails = [], info = {}; headCheck(m.json, m.buffers, (id, say) => fails.push(id + say), () => {}, info); return !fails.length && info.head.near === 60; })());
   t('deep: a head with no built eyes fails S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return has(checkModel(m, { deep: true }), 'S141'); })());
   t('deep: "eyes": "none" passes S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return !has(checkModel(m, { deep: true, eyes: 'none' }), 'S141'); })());
   t('deep: a still puddle fails S143', (() => { const m = tinyModel(); m.json.nodes[0].name = 'prop_puddle_0'; return has(checkModel(m, { kind: 'prop', deep: true }), 'S143'); })());
@@ -698,6 +712,7 @@ function main(argv) {
   const opts = { kind: arg('--kind'), height: arg('--height') ? +arg('--height') : 0, clips: arg('--clips') ? arg('--clips').split(',').filter(Boolean) : [],
     tris: arg('--tris') ? +arg('--tris') : 0, deep: argv.includes('--deep'), props: arg('--props') ? arg('--props').split(',') : metaProps(file), origin: arg('--origin') || readMeta(file).origin || '', floorSink: arg('--floor-sink') ? +arg('--floor-sink') : +readMeta(file).floorSink || 0, head: argv.includes('--no-head') ? 'none' : readMeta(file).head || '', heads: +readMeta(file).heads || 1, robot: argv.includes('--robot') || readMeta(file).robot === true, eyes: argv.includes('--no-eyes') ? 'none' : readMeta(file).eyes || '', eyesWhy: readMeta(file).eyes_why || '', mouth: readMeta(file).mouth || '', mouthWhy: readMeta(file).mouth_why || '', tolerance: arg('--tolerance') ? +arg('--tolerance') : 0, maxPicture: arg('--max-picture') ? +arg('--max-picture') : 0 };
   let r; try { r = checkModel(readModel(file), opts); } catch (e) { r = { fails: ['S101 the file cannot be read: ' + e.message], warns: [], info: {} }; }
+  if (fourLegged(file)) { try { r.fails.push(...legsInBreath(file).fails.map((x) => 'S156 ' + x)); } catch (e) { r.fails.push('S156 the standing clip cannot be read: ' + e.message); } }
   if (argv.includes('--deliver')) { const au = auditFile(file); r.fails.push(...au.fails); r.info.audit = au.ok ? au.rows + ' rows' : 'fail';
     if (!opts.kind || opts.kind === 'character' || opts.kind === 'creature') r.fails.push(...eyesFile(file), ...faceFile(file));
     if (!opts.kind || opts.kind === 'character') r.fails.push(...armsFile(file));

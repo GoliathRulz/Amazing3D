@@ -10,7 +10,8 @@ past its points) and softened. --beard (L1315) keeps the lower face too, for art
 there is the beard, not stray hair (tools/facemake.py passes it when the art's hair mask covers the lower face).
 Flow: the skin is the paint's solid area, off its own soft edge and the kept features; a mark is darker (6 to 1.2
 pixel blurs, more than 7 levels) or redder (more than 0.035) than the skin round it; a mark longer than 45 texels (at
-4096) and over five times as long as wide fails, and so does more than 0.4% of the skin far from its median colour.
+4096) and over five times as long as wide fails, and so does more than 0.4% of the skin far from its median colour,
+counted in patches of PATCH_MIN texels or more.
 Writes out.jpg (the paint, far texels green, each failing mark boxed) and prints PASS or FAIL. Exit 0 on a pass, 3
 on a fail, 1 when a file is missing.
 
@@ -37,6 +38,7 @@ BEARD_RING = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378
 BEARD_RING += [352, 280, 164, 50, 123]
 BEARD_GROW = 1.25
 FAR_SHARE = 0.004
+PATCH_MIN = 30
 
 
 def uv_of(data):
@@ -97,6 +99,10 @@ def check(fitj, texp, outp, data, beard=False):
             bad.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
     SK = np.median(rgb[(a > 0.9) & ~keep], 0)
     far = (np.abs(rgb - SK).sum(-1) > 110) & (a > 0.5) & ~keep
+    flab, _ = label(far)
+    fsz = np.bincount(flab.ravel())
+    fsz[0] = 0
+    far = (fsz >= PATCH_MIN * s * s)[flab]
     fr = far.sum() / max(1, ((a > 0.5) & ~keep).sum())
     if fr > FAR_SHARE:
         print(

@@ -12,7 +12,7 @@ and passes plain fur, white stripes and glossy skin. EYEPAINT_DEBUG=1 prints whe
 
 Usage: $BPY tools/eyepaint.py -- model.glb [--ring 1.15,2.6] [--outer 5] [--outer-share 0.04] [--outer-dark 0.025]
            [--dark 0.35] [--lum 0.3] [--tol 0.22] [--share 0.04] [--hue 0.08] [--view-share 0.04] [--no-view]
-           [--png out.png] [--visible out.npz]
+           [--png out.png] [--visible out.npz] [--from left|right]
 
 Flow: read the skin colours under each eye's ring, then a second, wider ring for a painted eye further out, then a front
 render with and without the built eyes for paint left in view.
@@ -28,6 +28,12 @@ r0, r1 = (float(x) for x in flag('--ring', '1.15,2.6').split(','))
 dlum, tol, share, png = flag('--lum', 0.3), flag('--tol', 0.22), flag('--share', 0.04), flag('--png', '')
 hue = flag('--hue', 0.08)
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=src)
+SIDE = flag('--from', '')
+if SIDE not in ('', 'left', 'right'): print('eyepaint: --from takes left or right'); sys.exit(2)
+if SIDE:
+    from mathutils import Matrix
+    for o in [o for o in bpy.data.objects if o.parent is None]: o.matrix_world = Matrix.Rotation(np.pi / 2 * (-1 if SIDE == 'left' else 1), 4, 'Z') @ o.matrix_world
+    bpy.context.view_layer.update()
 ms = [o for o in bpy.data.objects if o.type == 'MESH']
 NOT = ('pupil', 'iris', 'lid', 'brow', 'shine', 'glint', 'lash', 'socket', 'goggle', 'spectacle', 'lens')
 eyes = [o for o in ms if 'eye' in o.name.lower() and not any(k in o.name.lower() for k in NOT)]
@@ -67,6 +73,11 @@ def world_points(o):
     e = o.evaluated_get(dg); me = e.to_mesh(); P = np.array([(o.matrix_world @ v.co)[:] for v in me.vertices]); e.to_mesh_clear(); return P
 S = [skin_samples(o) for o in skin]
 P = np.concatenate([s[0] for s in S]); C = np.concatenate([s[1] for s in S])
+FAR = []
+if SIDE:
+    far = [e for e in eyes if world_points(e)[:, 1].mean() > np.mean([world_points(o)[:, 1].mean() for o in eyes])]
+    FAR = [world_points(e) for e in far]
+    for e in far: ms.remove(e); eyes.remove(e); bpy.data.objects.remove(e)
 lum = C @ np.array([0.299, 0.587, 0.114])
 bad = []; report = []
 for e in eyes:
@@ -98,6 +109,7 @@ for e in eyes:
         if e2 is e: continue
         V2 = world_points(e2); c2 = V2.mean(0); r2 = float(np.linalg.norm(V2 - c2, axis=1).max())
         outer &= np.linalg.norm(P - c2, axis=1) > r1 * r2
+    for V2 in FAR: c2 = V2.mean(0); outer &= np.linalg.norm(P - c2, axis=1) > r1 * float(np.linalg.norm(V2 - c2, axis=1).max())
     if outer.sum() >= 40:
         ho = np.zeros(len(P), bool)
         for q in refs:

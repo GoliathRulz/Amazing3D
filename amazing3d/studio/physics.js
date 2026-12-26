@@ -245,3 +245,76 @@ export function createPuffs(n, opts) {
     live() { return life.reduce((k, v) => k + (v > 0 ? 1 : 0), 0); },
   };
 }
+
+// ---- standing on a model (a passenger in a boat, PZ-213; for every game and the 3D studio) --------------------------
+/** Where a figure may stand on a model: `cell` the height map's grid (m); the feet (half width, half depth) on one flat
+ *  surface (within `flat`); at the `legs` points round them the model stays below `knee` over the feet, so no wall,
+ *  bench edge or rail rises through the legs; `reach` the area searched round the spot asked for (across, along). */
+export const STAND_ON = Object.freeze({
+  cell: 0.02, feet: [0.08, 0.05], flat: 0.03, knee: 0.12, reach: [0.4, 0.6],
+  legs: [[-0.15, 0], [0.15, 0], [-0.12, -0.08], [0.12, -0.08], [-0.12, 0.08], [0.12, 0.08], [0, -0.1], [0, 0.1]],
+});
+
+/** The highest surface over each cell of an area (x0..x1, z0..z1) from a flat list of triangles (x, y, z of each
+ *  corner, nine numbers a triangle), as a ray down from above would first meet it; NaN where there is none. */
+export function heightMap(tri, x0, x1, z0, z1, cell = STAND_ON.cell) {
+  const nx = Math.ceil((x1 - x0) / cell) + 1, nz = Math.ceil((z1 - z0) / cell) + 1;
+  const h = new Float32Array(nx * nz).fill(NaN);
+  for (let t = 0; t + 8 < tri.length; t += 9) {
+    const ax = tri[t], ay = tri[t + 1], az = tri[t + 2], bx = tri[t + 3], by = tri[t + 4], bz = tri[t + 5];
+    const cx = tri[t + 6], cy = tri[t + 7], cz = tri[t + 8];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-12) continue;
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - x0) / cell));
+    const i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / cell));
+    const k0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - z0) / cell));
+    const k1 = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / cell));
+    for (let k = k0; k <= k1; k += 1) {
+      const z = z0 + k * cell;
+      for (let i = i0; i <= i1; i += 1) {
+        const x = x0 + i * cell;
+        const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+        if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+        const y = u * ay + v * by + (1 - u - v) * cy, j = k * nx + i;
+        if (!(h[j] >= y)) h[j] = y;
+      }
+    }
+  }
+  return {
+    h, nx, nz, x0, z0, cell,
+    at(x, z) { const i = Math.round((x - x0) / cell), k = Math.round((z - z0) / cell); return i < 0 || k < 0 || i >= nx || k >= nz ? NaN : h[k * nx + i]; },
+  };
+}
+
+/** The nearest spot to `want` {x, z} on a model's own surfaces (its triangles in its own metres) where a figure
+ *  stands as STAND_ON says, trying each of `o.tries` in turn (a spot must pass it); {x, y, z} with y under the feet,
+ *  or null. */
+export function standSpot(tri, want, o = {}) {
+  const S = Object.assign({}, STAND_ON, o), [rx, rz] = S.reach, pad = 0.2;
+  const map = heightMap(tri, want.x - rx - pad, want.x + rx + pad, want.z - rz - pad, want.z + rz + pad, S.cell);
+  const fits = (x, z) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const fx of [-S.feet[0], 0, S.feet[0]]) {
+      for (const fz of [-S.feet[1], 0, S.feet[1]]) { const y = map.at(x + fx, z + fz); if (!(y === y)) return null; lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    }
+    if (hi - lo > S.flat) return null;
+    const y = map.at(x, z);
+    for (const [lx, lz] of S.legs) { const l = map.at(x + lx, z + lz); if (!(l === l) || l > y + S.knee) return null; }
+    return y;
+  };
+  for (const ok of S.tries || [() => true]) {
+    let best = null;
+    for (let dz = -rz; dz <= rz + 1e-9; dz += S.cell) {
+      const z = want.z + dz;
+      for (let dx = -rx; dx <= rx + 1e-9; dx += S.cell) {
+        const d = Math.hypot(dx, dz);
+        if (best && d >= best.d) continue;
+        if (!ok(want.x + dx, z)) continue;
+        const y = fits(want.x + dx, z);
+        if (y != null) best = { d, x: want.x + dx, y, z };
+      }
+    }
+    if (best) return { x: best.x, y: best.y, z: best.z };
+  }
+  return null;
+}

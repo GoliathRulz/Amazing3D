@@ -7,12 +7,13 @@ and no graphics card, from the art's outlines and the finished models already in
   --lessons   what practice taught on this machine (tools/learn.py), read beside the lessons that come with the kit
   --top       how many of the closest finished models are bent to the art
 
-Flow: tries() builds the shape several ways: cut out of the three outlines (tools/carve.py), and
-bent from each of the closest finished models (tools/bodystart.py). It reads the signs of each: how much of the art it
-covers, how far it was bent, how much it agrees with the cut. main() asks tools/experience.py which to keep and writes
-it. More finished models mean closer ones to begin from, and more lessons mean better choices.
-Works with: tools/carve.py, tools/bodystart.py, tools/threefit.py, tools/shapematch.py, tools/experience.py,
-tools/learn.py (runs tries() on finished models).
+Flow: tries() builds the shape several ways: cut out of the three outlines (tools/carve.py) and corrected with what
+finished models taught about real bodies (tools/bodysense.py), and bent from each of the closest finished models
+(tools/bodystart.py). It reads the signs of each: how much of the art it covers, how far it was bent, how much it agrees
+with the cut. main() asks tools/experience.py which to keep and writes it. More finished models mean closer ones to
+begin from, and more lessons mean better choices.
+Works with: tools/carve.py, tools/bodysense.py, tools/bodystart.py, tools/threefit.py, tools/shapematch.py,
+tools/experience.py, tools/learn.py (runs tries() on finished models).
 Writes <out_dir>/carve.obj, shape.glb (in metres, feet on the floor, glTF's y up and facing +z), the same two for every
 try in try-0, try-1 and so on, so that a person can keep another, and ownshape.json (each try with its signs, the one
 kept, and the proof of the choice). What comes out is a first shape to work on: a cut has no face or fingers, and a bent
@@ -29,6 +30,7 @@ import tempfile
 import numpy as np
 import trimesh
 
+import bodysense as sense
 import bodystart as bs
 import experience as ex
 import shapematch as sm
@@ -47,7 +49,8 @@ def cut(art, height, side_faces, folder):
     if said.returncode:
         return None, (said.stderr.strip().splitlines() or ['no reason given'])[-1][:200]
     v, f = sm.read(os.path.join(folder, 'carve.obj'))
-    return (sm.stand(v, min(height, np.ptp(v[:, 2]))), f), ''
+    low, tall = max(0.0, float(v[:, 2].min())), min(height, np.ptp(v[:, 2]))
+    return (sm.stand(v, tall) + [0, 0, min(low, height - tall)], f), ''
 
 
 def bulk(v, f, height):
@@ -103,6 +106,10 @@ def tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
         r['agree'] = 0.0 if same else sm.match(sm.seen(*r['mesh'], height), skin, height)['near']
     if first and len(rows) > 1:
         first['agree'] = max(r['agree'] for r in rows if r is not first)
+    trees = sense.load()
+    if first and trees:
+        first['mesh'] = sense.join(*first['mesh'], views, height, trees)
+        first['shows'] = covers(*first['mesh'], views)
     return rows, faults
 
 
@@ -141,11 +148,13 @@ def main():
     write(o.out, kept['mesh'])
     for i, r in enumerate(rows):
         write(os.path.join(o.out, 'try-%d' % i), r['mesh'])
-    said = [{k: v for k, v in r.items() if k != 'mesh'} for r in rows]
+    said = [{k: v for k, v in r.items() if k not in ('mesh', 'shows')} for r in rows]
+    for told, r in zip(said, rows, strict=True):
+        told['over'] = r.get('shows', r['over'])
     with open(os.path.join(o.out, 'ownshape.json'), 'w', encoding='utf-8') as f:
         json.dump({'kept': place, 'tries': said, 'faults': faults, 'proof': proof}, f, indent=1)
     begun = 'the outlines' if kept['way'] == 'cut' else os.path.basename(kept['with'])
-    print('ownshape: kept the one from %s, best of %d: %s' % (begun, len(rows), kept['over']))
+    print('ownshape: kept the one from %s, best of %d: %s' % (begun, len(rows), said[place]['over']))
 
 
 if __name__ == '__main__':
