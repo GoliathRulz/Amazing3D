@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.12 (2026-12-26)
+
+First shapes that come closer to the art, with rules pack 1.14.0 inside.
+
+- Four-legged animals keep their head and rump. Before, First shape could cut them off a long body.
+- Horn tips, leaves and other parts on a thin stem stay on, and losing one no longer stretches the whole figure.
+- First shape is quicker again: the outlines are cut once, not twice.
+- If you used Learning before, press Forget everything there, then Practise now: older lessons were taken from the old cut.
+
 ## 1.10.11 (2026-12-26)
 
 Art on a plain background now works.
