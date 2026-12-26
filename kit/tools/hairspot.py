@@ -2,11 +2,12 @@
 round them, or broad paint far from the skin's own colour (a lock, a hair cap), anywhere on the painted skin outside
 the brows, eyes and mouth. The owner's ask: no hair paint on the skin.
 
-    python3 tools/hairspot.py <fit.json> <face.png> <out.jpg> --data <MakeHuman data folder>
+    python3 tools/hairspot.py <fit.json> <face.png> <out.jpg> --data <MakeHuman data folder> [--beard]
 
 fit.json is tools/facefit.py's answer (its face points place the brows, eyes and mouth on the UV map); face.png is
 tools/facebake.py's paint (RGBA). The kept features are the brow, eye and mouth rings grown out (a brow's tail runs
-past its points) and softened.
+past its points) and softened. --beard (L1315) keeps the lower face too, for art whose face wears a beard: its paint
+there is the beard, not stray hair (tools/facemake.py passes it when the art's hair mask covers the lower face).
 Flow: the skin is the paint's solid area, off its own soft edge and the kept features; a mark is darker (6 to 1.2
 pixel blurs, more than 7 levels) or redder (more than 0.035) than the skin round it; a mark longer than 45 texels (at
 4096) and over five times as long as wide fails, and so does more than 0.4% of the skin far from its median colour.
@@ -32,6 +33,9 @@ KEEP_RINGS = (
     [263, 387, 385, 362, 380, 373, 390, 249],
     [61, 40, 37, 0, 267, 270, 291, 321, 314, 17, 84, 91],
 )
+BEARD_RING = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454]
+BEARD_RING += [352, 280, 164, 50, 123]
+BEARD_GROW = 1.25
 FAR_SHARE = 0.004
 
 
@@ -51,10 +55,14 @@ def uv_of(data):
     return first, np.array(T)
 
 
-def keep_mask(idx, first, T, N):
-    """The brows, eyes and mouth on the UV map, grown out and softened."""
+def keep_mask(idx, first, T, N, beard=False):
+    """The brows, eyes and mouth on the UV map, grown out and softened; with beard, the lower face too."""
     keep = Image.new('L', (N, N), 0)
     d = ImageDraw.Draw(keep)
+    if beard:
+        P = np.array([(T[first[int(idx[i])]][0] * N, (1 - T[first[int(idx[i])]][1]) * N) for i in BEARD_RING])
+        c = P.mean(0)
+        d.polygon([tuple(c + (p - c) * BEARD_GROW) for p in P], fill=255)
     for k, grp in enumerate(KEEP_RINGS):
         P = np.array([(T[first[int(idx[i])]][0] * N, (1 - T[first[int(idx[i])]][1]) * N) for i in grp])
         c = P.mean(0)
@@ -62,14 +70,14 @@ def keep_mask(idx, first, T, N):
     return gaussian_filter((np.asarray(keep) > 0).astype(np.float32), 22 * N / 4096.0) > 0.03
 
 
-def check(fitj, texp, outp, data):
+def check(fitj, texp, outp, data, beard=False):
     """Finds the stray marks and the far paint; writes the picture and returns True on a pass."""
     idx = np.array(json.load(open(fitj))['idx'])
     tex = np.asarray(Image.open(texp).convert('RGBA')).astype(np.float32)
     N = tex.shape[0]
     s = N / 4096.0
     first, T = uv_of(data)
-    keep = keep_mask(idx, first, T, N)
+    keep = keep_mask(idx, first, T, N, beard)
     a, rgb = tex[..., 3] / 255, tex[..., :3]
     L, red = rgb.mean(-1), (rgb[..., 0] - rgb[..., 1]) / np.maximum(rgb[..., 0], 1)
     skin = (gaussian_filter((a > 0.5).astype(np.float32), 8 * s) > 0.98) & ~keep
@@ -120,7 +128,7 @@ def main(argv):
         if not os.path.exists(f):
             print('hairspot: no file %s' % f)
             return 1
-    return 0 if check(pos[0], pos[1], pos[2], data) else 3
+    return 0 if check(pos[0], pos[1], pos[2], data, '--beard' in argv) else 3
 
 
 if __name__ == '__main__':

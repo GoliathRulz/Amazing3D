@@ -2,6 +2,16 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.14.0 (2026-12-26)
+
+- Rules from Character Rig Kit commit ea0256a: 1120 rules (from 1117): the body is not a limb, and a cut keeps the size
+  it was cut at (L1271); a part on a thin stem stays on the body, and a ghost of the outlines does not (L1272); one
+  command takes a person from pictures to a gated face, and a beard is not stray hair (L1315).
+- First shapes are cut right for four-legged bodies, horns and leaves: `kit/tools/carve.py`, `kit/tools/ownshape.py`
+  and `kit/tools/learned-shapes.jsonl` change together and go together.
+- New `kit/tools/facemake.py` (pictures to a gated face in one command), with the dial list it reads,
+  `kit/specs/face-dials.json`; `kit/tools/hairspot.py` changed.
+
 ## 1.13.0 (2026-12-26)
 
 - Rules from Character Rig Kit commit 728e50d: 1117 rules (from 1104): a realistic human may get a working mouth and
