@@ -8,7 +8,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('front'); ap.add_argument('side'); ap.add_argument('back'); ap.add_argument('out')
 ap.add_argument('--height', type=float, default=1.72); ap.add_argument('--res', type=float, default=None)
 ap.add_argument('--power', type=float, default=2.2); ap.add_argument('--back-tol', type=float, default=0.02)
-ap.add_argument('--side-faces', default='left'); ap.add_argument('--consist', type=float, default=0.0); ap.add_argument('--tail-below', type=float, default=0.0); ap.add_argument('--consist-above', type=float, default=0.6); ap.add_argument('--extra', nargs='*', default=[]); ap.add_argument('--extra-tol', type=float, default=0.015); ap.add_argument('--keep', nargs='*', default=[]); ap.add_argument('--register', action='store_true'); ap.add_argument('--limb', type=float, default=1.15); ap.add_argument('--loose', type=float, default=0.0); ap.add_argument('--loose-tall', type=float, default=0.08); ap.add_argument('--sigma', type=float, default=1.0); ap.add_argument('--zsigma', type=float, default=0.0); ap.add_argument('--fur', default=''); ap.add_argument('--fur-tol', type=float, default=40.0); ap.add_argument('--tail-carve', action='store_true'); ap.add_argument('--crumb', type=float, default=0.02); ap.add_argument('--tail-above', type=float, default=0.0); ap.add_argument('--tail-views', default='fs'); ap.add_argument('--tail-behind', type=float, default=0.0); ap.add_argument('--tail-tip', nargs=2, default=None); ap.add_argument('--tail-grow', default='15,9'); ap.add_argument('--votes', type=int, default=2); ap.add_argument('--narrow', action='append', default=[]); ap.add_argument('--narrow-ease', type=float, default=0.0); ap.add_argument('--hollow', action='append', default=[]); ap.add_argument('--pad-top', action='append', default=[]); ap.add_argument('--barrel', action='append', default=[]); ap.add_argument('--spikes', type=float, default=0.0); ap.add_argument('--leg-xmax', type=float, default=0.0); ap.add_argument('--body-from', default=''); ap.add_argument('--tail-round', default=''); ap.add_argument('--mid', action='append', default=[]); ap.add_argument('--body-dump', default='')
+ap.add_argument('--side-faces', default='left'); ap.add_argument('--consist', type=float, default=0.0); ap.add_argument('--tail-below', type=float, default=0.0); ap.add_argument('--consist-above', type=float, default=0.6); ap.add_argument('--extra', nargs='*', default=[]); ap.add_argument('--extra-tol', type=float, default=0.015); ap.add_argument('--keep', nargs='*', default=[]); ap.add_argument('--register', action='store_true'); ap.add_argument('--limb', type=float, default=1.15); ap.add_argument('--loose', type=float, default=0.0); ap.add_argument('--limb-mid', type=float, default=0.0); ap.add_argument('--link', action='store_true'); ap.add_argument('--loose-tall', type=float, default=0.08); ap.add_argument('--sigma', type=float, default=1.0); ap.add_argument('--zsigma', type=float, default=0.0); ap.add_argument('--fur', default=''); ap.add_argument('--fur-tol', type=float, default=40.0); ap.add_argument('--tail-carve', action='store_true'); ap.add_argument('--crumb', type=float, default=0.02); ap.add_argument('--tail-above', type=float, default=0.0); ap.add_argument('--tail-views', default='fs'); ap.add_argument('--tail-behind', type=float, default=0.0); ap.add_argument('--tail-tip', nargs=2, default=None); ap.add_argument('--tail-grow', default='15,9'); ap.add_argument('--votes', type=int, default=2); ap.add_argument('--narrow', action='append', default=[]); ap.add_argument('--narrow-ease', type=float, default=0.0); ap.add_argument('--hollow', action='append', default=[]); ap.add_argument('--pad-top', action='append', default=[]); ap.add_argument('--barrel', action='append', default=[]); ap.add_argument('--spikes', type=float, default=0.0); ap.add_argument('--leg-xmax', type=float, default=0.0); ap.add_argument('--body-from', default=''); ap.add_argument('--tail-round', default=''); ap.add_argument('--mid', action='append', default=[]); ap.add_argument('--body-dump', default='')
 A = ap.parse_args(); NARROW_EASE = A.narrow_ease or 0.06
 RES_PER_H = 230
 if A.res is None: A.res = min(0.004, A.height / RES_PER_H)
@@ -368,6 +368,9 @@ for iz, z in enumerate(zs):
                 V = np.where(lz[None, :], 0.0, np.broadcast_to(V, (len(xs), len(ys))))
     if A.limb > 0:
         lim = fhm[:, None] * A.limb; narrow = lim < shm[None, :] * 0.75
+        if A.limb_mid > 0:
+            midr = np.zeros(len(xs), bool); midr[inn_f] = np.abs(fm[rf, ccf[inn_f]] - cf) < fh[rf, ccf[inn_f]]
+            lim = np.where(midr[:, None], fhm[:, None] * A.limb_mid, lim); narrow = lim < shm[None, :] * 0.75
         V = np.where(narrow, np.abs(dsm[None, :] / np.maximum(lim, 1e-4)) ** A.power, V)
     if A.loose > 0 and LOOSE[rs].any():
         lim = shm[None, :] * A.loose; thin = inn_f[:, None] & (lim < fhm[:, None] * 0.75) & (inn_s & LOOSE[rs, ccs])[None, :]
@@ -435,6 +438,30 @@ if A.spikes > 0:
     core = ndimage.binary_opening(lost, iterations=2); part = ndimage.binary_propagation(core, mask=lost)
     part = ndimage.binary_dilation(part, iterations=1) & (Fs_ > -0.5)
     F = np.where(part, np.maximum(F, Fs_), F); print('spikes kept: %d voxels' % int(part.sum()))
+if A.link:
+    ball_ = np.ones((3, 3, 3), bool); solid_, n_ = ndimage.label(F > 0, ball_); raw_ = F0 > 0; big_ = np.bincount(solid_.ravel()); big_[0] = 0; main_ = int(np.argmax(big_)); tied = 0
+    fr_, sd_ = (solid_ == main_).any(1), (solid_ == main_).any(0); fr_, sd_ = ndimage.binary_dilation(fr_, iterations=2), ndimage.binary_dilation(sd_, iterations=2)
+    boxes_ = ndimage.find_objects(solid_); reach_ = int(0.08 * H / r)
+    for c_ in np.argsort(-big_)[1:40]:
+        if big_[c_] < 100: break
+        sl_ = boxes_[c_ - 1]; pc_ = solid_[sl_] == c_; a_, b_ = pc_.any(1), pc_.any(0)
+        new_ = max((a_ & ~fr_[sl_[0], sl_[2]]).sum() / a_.sum(), (b_ & ~sd_[sl_[1], sl_[2]]).sum() / b_.sum())
+        if new_ < 0.5: continue
+        wide_ = tuple(slice(max(0, s_.start - reach_), s_.stop + reach_) for s_ in sl_); lab_ = solid_[wide_]; way_ = raw_[wide_] | (lab_ == c_) | (lab_ == main_)
+        step_ = np.full(lab_.shape, -1, np.int32); now_ = lab_ == c_; step_[now_] = 0; hit_ = None
+        for k_ in range(1, reach_ + 1):
+            nxt_ = ndimage.binary_dilation(now_, ball_) & way_ & (step_ < 0)
+            if not nxt_.any(): break
+            step_[nxt_] = k_; now_ = nxt_; at_ = np.argwhere(nxt_ & (lab_ == main_))
+            if len(at_): hit_ = at_[len(at_) // 2]; break
+        if hit_ is None: continue
+        path_ = np.zeros(lab_.shape, bool); p_ = hit_; path_[tuple(p_)] = True
+        while step_[tuple(p_)] > 0:
+            lo_ = np.maximum(p_ - 1, 0); box_ = step_[tuple(slice(l_, q_ + 2) for l_, q_ in zip(lo_, p_))]
+            q_ = np.argwhere(box_ == step_[tuple(p_)] - 1); p_ = lo_ + q_[np.argmin(np.abs(q_ + lo_ - p_).sum(1))]; path_[tuple(p_)] = True
+        stem_ = ndimage.gaussian_filter((ndimage.binary_dilation(path_, ball_, iterations=2)).astype(np.float32), 0.8) - 0.5
+        F[wide_] = np.maximum(F[wide_], stem_); tied += 1
+    print('links: %d parts tied to the body' % tied)
 if A.tail_round:
     tr_ = [float(v) for v in A.tail_round.split(',')]; rmx_ = tr_[3] if len(tr_) > 3 else 0.3
     XX_, ZZ_ = np.meshgrid(xs, zs, indexing='ij'); nr_ = 0
