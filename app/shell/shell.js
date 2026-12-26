@@ -711,6 +711,9 @@
     if (f.size > MOST_BYTES) throw new Error(f.name + ' is over 200 MB');
     return new Uint8Array(await f.arrayBuffer());
   }
+  // Returns one art picture's bytes with a flat background cleared, noting that in `notes` (ground.js).
+  const artBytes = (f, view, notes) =>
+    window.A3DGround ? window.A3DGround.read(f, view, notes) : f.arrayBuffer().then((b) => new Uint8Array(b));
   // Runs one Make button with every button of the form held, and says what went wrong if it fails. Returns what the
   // work returned, or null when it failed.
   async function making(work) {
@@ -820,11 +823,13 @@
     const picked = VIEWS.map((v) => $('m-art-' + v).files[0]);
     if (!picked.some(Boolean) && madeArt.side) return madeArt;
     const art = {};
+    const notes = [];
     for (const [k, v] of VIEWS.entries()) {
       if (!picked[k]) throw new Error('Pick the ' + v + ' art first.');
       if (picked[k].size > MOST_ART) throw new Error(picked[k].name + ' is over 30 MB');
-      art[v] = new Uint8Array(await picked[k].arrayBuffer());
+      art[v] = await artBytes(picked[k], v, notes);
     }
+    if (notes.length) $('m-msg').textContent = notes.join(' ');
     return art;
   }
   // Paint it: paints the Original from the art and shows the result beside it. Returns whether a painting was made.
@@ -999,15 +1004,16 @@
   async function shapeStep() {
     $('sh-made').hidden = true;
     const art = {};
+    const notes = [];
     for (const v of VIEWS) {
       const f = $('sh-' + v).files[0];
       if (!f) throw new Error('Pick the ' + v + ' view first.');
       if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
-      art[v] = new Uint8Array(await f.arrayBuffer());
+      art[v] = await artBytes(f, v, notes);
     }
     const height = Number($('sh-height').value);
     if (!(height >= 0.1 && height <= 20)) throw new Error('The height is 0.1 to 20 metres.');
-    $('sh-said').textContent = 'Starting. This takes several minutes...';
+    $('sh-said').textContent = (notes.length ? notes.join(' ') + ' ' : '') + 'Starting. This takes several minutes...';
     for (const v of VIEWS) await api.shapeArt(v, art[v]);
     if (stopAsked) throw new Error('Stopped before the shape was started.');
     const r = await api.shapeMake(height);
@@ -1153,6 +1159,9 @@
   async function idle() {
     while (shaping || $('m-tiers').disabled) await new Promise((r) => setTimeout(r, 50));
   }
+  // What the checks panel says when Make it all stopped before a model was added.
+  const NO_CHECKS =
+    'Make it all stopped before a model was added, so there are no checks to show. Pick a model above to see its last results.';
   // Whether Make it all is running: its own button stays off between its steps, so a second run cannot start on top.
   let allRunning = false;
   // Whether a button stays off when a step ends: Make it all's own, while it runs.
@@ -1168,9 +1177,14 @@
     // why the figure was not rigged, kept for the last line, as the steps after it write over the line under Rig it
     let unrigged = '';
     const say = (t) => ($('sh-said').textContent = t);
-    const stopped = (why) =>
+    // the checks panel never keeps an older model's results under a run that added nothing
+    const stopped = (why) => {
+      $('mc-when').textContent = NO_CHECKS;
       say((done.length ? 'Done: ' + done.join(', ') + '.' + unrigged + ' ' : '') + 'Stopped at ' + why);
+    };
     if (!$('m-name').value.trim()) return say('Give the model a name first (Name, above).');
+    $('mc-list').replaceChildren();
+    $('mc-when').textContent = "Make it all is running: the new model's checks show here once it is in the library.";
     allRunning = true;
     $('sh-all').disabled = true;
     try {
@@ -1418,8 +1432,9 @@
       try {
         if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
         const id = $('mc-model').value;
-        paintResults(await api.art(id, view, new Uint8Array(await f.arrayBuffer())), id);
-        $('mc-msg').textContent = 'Kept the ' + view + ' view.';
+        const notes = [];
+        paintResults(await api.art(id, view, await artBytes(f, view, notes)), id);
+        $('mc-msg').textContent = 'Kept the ' + view + ' view.' + (notes.length ? ' ' + notes.join(' ') : '');
       } catch (e) {
         $('mc-msg').textContent = 'Not kept: ' + err(e);
       }

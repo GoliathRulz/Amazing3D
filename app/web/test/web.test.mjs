@@ -5,7 +5,7 @@
 // Flow: each test builds on the last: pack, install, set up, sign in, update, scan, roll back, with the server's fetch
 // pointed at a stand-in.
 // Works with: pack-web.mjs, server.mjs, lib/tar.mjs, lib/minisign.mjs, lib/totp.mjs, sign-helper.mjs, and
-// shell-make.mjs (the tests of Make it all, run with these).
+// shell-make.mjs (the tests of Make it all) and ground.test.mjs (the background clearer), run with these.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -21,6 +21,7 @@ import { readTarGz, writeTarGz } from '../lib/tar.mjs';
 import { readPublicKey, verify } from '../lib/minisign.mjs';
 import * as totp from '../lib/totp.mjs';
 import { studioFile } from '../lib/studio.mjs';
+import './ground.test.mjs';
 import './shell-make.mjs';
 
 // The app folder, a temporary folder removed after the run, and the test keys.
@@ -581,6 +582,9 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
     assert.match(await raw('GET /amazing3d/%ZZ HTTP/1.1'), /^HTTP\/1\.1 400/);
     assert.equal((await fetch(base + '/app/pages/login.html')).status, 200);
 
+    // nothing in the API answers without a session
+    assert.equal((await fetch(base + '/app/api/state')).status, 401);
+
     const code = /setup code: ([A-Z0-9]{12})/.exec(printed)[1];
     const a = jar();
     assert.equal(
@@ -588,6 +592,30 @@ test('attacks: bad addresses, spoofed proxy addresses, authenticator takeover, p
       200,
     );
     a.csrf = (await a.call('GET', '/app/api/state')).json.csrf;
+
+    // signed in, encoded dots and slashes still never climb out of a served folder
+    for (const line of [
+      'GET /amazing3d/%2e%2e/keys/update.pub HTTP/1.1',
+      'GET /amazing3d/..%2fkeys/update.pub HTTP/1.1',
+      'GET /assets/models/%2e%2e%2f%2e%2e%2fkeys/update.pub HTTP/1.1',
+      'GET /app/%2e%2e/keys/update.pub HTTP/1.1',
+    ])
+      assert.match(await raw(line + '\r\nCookie: ' + a.cookie), /^HTTP\/1\.1 40[04]/, line);
+
+    // the session cookie is HttpOnly and SameSite=Strict, and one session's CSRF token does not work for another
+    const e = jar();
+    const signIn = await fetch(base + '/app/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: 'owner', password: 'a long password 1' }),
+    });
+    assert.equal(signIn.status, 200);
+    const sc = signIn.headers.get('set-cookie') || '';
+    assert.match(sc, /HttpOnly/i);
+    assert.match(sc, /SameSite=Strict/i);
+    e.cookie = sc.split(';')[0];
+    e.csrf = a.csrf;
+    assert.equal((await e.call('POST', '/app/api/settings', {})).status, 403);
 
     // a body too big, or not JSON, is refused before it is read
     assert.equal((await a.call('POST', '/app/api/settings', { pad: 'x'.repeat(20000) })).status, 413);
