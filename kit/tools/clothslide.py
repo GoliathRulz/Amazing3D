@@ -429,6 +429,14 @@ def shell(path, piece, top, bottom, off=0.003, log=print):
     return len(P)
 
 
+def out_dir(nb, nc):
+    """Which way a piece point is pushed off a skin point that comes through it: along the skin's normal, unless that
+    normal runs along the cloth (a crease's wall: in the cleft of the seat the skin looks sideways, and the two walls
+    pushed the cloth to and fro across the crease without ever clearing it, L1281); then along the cloth's own normal,
+    out of the crease."""
+    return nb if float(nb @ nc) > 0.5 else nc
+
+
 def fix(path, clear=CLEAR, log=print):
     M = Model(path); b = M.meshes['body']; changed = {}
     if hips(M, log): changed['body'] = None
@@ -478,7 +486,7 @@ def fix(path, clear=CLEAR, log=print):
                             t, f, u, vv = rays(Xb[i:i + 1], -Nb[i:i + 1], Xc, c['I'], REACH)
                             if f[0] >= 0:
                                 tri = c['I'][f[0]]
-                                for q, bw in zip(tri, (1 - u[0] - vv[0], u[0], vv[0])): push[q] += Nb[i] * (d + clear) * max(bw, 0.34)
+                                for q, bw in zip(tri, (1 - u[0] - vv[0], u[0], vv[0])): push[q] += out_dir(Nb[i], Nc[q]) * (d + clear) * max(bw, 0.34)
                     moved = np.linalg.norm(push, axis=1) > 0
                     sm = push.copy()
                     for i in np.where(moved)[0]:
@@ -503,7 +511,7 @@ def fix(path, clear=CLEAR, log=print):
                         if f[0] >= 0:
                             for q in c['I'][f[0]]:
                                 e = min(d + clear, REST_LIFT_MAX)
-                                if e > np.linalg.norm(push[q]): push[q] = Nb[i] * e
+                                if e > np.linalg.norm(push[q]): push[q] = out_dir(Nb[i], Nc[q]) * e
                 mv = np.linalg.norm(push, axis=1) > 0; sm = push.copy()
                 for i in np.where(mv)[0]:
                     for q in nb[i]:

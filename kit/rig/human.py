@@ -290,7 +290,7 @@ def eyes_at(V):
     s = np.array([abs(V[scl[a][0], i] - V[scl[a][1], i]) / scl[a][2] for i, a in enumerate('xyz')])
     return (V[fi] * fw[:, :, None]).sum(1) + fo * s
 UVe = et
-eye_m = material('eyes', [1, 1, 1], 0.15, 0, os.path.join(D, 'eyes', 'materials', S.get('eyes', 'brown') + '_eye.png'))
+eye_m = material('eyes', [1, 1, 1], 0.35, 0, os.path.join(D, 'eyes', 'materials', S.get('eyes', 'brown') + '_eye.png'))
 me = bpy.data.meshes.new('eyes'); Ke = to_kit(eyes_at(Vb))
 me.from_pydata([tuple(v) for v in Ke], [], [f[0] for f in ef]); ul = me.uv_layers.new(name='UVMap'); li = 0
 for f in ef:
@@ -308,6 +308,143 @@ for i_, v_ in enumerate(Ke): EYE_SIDE.setdefault(1 if v_[0] >= 0 else -1, []).ap
 EYE_C = {k_: Vector([sum(Ke[i_][a_] for i_ in ix_) / len(ix_) for a_ in range(3)]) for k_, ix_ in EYE_SIDE.items()}
 for k_, ix_ in EYE_SIDE.items():
     eyes.vertex_groups.new(name='eyeball.' + ('L' if k_ * J['upper_arm.L'][0][0] > 0 else 'R')).add(ix_, 1.0, 'REPLACE')
+
+FACE, MOUTH = [], []
+if S.get('talking_face'):
+    import zipfile
+    FD = {}
+    for zn_, sub_ in (('faceunits01.zip', 'targets/faceunits/'), ('visemes02.zip', 'targets/visemes/')):
+        with zipfile.ZipFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'face', zn_)) as z_:
+            for n_ in sorted(z_.namelist()):
+                if not (n_.startswith(sub_) and n_.endswith('.target')): continue
+                rows_ = [ln.split() for ln in z_.read(n_).decode().splitlines() if ln.strip() and not ln.startswith('#')]
+                FD[n_[len(sub_):-len('.target')]] = (np.array([int(r[0]) for r in rows_], int),
+                                                     np.array([[float(x) for x in r[1:4]] for r in rows_]).reshape(-1, 3))
+    if len(FD) != 67: sys.exit('human: the face packs hold %d shapes, not 52 + 15' % len(FD))
+    FV = {}
+    for n_, (ix_, d_) in FD.items():
+        Vf_ = Vb.copy()
+        if len(ix_): Vf_[ix_] += d_
+        FV[n_] = Vf_
+    FACE = sorted(FV)
+    def face_keys(o, at):
+        """each face shape as a shape key on o (0 to 1, at rest 0); at(V) gives o's points for a base mesh V"""
+        if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
+        for n_ in FACE:
+            kb = o.shape_key_add(name=n_, from_mix=False); kb.slider_min, kb.slider_max = 0.0, 1.0
+            for j, v in enumerate(at(FV[n_])): kb.data[j].co = Vector(v)
+            kb.value = 0.0
+    face_keys(body, lambda V: to_kit(V)[bvs])
+    face_keys(eyes, lambda V: to_kit(eyes_at(V)))
+    teeth_m = material('teeth', lin('#EDE6D6'), 0.3); tongue_m = material('tongue', lin('#B8545C'), 0.45, 0.1)
+    for gn_, nm_, mt_ in (('helper-upper-teeth', 'teeth_upper', teeth_m), ('helper-lower-teeth', 'teeth_lower', teeth_m),
+                          ('helper-tongue', 'tongue', tongue_m)):
+        ff_ = [f for f in FACES if f[2] == gn_]
+        o_, ovs_ = mesh_obj(nm_, [f[0] for f in ff_], [f[1] for f in ff_], Kb, Kk, KW, mt_)
+        miss_ = [v.index for v in o_.data.vertices if not v.groups]
+        if miss_: (o_.vertex_groups.get('head') or o_.vertex_groups.new(name='head')).add(miss_, 1.0, 'REPLACE')
+        face_keys(o_, lambda V, ovs_=ovs_: to_kit(V)[ovs_]); MOUTH.append(o_)
+    moved = {}
+    for n_ in FACE:
+        ix_ = FD[n_][0]
+        moved[n_] = round(1000 * float(np.linalg.norm((to_kit(FV[n_]) - Kb)[ix_], axis=1).max()) if len(ix_) else 0.0, 2)
+    still = [n_ for n_ in FACE if moved[n_] < 0.3 and n_ != 'viseme_sil']
+    print('talking face: %d shapes (52 face, 15 speech), teeth and tongue; each moves %.1f to %.1f mm' % (
+        len(FACE), min(v for k, v in moved.items() if k != 'viseme_sil'), max(moved.values())))
+    if still: sys.exit('human: face shapes that move under 0.3 mm: ' + ', '.join(still))
+    json.dump({'standard': 'Apple ARKit 52 + Meta 15 visemes', 'movesMm': moved}, open(os.path.join(out, 'face.json'), 'w'), indent=1)
+
+import zipfile
+def num(w):
+    """whether every word is a number"""
+    try: [float(c) for c in w]; return True
+    except ValueError: return False
+def mh_proxy(zpath, folder):
+    """A proxy from a pack zip: (points at a base mesh V, faces, uv faces, uvs, the material's settings, a file reader)."""
+    z_ = zipfile.ZipFile(zpath); names_ = set(z_.namelist())
+    def rd(n):
+        """One file of the proxy's folder, read from the zip as bytes."""
+        return z_.read(folder + '/' + n)
+    clo_ = [n for n in names_ if n.startswith(folder + '/') and n.endswith('.mhclo')]
+    if not clo_: sys.exit('human: no proxy in %s/%s' % (os.path.basename(zpath), folder))
+    clo_ = z_.read(clo_[0]).decode(errors='replace').splitlines(); meta_ = {}; fit_ = []; scl_ = {}; sec_ = ''
+    for ln in clo_:
+        w = ln.split()
+        if not w or w[0].startswith('#'): continue
+        if not num(w[:1]):
+            if w[0] in ('x_scale', 'y_scale', 'z_scale'): scl_[w[0][0]] = (int(w[1]), int(w[2]), float(w[3]))
+            elif w[0] in ('verts', 'delete_verts', 'weights'): sec_ = w[0]
+            else: meta_[w[0]] = ' '.join(w[1:])
+        elif sec_ == 'verts' and num(w):
+            if len(w) == 9: fit_.append([float(c) for c in w])
+            elif len(w) == 1: fit_.append([int(w[0])] * 3 + [1, 0, 0, 0, 0, 0])
+    for k in 'yz':
+        scl_.setdefault(k, scl_['x'])
+    V_, T_, F_ = [], [], []
+    for ln in rd(meta_['obj_file']).decode(errors='replace').splitlines():
+        if ln.startswith('v '): V_.append(ln)
+        elif ln.startswith('vt '): T_.append([float(x) for x in ln.split()[1:3]])
+        elif ln.startswith('f '):
+            it_ = [q.split('/') for q in ln.split()[1:]]
+            F_.append(([int(q[0]) - 1 for q in it_], [int(q[1]) - 1 if len(q) > 1 and q[1] else -1 for q in it_]))
+    if len(fit_) != len(V_): sys.exit('human: %s fits %d of its %d points' % (folder, len(fit_), len(V_)))
+    fit_ = np.array(fit_, float); fi_ = fit_[:, :3].astype(int); fw_ = fit_[:, 3:6]; fo_ = fit_[:, 6:9]
+    def at(V):
+        """The proxy's points placed on a body mesh V by the fitting's weights and offsets."""
+        s = np.array([abs(V[scl_[a][0], i] - V[scl_[a][1], i]) / scl_[a][2] for i, a in enumerate('xyz')])
+        return (V[fi_] * fw_[:, :, None]).sum(1) + fo_ * s
+    mat_ = {}
+    if meta_.get('material'):
+        for ln in rd(meta_['material']).decode(errors='replace').splitlines():
+            w = ln.split()
+            if w and not w[0].startswith(('#', '//')): mat_[w[0]] = ' '.join(w[1:])
+    return at, F_, T_, mat_, rd
+def proxy_obj(name, at, F_, T_, mat):
+    """The proxy as an object: its points in every body shape, its picture places, the face shapes, the head's weight."""
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in to_kit(at(Vb))], [], [f[0] for f in F_])
+    if T_:
+        ul_ = me.uv_layers.new(name='UVMap'); li_ = 0
+        for f in F_:
+            for q in f[1]: ul_.data[li_].uv = tuple(T_[q]) if q >= 0 else (0, 0); li_ += 1
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.materials.append(mat)
+    o = bpy.data.objects.new(name, me); sc.collection.objects.link(o)
+    if KV:
+        o.shape_key_add(name='Basis', from_mix=False)
+        for k, Vkey in KV.items():
+            kb = o.shape_key_add(name=k, from_mix=False); kb.slider_min = min(-1, saved.get(k, 0)); kb.slider_max = max(1, saved.get(k, 0))
+            for j, v in enumerate(to_kit(at(Vkey))): kb.data[j].co = Vector(v)
+            kb.value = saved.get(k, 0)
+    o.vertex_groups.new(name='head').add(list(range(len(me.vertices))), 1.0, 'REPLACE')
+    if FACE: face_keys(o, lambda V: to_kit(at(V)))
+    MOUTH.append(o); return o
+PACKS = os.path.abspath(S.get('packs', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'packs')))
+
+LA = S.get('lashes')
+if LA:
+    LA = LA if isinstance(LA, dict) else {}; st_ = LA.get('style', 'mindfront_eyelashes_01')
+    at_, F_, T_, _, _ = mh_proxy(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'lashes', 'eyelashes01_cc0.zip'), 'eyelashes/' + st_)
+    proxy_obj('lashes', at_, F_, T_, material('lashes', lin(LA.get('colour', '#1E1410')), 0.5))
+    print('lashes: %s, %d strands (%d faces)' % (st_, len(F_) // 2, len(F_)))
+
+HS = S.get('hair_style')
+if HS:
+    at_, F_, T_, mt_, rd_ = mh_proxy(os.path.join(PACKS, HS['pack']), 'hair/' + HS['style'])
+    hm = material('hair', lin(HS.get('colour', '#5A3A28')), 0.45)
+    tex_ = mt_.get('diffuseTexture')
+    if tex_:
+        import io
+        from PIL import Image as PImage
+        im_ = np.asarray(PImage.open(io.BytesIO(rd_(tex_))).convert('RGBA')).astype(np.float32) / 255
+        L_ = im_[..., :3].mean(2); Lm_ = np.median(L_[im_[..., 3] > 0.5]) if (im_[..., 3] > 0.5).any() else 0.5
+        root_ = np.array([((int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))) for h in [HS.get('colour', '#5A3A28')]][0]) / 255
+        k_ = np.clip(L_ / max(Lm_, 1e-3), 0.45, 1.35)[..., None]
+        out_ = np.dstack([np.clip(root_ * k_, 0, 1), im_[..., 3]])[::-1]
+        img_ = bpy.data.images.new('hair', out_.shape[1], out_.shape[0], alpha=True); img_.pixels.foreach_set(out_.astype(np.float32).ravel()); img_.pack()
+        nt_ = hm.node_tree; bs_ = nt_.nodes['Principled BSDF']; tx_ = nt_.nodes.new('ShaderNodeTexImage'); tx_.image = img_
+        nt_.links.new(tx_.outputs['Color'], bs_.inputs['Base Color']); nt_.links.new(tx_.outputs['Alpha'], bs_.inputs['Alpha'])
+        if hasattr(hm, 'surface_render_method'): hm.surface_render_method = 'DITHERED'
+    proxy_obj('hair', at_, F_, T_, hm)
+    print('hair: %s from %s, %d faces' % (HS['style'], HS['pack'], len(F_)))
 
 arm = bpy.data.armatures.new('skel'); ao = bpy.data.objects.new('skel', arm); sc.collection.objects.link(ao)
 bpy.context.view_layer.objects.active = ao; bpy.ops.object.mode_set(mode='EDIT')
@@ -392,7 +529,7 @@ def joint_helpers(o):
 print('joint helpers: %d body points, %d underwear points' % (joint_helpers(body), joint_helpers(under)))
 for o in shells: joint_helpers(o)
 bad = 0
-for o in (body, under, eyes, *shells):
+for o in (body, under, eyes, *shells, *MOUTH):
     o.parent = ao; am = o.modifiers.new('skel', 'ARMATURE'); am.object = ao
     for v in o.data.vertices:
         t = sum(g.weight for g in v.groups)
@@ -422,6 +559,8 @@ controls = {'sliders': [{'id': k, 'label': keys[k].get('label', k.capitalize()),
                         for k in keys if not k.startswith('face-')],
             'height': {'min': 0.85, 'max': 1.15, 'start': 1},
             'faces': [{'id': k, 'label': keys[k].get('label', k[5:].capitalize())} for k in keys if k.startswith('face-')],
+            'talkingFace': {'standard': 'Apple ARKit 52 + Meta 15 visemes', 'shapes': [k for k in FACE if not k.startswith('viseme_')],
+                            'visemes': [k for k in FACE if k.startswith('viseme_')]} if FACE else None,
             'skinTones': TONES, 'skinTone': S.get('skin_tone'), 'skinMaterial': 'skin',
             'helpers': {'hip.L': ['thigh.L', 0.5], 'hip.R': ['thigh.R', 0.5], **{h[0]: [h[1], 0.5] for h in JH_}}}
 json.dump(controls, open(os.path.join(out, 'controls.json'), 'w'), indent=1); body.data['kit'] = json.dumps(controls)

@@ -1,0 +1,97 @@
+"""rig/tunerender.py - renders one side view of a built head once for each set of dial values (L1289), for
+tools/facetune.py: the head's "tune:<target>" shape keys (rig/human.py spec "keys") and the light dials set per
+set, the hair and loose parts hidden, the art's expression held. Run inside Blender's Python (bpy).
+
+    python3 rig/tunerender.py -- <built.blend> <out_dir> <size> <tag> <yaw> <sets.json>
+
+sets.json is a list of {dial: value 0..1}; the light dials are light:yaw (the key light's turn round the head,
+-90 to 90 degrees), light:tilt (its height, 20 to 90 degrees) and light:fill (the soft light from all round).
+Environment: POSE (a json of shape key values the art's face wears), SAMPLES (Cycles samples, 24).
+Flow: open the blend once, set the camera and lights, then per set: dials, render, mixed skin.
+Writes <out_dir>/<i>/<tag>.png, body_rest.npy (the skin's mixed vertices, MakeHuman's frame as built) and cam.json
+({"centre", "ortho", "res", "views": {tag: {"yaw"}}}) for each set.
+
+Works with: tools/facetune.py (the search that calls this), rig/human.py (builds the blend and joints.json).
+"""
+
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Vector
+
+ORTHO = 0.30
+KEY_E, RIM_E = 1.6, 0.8
+LIGHT0 = {'light:yaw': 1 / 3, 'light:tilt': 5 / 7, 'light:fill': 0.2}
+
+a = sys.argv[sys.argv.index('--') + 1 :]
+blend, out, res, tag, yaw, sets = a[0], a[1], int(a[2]), a[3], float(a[4]), a[5]
+bpy.ops.wm.open_mainfile(filepath=blend)
+sc = bpy.context.scene
+J = json.load(
+    open(os.path.join(os.path.dirname(blend), 'joints.json'))
+)
+h, t = Vector(J['head'][0]), Vector(J['head'][1])
+c = h + (t - h) * 0.3
+sc.render.engine = 'CYCLES'
+sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
+sc.cycles.device = 'CPU'
+sc.render.resolution_x = sc.render.resolution_y = res
+w = bpy.data.worlds.new('w')
+sc.world = w
+w.use_nodes = True
+BG = w.node_tree.nodes['Background']
+BG.inputs[0].default_value = (0.5, 0.5, 0.5, 1)
+LT = []
+for ang, e in ((-30, KEY_E), (30, RIM_E)):
+    ld = bpy.data.lights.new('k%d' % ang, 'SUN')
+    ld.energy, ld.angle = e, 0.5
+    lo = bpy.data.objects.new('k%d' % ang, ld)
+    sc.collection.objects.link(lo)
+    lo.rotation_euler = (math.radians(70), 0, math.radians(ang))
+    LT.append(lo)
+
+
+def light(d):
+    """Sets the key light's turn and height and the fill's strength from the light dials (0..1 each)."""
+    v = {**LIGHT0, **{k: x for k, x in d.items() if k.startswith('light:')}}
+    LT[0].rotation_euler = (math.radians(20 + 70 * v['light:tilt']), 0, math.radians(-90 + 180 * v['light:yaw']))
+    BG.inputs[1].default_value = 0.3 + 1.5 * v['light:fill']
+
+
+cd = bpy.data.cameras.new('c')
+cd.type, cd.ortho_scale = 'ORTHO', ORTHO
+cam = bpy.data.objects.new('c', cd)
+sc.collection.objects.link(cam)
+sc.camera = cam
+for o in sc.objects:
+    if o.name.startswith('part_') or o.name == 'hair':
+        o.hide_render = True
+PZ = json.load(open(os.environ['POSE'])) if os.environ.get('POSE') else {}
+r = math.radians(yaw)
+cam.location = c + Vector((math.sin(r) * 3, -math.cos(r) * 3, 0))
+cam.rotation_euler = (math.pi / 2, 0, r)
+KB = sc.objects['body'].data.shape_keys.key_blocks
+basis = np.array([v.co[:] for v in KB['Basis'].data])
+for i, d in enumerate(json.load(open(sets))):
+    vals = {**PZ, **d}
+    light(d)
+    for o in sc.objects:
+        if o.type == 'MESH' and o.data.shape_keys:
+            for k in o.data.shape_keys.key_blocks:
+                if k.name.startswith('tune:') or k.name in PZ:
+                    k.value = vals.get(k.name, 0.0)
+    dd = os.path.join(out, str(i))
+    os.makedirs(dd, exist_ok=True)
+    sc.render.filepath = os.path.join(dd, tag + '.png')
+    bpy.ops.render.render(write_still=True)
+    mix = basis.copy()
+    for k in KB:
+        if k.name != 'Basis' and k.value:
+            mix += k.value * (np.array([v.co[:] for v in k.data]) - basis)
+    np.save(os.path.join(dd, 'body_rest.npy'), mix)
+    cj = {'centre': list(c), 'ortho': ORTHO, 'res': res, 'views': {tag: {'yaw': yaw}}}
+    json.dump(cj, open(os.path.join(dd, 'cam.json'), 'w'))

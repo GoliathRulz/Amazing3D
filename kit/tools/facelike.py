@@ -4,6 +4,7 @@ face still did not read as the art's).
 
     python3 tools/facelike.py <art.png> <render.png> <out_dir> --box x0,y0,x1,y1 [--rbox x0,y0,x1,y1] [--view front]
         [--bar 0.80] [--eye-move 0.05] [--eye-size 0.30] [--mouth-size 0.25] [--pupil 0.03] [--skin-only] [--size 256] [--json]
+        [--marks art.json,render.json]
 
 No bpy: it reads two pictures. <art.png> is the character's painting from one view; <render.png> is the model rendered
 from the same view at the same scale (tools/layover.py writes those renders; orthoshot.py does too). --box is the face
@@ -22,6 +23,17 @@ nostrils, the mouth line. Four parts, each a FAIL line and a non-zero exit:
    a mouth the art has and the model does not.
 4. EYE SPACING (L1140): the two eyes' centres' spacing against the art's; off by more than --pupil (3%) of the face's
    width fails. Hair over the face's edge can hide a face too wide or narrow; the spacing of the eyes it cannot.
+--marks (L1280): each picture's 478 MediaPipe face points (tools/mpmarks.py writes them, {"pts": [[x, y, z], ...]} in
+the picture's pixels); with them the eyes (each eye's outline: its middle and the area it encloses) and the mouth
+(corner to corner) are measured from the points, not from dark patches. On a lifelike face the lashes, the lid's crease
+and the nose's shadow join the eye's dark patch, so the patch's size and middle said more about the light than the eye.
+--side-marks art.json,render.json (L1282): a profile's own points, {"pts": {"name": [x, y], ...}} in each picture's
+pixels (the eye's outer corner, the nose tip, under the nose, the lips, the chin), since MediaPipe finds no face in a
+pure profile and the two-eyes and middle-line-mouth parts above are a front face's. With them, every named point in
+both files is measured: moved more than --point-move (4%) of the face's height fails, and the eyes and mouth parts are
+not run. The feature match still is.
+--ignore mask.png (L1282): a picture the art's size, white where the art shows something the model leaves out on
+purpose (her hair, when the render hides it); features there count on neither side.
 --skin-only (L1140): only lines inside the art's skin count (each row's span from its first to its last skin-coloured
 pixel), so hair the art draws over the face's edge is not held against a render with the hair hidden. --rbox places
 the face where it sits in the render when the art's views disagree on its rows (side and three-quarter drawings).
@@ -52,7 +64,40 @@ def args(argv):
          'bar': float(flag('--bar', 0.80)), 'eye_move': float(flag('--eye-move', 0.05)), 'eye_size': float(flag('--eye-size', 0.30)),
          'mouth_size': float(flag('--mouth-size', 0.25)), 'pupil': float(flag('--pupil', 0.03)), 'size': int(flag('--size', 256)), 'json': '--json' in argv, 'skin_only': '--skin-only' in argv}
     o['rbox'] = box(flag('--rbox')) if flag('--rbox') else o['box']
+    o['marks'] = flag('--marks').split(',') if flag('--marks') else None
+    if o['marks'] and len(o['marks']) != 2: sys.exit('--marks is two files: the art\'s points,the render\'s points')
+    o['side_marks'] = flag('--side-marks').split(',') if flag('--side-marks') else None
+    if o['side_marks'] and len(o['side_marks']) != 2: sys.exit('--side-marks is two files: the art\'s points,the render\'s points')
+    o['point_move'] = float(flag('--point-move', 0.04))
+    o['ignore'] = flag('--ignore')
     return o
+
+
+EYE_RINGS = ([33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+             [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398])
+MOUTH_ENDS = (61, 291)
+
+
+def marked(path, img, b, S):
+    """From one picture's face points: its two eyes and its mouth as (area, centre x, centre y, width, height) in the
+    face crop's frame (S x S), the same shape the dark patches give."""
+    P = np.array(json.load(open(path))['pts'], float)[:, :2]
+    W, H = Image.open(img).size
+    Q = np.c_[(P[:, 0] - b[0] * W) / ((b[2] - b[0]) * W) * S, (P[:, 1] - b[1] * H) / ((b[3] - b[1]) * H) * S]
+    eyes_ = []
+    for ring in EYE_RINGS:
+        R = Q[ring]; x, y = R[:, 0], R[:, 1]
+        area = 0.5 * abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1)))
+        eyes_.append((area, x.mean(), y.mean(), np.ptp(x) + 1, np.ptp(y) + 1))
+    eyes_.sort(key=lambda e: e[1])
+    a, c = Q[MOUTH_ENDS[0]], Q[MOUTH_ENDS[1]]
+    return eyes_, (0, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2, abs(c[0] - a[0]) + 1, 1)
+
+
+def side_points(path, img, b, S):
+    """A profile's named points in the face crop's frame (S x S)."""
+    P = json.load(open(path))['pts']; W, H = Image.open(img).size
+    return {k: ((v[0] - b[0] * W) / ((b[2] - b[0]) * W) * S, (v[1] - b[1] * H) / ((b[3] - b[1]) * H) * S) for k, v in P.items()}
 
 
 def crop(path, b, size):
@@ -111,6 +156,11 @@ def eyes(m):
         for p in patches(top)
         if p[0] >= 0.0008 * m.size and 0.12 * W <= p[1] <= 0.88 * W and abs(p[1] - W / 2) >= 0.08 * W
     ]
+    wide = [p for p in ps if p[3] >= p[4]]
+    pairs = [(a[0] + b[0], a, b) for a in wide if a[1] < W / 2 for b in wide if b[1] >= W / 2 and abs(a[2] - b[2]) <= 0.06 * H]
+    if pairs:
+        _, a, b = max(pairs, key=lambda q: q[0])
+        return [a, b]
     left = [p for p in ps if p[1] < W / 2][:1]
     right = [p for p in ps if p[1] >= W / 2][:1]
     return left + right
@@ -147,11 +197,27 @@ def check(o):
     r = max(1, round(0.02 * S))
     if o['skin_only']:
         span = skin_span(ca); fa = fa & span; fm = fm & span
+    if o['ignore']:
+        ig = np.asarray(Image.open(o['ignore']).convert('L').crop(tuple(round(v) for v in (o['box'][0] * Image.open(o['ignore']).size[0], o['box'][1] * Image.open(o['ignore']).size[1], o['box'][2] * Image.open(o['ignore']).size[0], o['box'][3] * Image.open(o['ignore']).size[1]))).resize((S, S))) > 127
+        fa = fa & ~ig; fm = fm & ~ig
     a_share = near(fa, fm, r).sum() / max(1, fa.sum()); m_share = near(fm, fa, r).sum() / max(1, fm.sum())
     score = round((a_share + m_share) / 2, 3)
     fails = []
     if score < o['bar']: fails.append(f"{o['view']}: the face's features match {score} of the art's (bar {o['bar']}): art kept {a_share:.2f}, model's own {m_share:.2f}")
-    ea, em = eyes(fa), eyes(fm)
+    if o['side_marks']:
+        pa = side_points(o['side_marks'][0], o['art'], o['box'], S); pm = side_points(o['side_marks'][1], o['render'], o['rbox'], S)
+        pts = {}
+        for k in sorted(set(pa) & set(pm)):
+            mv = float(np.hypot(pa[k][0] - pm[k][0], pa[k][1] - pm[k][1]) / S); pts[k] = round(mv, 3)
+            if mv > o['point_move']: fails.append(f"{o['view']}: point {k} sits {mv:.1%} of the face's height from the art's (most {o['point_move']:.0%})")
+        lay = np.zeros((S, S, 3), np.uint8); lay[fa & ~fm] = (230, 60, 60); lay[fm & ~fa] = (70, 110, 240); lay[fa & fm] = (255, 255, 255)
+        res = {'view': o['view'], 'score': score, 'art_kept': round(float(a_share), 3), 'model_own': round(float(m_share), 3), 'bar': o['bar'],
+               'eyes': [], 'pupils': None, 'mouth': None, 'points': pts, 'pass': not fails, 'fails': fails}
+        return res, fails, (ca, cm, Image.fromarray(lay))
+    if o['marks']:
+        (ea, ma_), (em, mm_) = marked(o['marks'][0], o['art'], o['box'], S), marked(o['marks'][1], o['render'], o['rbox'], S)
+    else:
+        ea, em = eyes(fa), eyes(fm)
     eye_rows = []
     if len(ea) == 2 and len(em) < 2: fails.append(f"{o['view']}: the art has two eyes; the model shows {len(em)}")
     for i, (a, b) in enumerate(zip(ea, em)):
@@ -164,7 +230,7 @@ def check(o):
         sa, sm_ = ea[1][1] - ea[0][1], em[1][1] - em[0][1]
         pupils = {'art': round(float(sa / S), 3), 'model': round(float(sm_ / S), 3), 'off': round(float(abs(sm_ - sa) / S), 3)}
         if abs(sm_ - sa) / S > o['pupil']: fails.append(f"{o['view']}: the eyes are {abs(sm_ - sa) / S:.1%} of the face's width {'further apart' if sm_ > sa else 'closer'} than the art's (most {o['pupil']:.0%})")
-    ma, mm = mouth(fa), mouth(fm)
+    ma, mm = (ma_, mm_) if o['marks'] else (mouth(fa), mouth(fm))
     mrow = None
     if ma and not mm: fails.append(f"{o['view']}: the art has a mouth; the model shows none")
     elif ma and mm:
@@ -193,7 +259,7 @@ def main(argv):
     json.dump(res, open(os.path.join(o['out'], f"facelike-{o['view']}.json"), 'w'), indent=1)
     if o['json']: print(json.dumps(res))
     else:
-        print(f"{o['view']}: features {res['score']} (bar {o['bar']})" + ''.join(f"; {e['eye']} eye moved {e['moved']:.1%} size {e['size']:.0%}" for e in res['eyes']) + (f"; mouth width {res['mouth']['width']:.0%}" if res['mouth'] else '') + (f"; eye spacing off {res['pupils']['off']:.1%}" if res['pupils'] else ''))
+        print(f"{o['view']}: features {res['score']} (bar {o['bar']})" + ''.join(f"; {e['eye']} eye moved {e['moved']:.1%} size {e['size']:.0%}" for e in res['eyes']) + (f"; mouth width {res['mouth']['width']:.0%}" if res['mouth'] else '') + (f"; eye spacing off {res['pupils']['off']:.1%}" if res['pupils'] else '') + ''.join(f"; {k} moved {v:.1%}" for k, v in res.get('points', {}).items()))
         for f in fails: print('FAIL ' + f)
         print('PASS' if not fails else 'FAIL: not shown to anyone until it passes and a person has looked (L1109)')
     return 0 if not fails else 1
