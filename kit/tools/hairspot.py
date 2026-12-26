@@ -1,0 +1,127 @@
+"""tools/hairspot.py - checks a painted face for stray hair (L1310): thin, long marks darker or redder than the skin
+round them, or broad paint far from the skin's own colour (a lock, a hair cap), anywhere on the painted skin outside
+the brows, eyes and mouth. The owner's ask: no hair paint on the skin.
+
+    python3 tools/hairspot.py <fit.json> <face.png> <out.jpg> --data <MakeHuman data folder>
+
+fit.json is tools/facefit.py's answer (its face points place the brows, eyes and mouth on the UV map); face.png is
+tools/facebake.py's paint (RGBA). The kept features are the brow, eye and mouth rings grown out (a brow's tail runs
+past its points) and softened.
+Flow: the skin is the paint's solid area, off its own soft edge and the kept features; a mark is darker (6 to 1.2
+pixel blurs, more than 7 levels) or redder (more than 0.035) than the skin round it; a mark longer than 45 texels (at
+4096) and over five times as long as wide fails, and so does more than 0.4% of the skin far from its median colour.
+Writes out.jpg (the paint, far texels green, each failing mark boxed) and prints PASS or FAIL. Exit 0 on a pass, 3
+on a fail, 1 when a file is missing.
+
+Works with: tools/facebake.py (makes the paint), tools/facefit.py (the face points), rig/mhbody.py (not needed: the
+UV map is read from the data folder's base mesh).
+"""
+
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import find_objects, gaussian_filter, label
+
+KEEP_RINGS = (
+    [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
+    [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
+    [33, 160, 158, 133, 153, 144, 163, 7],
+    [263, 387, 385, 362, 380, 373, 390, 249],
+    [61, 40, 37, 0, 267, 270, 291, 321, 314, 17, 84, 91],
+)
+FAR_SHARE = 0.004
+
+
+def uv_of(data):
+    """Each skin vertex's first UV point, and the UV points, from the base mesh."""
+    T, first, g = [], {}, None
+    with open(os.path.join(data, '3dobjs', 'base.obj'), encoding='utf-8') as f:
+        for ln in f:
+            if ln.startswith('vt '):
+                T.append([float(x) for x in ln.split()[1:3]])
+            elif ln.startswith('g '):
+                g = ln.split()[1]
+            elif ln.startswith('f ') and g == 'body':
+                for w in ln.split()[1:]:
+                    p = w.split('/')
+                    first.setdefault(int(p[0]) - 1, int(p[1]) - 1)
+    return first, np.array(T)
+
+
+def keep_mask(idx, first, T, N):
+    """The brows, eyes and mouth on the UV map, grown out and softened."""
+    keep = Image.new('L', (N, N), 0)
+    d = ImageDraw.Draw(keep)
+    for k, grp in enumerate(KEEP_RINGS):
+        P = np.array([(T[first[int(idx[i])]][0] * N, (1 - T[first[int(idx[i])]][1]) * N) for i in grp])
+        c = P.mean(0)
+        d.polygon([tuple(c + (p - c) * (1.9 if k < 2 else 1.5)) for p in P], fill=255)
+    return gaussian_filter((np.asarray(keep) > 0).astype(np.float32), 22 * N / 4096.0) > 0.03
+
+
+def check(fitj, texp, outp, data):
+    """Finds the stray marks and the far paint; writes the picture and returns True on a pass."""
+    idx = np.array(json.load(open(fitj))['idx'])
+    tex = np.asarray(Image.open(texp).convert('RGBA')).astype(np.float32)
+    N = tex.shape[0]
+    s = N / 4096.0
+    first, T = uv_of(data)
+    keep = keep_mask(idx, first, T, N)
+    a, rgb = tex[..., 3] / 255, tex[..., :3]
+    L, red = rgb.mean(-1), (rgb[..., 0] - rgb[..., 1]) / np.maximum(rgb[..., 0], 1)
+    skin = (gaussian_filter((a > 0.5).astype(np.float32), 8 * s) > 0.98) & ~keep
+    dark = (gaussian_filter(L, 6 * s) - gaussian_filter(L, 1.2 * s)) > 7
+    redder = (gaussian_filter(red, 1.2 * s) - gaussian_filter(red, 6 * s)) > 0.035
+    lab, _ = label((dark | redder) & skin)
+    bad = []
+    for k, sl in enumerate(find_objects(lab), 1):
+        if sl is None:
+            continue
+        ys, xs = np.nonzero(lab[sl] == k)
+        if len(ys) < 30 * s * s:
+            continue
+        ev = np.sort(np.linalg.eigvalsh(np.cov(np.stack([xs, ys]))))[::-1]
+        length, width = 4 * np.sqrt(max(ev[0], 0)), 4 * np.sqrt(max(ev[1], 1e-6))
+        if length > 45 * s and length / width > 5:
+            bad.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
+    SK = np.median(rgb[(a > 0.9) & ~keep], 0)
+    far = (np.abs(rgb - SK).sum(-1) > 110) & (a > 0.5) & ~keep
+    fr = far.sum() / max(1, ((a > 0.5) & ~keep).sum())
+    if fr > FAR_SHARE:
+        print(
+            'hairspot: %.1f%% of the painted skin is far from its own colour (most %.1f%%)'
+            % (100 * fr, 100 * FAR_SHARE)
+        )
+    v = Image.fromarray(np.where(far[..., None], [0, 255, 0], rgb).clip(0, 255).astype(np.uint8))
+    dv = ImageDraw.Draw(v)
+    for x0, y0, x1, y1 in bad:
+        dv.rectangle([x0 - 6, y0 - 6, x1 + 6, y1 + 6], outline=(0, 255, 0), width=4)
+    ys, xs = np.nonzero(a > 0.1)
+    v.crop((xs.min(), ys.min(), xs.max(), ys.max())).save(outp, quality=85)
+    ok = not bad and fr <= FAR_SHARE
+    print(
+        'hairspot: %s: %d strand-like marks on the skin %s'
+        % (os.path.basename(texp), len(bad), 'PASS' if ok else 'FAIL')
+    )
+    return ok
+
+
+def main(argv):
+    """Reads the arguments and runs the check."""
+    pos = [x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] != '--data')]
+    if len(pos) != 3 or '--data' not in argv:
+        print('usage: hairspot.py <fit.json> <face.png> <out.jpg> --data <MakeHuman data folder>')
+        return 1
+    data = argv[argv.index('--data') + 1]
+    for f in (pos[0], pos[1], os.path.join(data, '3dobjs', 'base.obj')):
+        if not os.path.exists(f):
+            print('hairspot: no file %s' % f)
+            return 1
+    return 0 if check(pos[0], pos[1], pos[2], data) else 3
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,387 @@
+"""tools/facebake.py - paints a fitted human's face from its art onto the body's UV map, with no hair on the skin
+(L1310). The front picture paints what faces the camera, the profile (both cheeks, the far one its mirror) paints the
+sides of the head, never the nose or the eye sockets; hair, background and the picture's own light stay off.
+
+    python3 tools/facebake.py <spec.json> <fit.json> <art.png> <art_marks.json> <out.png>
+        [--size 4096] [--hairseg seg.npz] [--hairmesh] [--side-weight 1] [--side-x 0.85] [--tone 0.4] [--data dir]
+
+fit.json is tools/facefit.py's answer (its face points tie the body to the art; with a profile, its "side", "s1" and
+"side_off" place the profile); art_marks.json is tools/mpmarks.py's 478 points on the art's front face; --hairseg is
+tools/hairseg.py's masks of the same picture (hair, face skin): every strand over the skin is left out, and only the
+art's face skin, kept back from the hairline, is painted from. --hairmesh says the build has hair of its own, so the
+art's forehead above the brows is not painted (a hair cap would be). --tone draws the face's broad tone that far to
+the base skin.
+Flow: the fitted body is laid on the art by a similarity of its face points; a depth buffer keeps only what each view
+sees; the picture's light is evened (skin over its own wide blur) and green spill taken out, the cheeks lifted to
+ALBEDO but never by more than ALBEDO_GAIN (a dark skin keeps its depth), and a skin the fixed colour rule misses is
+found by the cheek's own colour (SKIN_FOUND); the better lit half of the face is mirrored over the other; each UV
+triangle takes the front picture (weighted by how much it faces the camera) and the profile (by how much it faces
+sideways, only past --side-x eye widths from the middle); holes take the colour round them; the soft edge carries the
+nearest painted colour (no black texels under part alpha); the scalp takes the hair's root colour (only without
+--hairmesh).
+Writes out.png (RGBA, the face paint; clear where the base skin shows) and out.png.json ({"skin": [r, g, b]}, the
+base skin colour the paint eases to). Exit 1 when a file is missing.
+
+Works with: tools/facefit.py (the fit), tools/mpmarks.py (the art's points), tools/hairseg.py (the hair mask),
+tools/hairspot.py (checks the result for stray hair), rig/mhbody.py (the body and its UV map).
+"""
+
+import argparse
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import binary_closing, binary_fill_holes, distance_transform_edt, gaussian_filter
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+import mhbody
+
+OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149]
+OVAL += [150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
+KEEP_RINGS = (
+    [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
+    [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
+    [33, 160, 158, 133, 153, 144, 163, 7],
+    [263, 387, 385, 362, 380, 373, 390, 249],
+    [61, 40, 37, 0, 267, 270, 291, 321, 314, 17, 84, 91],
+)
+ALBEDO = 165.0
+ALBEDO_GAIN = 1.22
+SKIN_FOUND = 0.3
+HAIR_DEFAULT = np.array([90, 60, 40.0])
+
+
+def parse(argv):
+    """Reads the command line into its named options."""
+    p = argparse.ArgumentParser(description='Paints a fitted face from its art onto the UV map.')
+    for n in ('spec', 'fit', 'art', 'marks', 'out'):
+        p.add_argument(n)
+    p.add_argument('--size', type=int, default=4096)
+    p.add_argument('--hairseg')
+    p.add_argument('--hairmesh', action='store_true')
+    p.add_argument('--side-weight', type=float, default=1.0)
+    p.add_argument('--side-x', type=float, default=0.85)
+    p.add_argument('--tone', type=float, default=0.4)
+    p.add_argument('--data')
+    return p.parse_args(argv)
+
+
+def skin_tris(data):
+    """The skin's triangles as (vertex numbers, UV numbers) and the UV points, read from the base mesh."""
+    T, tris, g = [], [], None
+    with open(os.path.join(data, '3dobjs', 'base.obj'), encoding='utf-8') as f:
+        for ln in f:
+            if ln.startswith('vt '):
+                T.append([float(x) for x in ln.split()[1:3]])
+            elif ln.startswith('g '):
+                g = ln.split()[1]
+            elif ln.startswith('f ') and g == 'body':
+                it = [w.split('/') for w in ln.split()[1:]]
+                v, t = [int(q[0]) - 1 for q in it], [int(q[1]) - 1 for q in it]
+                for a, b, c in ((0, 1, 2), (0, 2, 3)) if len(v) == 4 else ((0, 1, 2),):
+                    tris.append(([v[a], v[b], v[c]], [t[a], t[b], t[c]]))
+    return tris, np.array(T)
+
+
+def raster(P2, f):
+    """Calls f(x, y, barycentric) for every pixel centre inside the triangle P2 (three 2D points)."""
+    x0, y0 = np.floor(P2.min(0)).astype(int)
+    x1, y1 = np.ceil(P2.max(0)).astype(int)
+    xs, ys = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+    q = np.c_[xs.ravel(), ys.ravel()] + 0.5
+    m = np.array([[P2[1, 0] - P2[0, 0], P2[2, 0] - P2[0, 0]], [P2[1, 1] - P2[0, 1], P2[2, 1] - P2[0, 1]]])
+    if abs(np.linalg.det(m)) < 1e-9:
+        return
+    lam = np.linalg.solve(m, (q - P2[0]).T).T
+    b = np.c_[1 - lam.sum(1), lam]
+    ok = (b >= -1e-4).all(1)
+    f(xs.ravel()[ok], ys.ravel()[ok], b[ok])
+
+
+def depth(tris, V, proj, dist, W, H):
+    """The nearest surface at each art pixel through the view `proj`, nearness measured by `dist` (largest wins)."""
+    zb = np.full((H, W), -1e9, np.float32)
+    for v, _ in tris:
+        P, z = proj(V[v]), dist(V[v])
+
+        def put(x, y, b, z=z):
+            """Keeps the nearest depth at each pixel."""
+            k = (x >= 0) & (x < W) & (y >= 0) & (y < H)
+            np.maximum.at(zb, (y[k], x[k]), b[k] @ z)
+
+        raster(P, put)
+    return zb
+
+
+def even_light(art, A, r):
+    """The art with its painted light evened, green spill out and the cheeks at ALBEDO; the skin mask; the face's
+    skin pixels before any of that."""
+    L = art.mean(2)
+    sk = (art[..., 0] > art[..., 1] + 10) & (art[..., 1] > 0.66 * art[..., 0])
+    sk &= (art[..., 2] > 0.5 * art[..., 0]) & (art[..., 1] > 60)
+    box = np.zeros_like(sk)
+    box[int(A[1, 1] - 1.2 * r) : int(A[13, 1]), int(A[234, 0]) : int(A[454, 0])] = True
+    if sk[box].mean() < SKIN_FOUND:
+        m = np.median(art[box & (art[..., 0] > art[..., 1])], 0) + 1
+        sk = (np.abs(art[..., 0] / (art[..., 1] + 1) - m[0] / m[1]) < 0.25 * m[0] / m[1]) & (art[..., 0] > art[..., 1])
+        sk &= np.abs(art[..., 1] / (art[..., 2] + 1) - m[1] / m[2]) < 0.35 * m[1] / m[2]
+        sk &= (L > 0.35 * m.mean()) & (L < 1.8 * m.mean())
+    low = gaussian_filter(L * sk, r / 2) / (gaussian_filter(sk.astype(np.float32), r / 2) + 1e-3)
+    gain = np.clip((np.median(L[sk]) / np.maximum(low, 1)) ** 0.8, 0.6, 1.8)
+    flat = art * gain[..., None]
+    R_, G_, B_ = flat[..., 0], flat[..., 1], flat[..., 2]
+    flat[..., 1] = np.minimum(G_, B_ + 0.45 * np.maximum(R_ - B_, 0) + 6)
+    flat[..., 1] = np.minimum(flat[..., 1], 0.84 * R_ + 4)
+    cheek = sk.copy()
+    cheek[: int(A[1, 1] - 0.3 * r * 4)] = False
+    cheek[int(A[13, 1]) :] = False
+    own = np.median(flat[cheek].mean(1))
+    return np.clip(flat * (min(ALBEDO, ALBEDO_GAIN * own) / own), 0, 255), sk, L
+
+
+def masks(a, art, A, W, H, r):
+    """Where the front picture may paint: the face oval (soft), the forehead band, strands, the kept features, the
+    face skin the hair segmenter allows, and the segmenter's own hair."""
+    top_, fh = A[10], np.linalg.norm(A[152] - A[10])
+    hw = 0.5 * abs(A[454, 0] - A[234, 0])
+    oc = A[OVAL].mean(0)
+    mk = Image.new('L', (W, H), 0)
+    d = ImageDraw.Draw(mk)
+    d.polygon([tuple(oc + (A[i] - oc) * [0.88, 0.95]) for i in OVAL], fill=255)
+    if not a.hairmesh:
+        d.polygon(
+            [
+                (top_[0] - 0.62 * hw, A[105, 1]),
+                (top_[0] - 0.55 * hw, top_[1] - 0.35 * fh),
+                (top_[0] + 0.55 * hw, top_[1] - 0.35 * fh),
+                (top_[0] + 0.62 * hw, A[334, 1]),
+            ],
+            fill=255,
+        )
+    fore = np.zeros((H, W), bool)
+    if not a.hairmesh:
+        fore[: int(min(A[105, 1], A[334, 1])) + 1] = True
+    mk = gaussian_filter(np.asarray(mk).astype(np.float32), r)
+    red = (art[..., 0] - art[..., 1]) / np.maximum(art[..., 0], 1)
+    strand = gaussian_filter(((red - gaussian_filter(red, 6)) > 0.05).astype(np.float32), 1.5) > 0.2
+    prot = Image.new('L', (W, H), 0)
+    dp = ImageDraw.Draw(prot)
+    for grp in KEEP_RINGS:
+        c_ = A[grp].mean(0)
+        dp.polygon([tuple(c_ + (p_ - c_) * 1.6) for p_ in A[grp]], fill=255)
+    prot = np.asarray(prot) > 0
+    if a.hairseg:
+        z = np.load(a.hairseg)
+        gw = max(2.0, 0.012 * fh)
+        hseg = gaussian_filter((np.squeeze(z['hair']).astype(np.float32) > 0.25).astype(np.float32), gw) > 0.08
+        print('facebake: %d art pixels of hair kept off the skin (grown %.1f px)' % (int(hseg.sum()), gw))
+        strand |= hseg
+        faceok = (np.squeeze(z['face']).astype(np.float32) > 0.5) & ~hseg
+        faceok = gaussian_filter(faceok.astype(np.float32), max(2.0, 0.03 * fh)) > 0.9
+    else:
+        faceok, hseg = np.ones((H, W), bool), np.zeros((H, W), bool)
+    strand &= ~(prot & ~hseg)
+    return mk, fore, strand, faceok, prot & ~hseg
+
+
+def mirror_good_half(A, L, W, arrays):
+    """Mirrors the better lit half of the front face over the other; returns the arrays so mirrored."""
+    mx = float((A[168, 0] + A[6, 0] + A[1, 0]) / 3)
+
+    def lit(i):
+        """The brightness round face point i."""
+        return np.median(L[int(A[i, 1]) - 8 : int(A[i, 1]) + 8, int(A[i, 0]) - 8 : int(A[i, 0]) + 8])
+
+    good = 'left' if lit(50) >= lit(280) else 'right'
+    xs = np.arange(W)
+    src = np.clip(np.round(2 * mx - xs).astype(int), 0, W - 1)
+    bw = np.clip((xs - mx) / 12.0, -1, 1) * (1 if good == 'left' else -1)
+    bw[: int(A[:468, 0].min() - 40)] = 0
+    bw[int(A[:468, 0].max() + 40) :] = 0
+    wm = np.clip(bw, 0, 1)[None, :]
+    print('facebake: mirrored the %s half of the picture over the other' % good)
+    out = [arrays[0] * (1 - wm[..., None]) + arrays[0][:, src] * wm[..., None]]
+    return out + [np.where(wm > 0.5, m[:, src], m) for m in arrays[1:]]
+
+
+def fill_and_ease(tex, N, tone):
+    """Fills holes from the colour round them, eases the broad tone to the base skin, softens the edge inside the
+    painted area and gives every edge texel the nearest painted colour; returns the base skin colour."""
+    a0 = tex[..., 3] / 255
+    full = a0 > 0.6
+    fill, got = np.zeros_like(tex[..., :3]), np.zeros(a0.shape, bool)
+    for rad in (4, 12, 32, 80):
+        wa = gaussian_filter(full.astype(np.float32), rad)
+        ca = np.stack([gaussian_filter(tex[..., c] * full, rad) for c in range(3)], -1)
+        ok = (wa > 0.05) & ~got & ~full
+        fill[ok] = ca[ok] / wa[ok, None]
+        got |= ok
+    hole = ~full & got & (gaussian_filter(full.astype(np.float32), 30) > 0.25)
+    tex[hole, :3] = fill[hole]
+    grown = np.maximum(a0, gaussian_filter(full.astype(np.float32), 30) * 2).clip(0, 1) * 255
+    tex[..., 3] = np.where(hole, grown, tex[..., 3])
+    a1 = tex[..., 3] / 255
+    SKIN = np.median(tex[a1 > 0.9][:, :3], 0)
+    R_ = N / 48.0
+    lf = np.stack([gaussian_filter(tex[..., c] * a1, R_) for c in range(3)], -1)
+    lf /= np.maximum(gaussian_filter(a1, R_), 1e-3)[..., None]
+    inner = gaussian_filter((a1 > 0.6).astype(np.float32), 2 * R_)
+    kk = np.maximum(1 - np.clip((inner - 0.55) / 0.35, 0, 1), tone)
+    tex[..., :3] = np.clip(tex[..., :3] - (lf - SKIN) * kk[..., None] * (a1 > 0)[..., None], 0, 255)
+    core = binary_fill_holes(binary_closing(a1 > 0.3, iterations=int(N / 256)))
+    val = a1 > 0.3
+    need = core & ~val
+    for rad in (3, 8, 20, 50):
+        if not need.any():
+            break
+        w = gaussian_filter(val.astype(np.float32), rad)
+        ok = need & (w > 0.02)
+        for c in range(3):
+            tex[..., c][ok] = gaussian_filter(tex[..., c] * val, rad)[ok] / w[ok]
+        val, need = val | ok, need & ~ok
+    core &= ~need
+    tex[..., 3] = 255 * np.clip(gaussian_filter(core.astype(np.float32), R_ / 2) * 2.4 - 1.25, 0, 1)
+    has = val & core
+    _, (iy, ix) = distance_transform_edt(~has, return_indices=True)
+    edge = (tex[..., 3] > 0) & ~has
+    tex[edge, :3] = tex[iy[edge], ix[edge], :3]
+    print('facebake: edge tone eased to the base skin', SKIN.round())
+    return SKIN
+
+
+def main(argv):
+    """Bakes the face paint and writes it."""
+    a = parse(argv)
+    for f in (a.spec, a.fit, a.art, a.marks) + ((a.hairseg,) if a.hairseg else ()):
+        if not os.path.exists(f):
+            print('facebake: no file %s' % f)
+            return 1
+    spec, body, V = mhbody.load_spec(a.spec, a.data)
+    fit = json.load(open(a.fit))
+    N = a.size
+    tris, T = skin_tris(spec['data'])
+    le = body.group('helper-l-eye')
+    ey, XE = V[le, 1].mean(), abs(V[le, 0].mean())
+    alltris = [x for x in tris if V[x[0], 1].mean() > ey - 2.2]
+    tris = [x for x in alltris if V[x[0], 2].mean() > -0.2]
+    idx = np.array(fit['idx'])
+    A = np.array(json.load(open(a.marks))['pts'])[:, :2]
+    X = V[idx][:, :2] * [1, -1]
+    mx, ma = X.mean(0), A.mean(0)
+    s = np.sum((X - mx) * (A - ma)) / np.sum((X - mx) ** 2)
+
+    def to_art(p):
+        """A body point in the art's pixels, front view."""
+        return (p[..., :2] * [1, -1] - mx) * s + ma
+
+    print(
+        'facebake: face points %.1f px rms off after alignment' % np.sqrt(np.mean(np.sum((to_art(V[idx]) - A) ** 2, 1)))
+    )
+    art = np.asarray(Image.open(a.art).convert('RGB')).astype(np.float32)
+    H, W = art.shape[:2]
+    zb = depth(tris, V, to_art, lambda p: p[:, 2], W, H)
+    r = float(0.12 * abs(A[454, 0] - A[234, 0]))
+    flat, sk, L = even_light(art, A, r)
+    SD, off, s1 = fit.get('side'), fit.get('side_off'), fit.get('s1')
+
+    def to_side(p):
+        """A body point in the art's pixels, profile view (the far cheek is the near one's mirror)."""
+        return np.stack([(p[..., 2] - off) / (SD['facing'] * s1), to_art(p)[..., 1]], -1)
+
+    zs = np.full((H, W), -1e9, np.float32)
+    if SD:
+        for sign in (1, -1):
+            near = [x for x in tris if (V[x[0], 0] * sign).mean() >= -0.05]
+            zs = np.maximum(zs, depth(near, V, to_side, lambda p: np.abs(p[:, 0]), W, H))
+    mk, fore, strand, faceok, protok = masks(a, art, A, W, H, r)
+    sideflat = flat.copy()
+    sk = sk & ~strand
+    flat, sk, strand, faceok, protok = mirror_good_half(A, L, W, [flat, sk, strand, faceok, protok])
+    skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
+    tex = np.zeros((N, N, 4), np.float32)
+    for v, t in tris:
+        U = T[t] * [N, N]
+        U[:, 1] = N - U[:, 1]
+        n = np.cross(V[v[1]] - V[v[0]], V[v[2]] - V[v[0]])
+        n /= np.linalg.norm(n) + 1e-12
+        wf = max(0.0, n[2] - 0.05) ** 2
+        wsd = (max(0.0, abs(n[0]) - 0.15) ** 2) * (a.side_weight if SD else 0.0)
+        wsd *= float(np.clip((np.abs(V[v, 0]).mean() - a.side_x * XE) / (0.3 * XE), 0, 1))
+        if wf + wsd < 1e-4:
+            continue
+        P, z, dx = to_art(V[v]), V[v, 2], np.abs(V[v, 0])
+        Ps = to_side(V[v]) if SD else None
+
+        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd):
+            """Paints one UV triangle's texels from the front and the profile, weighted."""
+            k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
+            x, y, b = x[k], y[k], b[k]
+            col, wt = np.zeros((len(x), 3)), np.zeros(len(x))
+            if wf > 0:
+                qi = np.clip((b @ P).astype(int), 0, [W - 1, H - 1])
+                qy, qx = qi[:, 1], qi[:, 0]
+                vis = (b @ z) >= zb[qy, qx] - 0.02
+                mw = mk[qy, qx] / 255 * vis * (~strand[qy, qx] | fore[qy, qx]) * (faceok[qy, qx] | protok[qy, qx])
+                col += (mw * wf)[:, None] * flat[qy, qx]
+                wt += mw * wf
+            if wsd > 0:
+                qi = np.clip((b @ Ps).astype(int), 0, [W - 1, H - 1])
+                qy, qx = qi[:, 1], qi[:, 0]
+                sf_ = sideflat[qy, qx]
+                vis = ((b @ dx) >= zs[qy, qx] - 0.02) & skinmask[qy, qx] & faceok[qy, qx]
+                vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
+                col += (vis * wsd)[:, None] * sf_
+                wt += vis * wsd
+            ok = wt > 0
+            tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
+            tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / 0.2, 0, 1)
+
+        raster(U, put)
+    c = tex[..., :3]
+    tex[..., 3] *= ~((c[..., 1] > c[..., 0] + 5) | (c.sum(-1) < 60))
+    SKIN = fill_and_ease(tex, N, a.tone)
+    if not a.hairmesh:
+        scalp(tex, art, flat, sk, A, V, le, alltris, T, N)
+    Image.fromarray(tex.astype(np.uint8), 'RGBA').save(a.out)
+    json.dump({'skin': [round(float(x)) for x in SKIN]}, open(a.out + '.json', 'w'))
+    print('facebake: wrote %s, base skin %s' % (a.out, SKIN.round()))
+    return 0
+
+
+def scalp(tex, art, flat, sk, A, V, le, alltris, T, N):
+    """Paints the scalp the hair's root colour where the face paint does not reach (a parting shows hair)."""
+    top_, fh = A[10], np.linalg.norm(A[152] - A[10])
+    hw = 0.5 * abs(A[454, 0] - A[234, 0])
+    band = (~sk) & (art[..., 1] < art[..., 0]) & (art.sum(-1) > 60)
+    band[: max(int(top_[1] - 0.3 * fh), 0)] = False
+    band[int(min(A[105, 1], A[334, 1])) :] = False
+    band[:, : int(top_[0] - 0.5 * hw)] = False
+    band[:, int(top_[0] + 0.5 * hw) :] = False
+    HAIR = np.median(flat[band], 0) if band.sum() > 50 else HAIR_DEFAULT
+    ybrow, ytop, zear = V[le, 1].mean() + 0.25, V[:, 1].max(), V[le, 2].mean() - 0.9
+    for v, t in alltris:
+        U = T[t] * [N, N]
+        U[:, 1] = N - U[:, 1]
+        Pv = V[v]
+
+        def put(x, y, b, Pv=Pv):
+            """Blends the root colour in by height (front) and by height and depth (back)."""
+            k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
+            x, y, b = x[k], y[k], b[k]
+            q = b @ Pv
+            front = np.clip((q[:, 1] - (ybrow + 0.45 * (ytop - ybrow))) / 0.25, 0, 1)
+            back = np.clip((q[:, 1] - (ybrow - 0.6)) / 0.25, 0, 1) * np.clip((zear + 0.3 - q[:, 2]) / 0.4, 0, 1)
+            h = np.maximum(front, back)
+            a0 = tex[y, x, 3] / 255
+            p_ = h * (1 - a0)
+            tex[y, x, :3] = tex[y, x, :3] * (1 - p_[:, None]) + HAIR * p_[:, None]
+            tex[y, x, 3] = 255 * np.maximum(a0, h)
+
+        raster(U, put)
+    print('facebake: hair root colour', HAIR.round())
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

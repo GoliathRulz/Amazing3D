@@ -1,0 +1,137 @@
+"""tools/profilemarks.py - a profile's named face points found from its outline (L1312), so a new person's side view
+needs no hand marks: MediaPipe finds no face in a pure profile, and the fit (tools/facefit.py --side) and the tuner
+(tools/facetune.py) need the nose tip, under the nose, the lips, the chin and the eye corner.
+
+    python3 tools/profilemarks.py <side_cut.png> <out.json> --facing left|right [--sheet]
+
+side_cut.png is the art's profile cut out (clear round the head), the face toward --facing. Writes out.json as
+{"pts": {"4": [x, y], "2": ..., "0": ..., "13": ..., "17": ..., "152": ..., "33": ...}, "estimated": ["33"]} in the
+picture's pixels, with MediaPipe's numbers: 4 nose tip, 2 under the nose, 0 the upper lip, 13 the lip line, 17 the
+lower lip's foot, 152 the chin's foot, 33 the eye corner. --sheet draws them on the picture (out.json's name, .png).
+Flow: only the largest piece of the cut is kept, and the face ends at the neck (the narrowest row in the lower three
+fifths); the front-most point of each row is the profile; it is smoothed over three rows; the nose tip is the front-
+most row above the neck; from there the profile is walked feature by feature, each turn where it stops going back or
+forward (a step of 1.5 pixels ends a run): under the nose, the upper lip, the lip line, the lower lip, the fold under
+it, the chin. 152 is the first row past the chin where the outline turns back faster than 45 degrees, searched 0.85 to
+1.2 of the chin height that the lip line gives (SHARE). 2 is where the nose's underside has gone 70% of the way back;
+17 where the lower lip has gone a quarter of the way back to the fold. 33 lies inside the outline, so it is placed by
+the face's own proportions (EYE_BACK and EYE_UP of the nose tip to chin height) and listed as estimated: give it a low
+weight. Measured on three hand-marked profiles (12-26): the outline points within 6% of the nose-to-chin distance on
+two of them; on the third, small and with thin lips, the lips were off by up to 11%. Each point is then held to the
+proportions of a face (SHARE): one further than SHARE_OFF from its share is listed under "off" and the tool exits 3,
+so a beard or hair that misleads the outline asks for hand marks instead of handing on wrong points. Exit 1 when the
+file is missing or no profile is found.
+
+Works with: tools/facefit.py (--side "pts"), tools/facetune.py (side_marks.json), tools/facelike.py (--side-marks).
+"""
+
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import label, uniform_filter1d
+
+SHARE = {
+    '2': 0.15,
+    '0': 0.36,
+    '13': 0.48,
+    '17': 0.62,
+}
+SHARE_OFF = 0.1
+STEP_END = 1.5
+EYE_BACK, EYE_UP = 0.62, 0.41
+
+
+def profile(a, facing):
+    """Each row's front-most point (larger = further forward) and the rows that hold the figure."""
+    rows = np.where(a.any(1))[0]
+    f = np.full(a.shape[0], -1e9)
+    for y in rows:
+        xs = np.where(a[y])[0]
+        f[y] = xs.max() if facing == 'right' else -xs.min()
+    fs = f.copy()
+    fs[rows] = uniform_filter1d(f[rows], 3)
+    return f, fs, rows
+
+
+def walk(fs, y, y1, forward):
+    """From row y, follows the profile while it keeps going forward (or back); returns the row where it turns."""
+    best = y
+    for yy in range(y + 1, y1):
+        if (fs[yy] > fs[best]) if forward else (fs[yy] < fs[best]):
+            best = yy
+        elif abs(fs[yy] - fs[best]) > STEP_END:
+            break
+    return best
+
+
+def find(path, facing):
+    """The named points of the profile in the picture, or None when there is none."""
+    a = np.asarray(Image.open(path).convert('RGBA'))[..., 3] > 128
+    if not a.any():
+        return None
+    lab, n = label(a)
+    a = lab == 1 + int(np.argmax(np.bincount(lab.ravel())[1:]))
+    f, fs, rows = profile(a, facing)
+    y0, y1 = rows.min(), rows.max()
+    width = a.sum(1)
+    low = np.arange(y0 + int(0.4 * (y1 - y0)), y1)
+    neck = int(low[np.argmin(width[low])]) if len(low) else y1
+    y1 = min(y1, neck + int(0.1 * (y1 - y0)))
+    band = np.arange(y0, max(y0 + 1, neck))
+    yn = int(band[np.argmax(fs[band])])
+    ysub = walk(fs, yn, y1, False)
+    yup = walk(fs, ysub, y1, True)
+    y13 = walk(fs, yup, y1, False)
+    ylo = walk(fs, y13, y1, True)
+    yfold = walk(fs, ylo, y1, False)
+    ych = walk(fs, yfold, y1, True)
+    y2 = next(y for y in range(yn, ysub + 1) if fs[y] <= fs[ysub] + 0.3 * (fs[yn] - fs[ysub]))
+    y17 = next(y for y in range(ylo, yfold + 1) if fs[y] <= fs[ylo] - 0.25 * (fs[ylo] - fs[yfold]))
+    guess = (y13 - yn) / SHARE['13']
+    lo, hi = int(yn + 0.85 * guess), min(y1 - 2, int(yn + 1.2 * guess))
+    ym = next((y for y in range(max(lo, ych), hi) if fs[y + 2] - fs[y] < -2), hi)
+    P = {'4': yn, '2': y2, '0': yup, '13': y13, '17': y17, '152': ym}
+    pts = {k: [float(f[y] if facing == 'right' else -f[y]), float(y)] for k, y in P.items()}
+    D = pts['152'][1] - pts['4'][1]
+    pts['off'] = [k for k, v in SHARE.items() if D <= 0 or abs((P[k] - yn) / D - v) > SHARE_OFF]
+    back = EYE_BACK * D * (1 if facing == 'left' else -1)
+    pts['33'] = [pts['4'][0] + back, pts['4'][1] - EYE_UP * D]
+    return pts
+
+
+def main(argv):
+    """Reads the arguments, finds the points and writes them."""
+    pos = [x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] != '--facing')]
+    if len(pos) != 2 or '--facing' not in argv:
+        print('usage: profilemarks.py <side_cut.png> <out.json> --facing left|right [--sheet]')
+        return 1
+    facing = argv[argv.index('--facing') + 1]
+    if not os.path.exists(pos[0]):
+        print('profilemarks: no file %s' % pos[0])
+        return 1
+    pts = find(pos[0], facing)
+    if not pts:
+        print('profilemarks: %s has no figure (no clear ground round a profile)' % pos[0])
+        return 1
+    off = pts.pop('off')
+    with open(pos[1], 'w', encoding='utf-8') as fo:
+        json.dump({'pts': pts, 'estimated': ['33'], 'off': off}, fo, indent=1)
+    if '--sheet' in argv:
+        im = Image.open(pos[0]).convert('RGBA')
+        d = ImageDraw.Draw(im)
+        for k, (x, y) in pts.items():
+            d.ellipse([x - 3, y - 3, x + 3, y + 3], outline=(255, 0, 0, 255), width=2)
+            d.text((x + 5, y - 6), k, fill=(255, 0, 0, 255))
+        im.save(os.path.splitext(pos[1])[0] + '.png')
+    print('profilemarks: %d points, nose tip to chin %.0f px' % (len(pts), pts['152'][1] - pts['4'][1]))
+    if off:
+        print("profilemarks: points %s sit outside a face's proportions: mark this profile by hand" % ', '.join(off))
+        return 3
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

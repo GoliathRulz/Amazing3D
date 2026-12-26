@@ -2,6 +2,23 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.13.0 (2026-12-26)
+
+- Rules from Character Rig Kit commit 728e50d: 1117 rules (from 1104): a realistic human may get a working mouth and
+  face (L1228); faces fitted to their art by MakeHuman's own face targets and tuned by rendering and measuring (L1288,
+  L1289); eyes measured from face points, profiles checked by their own points, lashes and hair as fitted proxies
+  (L1280 to L1283); face paint from the art's own skin and irises, dark skin keeping its depth (L1310 to L1314); art on
+  a flat one-colour background is cleared, never refused (L1284); a queue checks each input before long work, proves
+  why a job waits and puts a time limit on every call (L1285 to L1287).
+- New build tools in `kit/tools/`: `facefit.py`, `facetune.py`, `facebake.py`, `irispaint.py`, `frontcheck.py`,
+  `profilemarks.py`, `hairspot.py`, and `mpmarks.py` and `hairseg.py` (these two use MediaPipe and its own model files,
+  which you download from the address in each tool's opening notes); in `kit/rig/`: `applyface.py`,
+  `mhbody.py`, `tunerender.py`. `facelike.py`, `clothslide.py` and `rig/human.py` changed.
+- The studio: machine damage (parts bend, break off and fall; Make it breakable; breakable pieces tagged in the
+  library), with the Rapier physics engine (`amazing3d/engine/rapier3d.min.js.gz`, Apache 2.0, licence beside it);
+  realism (real materials, water ripples near the eye); toolbars where you want them, My tools and pop-outs that
+  remember their screen; readable drop-downs on Linux; the Author draws once per edit; more help and cues.
+
 ## 1.12.0 (2026-12-25)
 
 - Rules from Character Rig Kit commit fe4bbeb: 1104 rules (from 1097): every model ships a Slow version for slow devices
