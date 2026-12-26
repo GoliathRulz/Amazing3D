@@ -115,7 +115,8 @@ More finished models in your library mean closer ones to begin from.
 
 1. Use the shape just made, or pick an **Original**: one figure standing up, facing front, with no skeleton.
 2. After Make the model, leave the art pictures empty: it uses the same art. Otherwise pick the **Front art**,
-   **Side art** and **Back art**: `.png` pictures of that figure, each alone on a clear background.
+   **Side art** and **Back art**: `.png` pictures of that figure, each alone on a clear background. A picture on a flat
+   one-colour background, such as plain green, is fine: the app clears that background for you and says so.
 3. Press **Paint it** and wait a minute or more. The studio stays usable.
 4. Look at the pictures: your art beside the painted model from each view, then the model from the front corner. Skin
    your art does not show takes the paint beside it: look under the chin, inside sleeves and between the fingers.

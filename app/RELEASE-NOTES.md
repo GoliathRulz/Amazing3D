@@ -3,6 +3,19 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.11 (2026-12-26)
+
+Art on a plain background now works.
+
+- Pictures of a figure on a flat one-colour background, such as plain green, are no longer refused. Before, Make it
+  all, Make the model, First shape, Paint it and the Checks all stopped with "not a cut-out". The app now clears that
+  background on your computer before the model tools see the picture, including the gaps the figure closes in (between
+  an arm and the body, or the hair and the neck), and takes the background's tint off the figure's edge. It says when it
+  did this. A picture that is already cut out is used as it is; a busy background is left alone, with a note saying so.
+- When Make it all stops before a model is added, the Checks list no longer shows the last model's results as if they
+  were the new one's.
+- The web edition's postcss is updated to 8.5.35 (npm audit is clean).
+
 ## 1.10.10 (2026-12-25)
 
 Better first shapes, with rules pack 1.12.0 inside.

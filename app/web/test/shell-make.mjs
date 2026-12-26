@@ -213,3 +213,13 @@ test('A result that could not be kept can be kept by hand afterwards', async () 
   await new Promise((r) => setTimeout(r, 20));
   assert.match(page.ids['m-made'].textContent, /painted model is now the Original/);
 });
+
+test("A run that adds nothing leaves no older model's checks on show", async () => {
+  const page = await openWithOlder();
+  page.ids['mc-list'].options = ["an older model's check"];
+  page.ids['mc-when'].textContent = 'Last checked yesterday.';
+  page.desk.unreadable = 'shape.glb';
+  await makeAll(page, 'New');
+  assert.deepEqual(page.ids['mc-list'].options, []);
+  assert.match(page.ids['mc-when'].textContent, /no checks to show/);
+});

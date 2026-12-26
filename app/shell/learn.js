@@ -232,9 +232,13 @@
     // asked, never guessed: the wrong way round builds the figure back to front
     const faces = $('fs-faces').value;
     if (!faces) throw new Error('Say which way the nose points in the side picture first.');
-    $('fs-said').textContent = 'Starting. This takes a minute or more; the studio stays usable...';
-    for (const v of VIEWS)
-      await tauri.invoke('own_art', new Uint8Array(await first.art[v].arrayBuffer()), { headers: { 'a3d-view': v } });
+    const notes = [];
+    const art = {};
+    // a flat background is cleared first (ground.js), as the model tools need the figure alone
+    for (const v of VIEWS) art[v] = await window.A3DGround.read(first.art[v], v, notes);
+    $('fs-said').textContent =
+      (notes.length ? notes.join(' ') + ' ' : '') + 'Starting. This takes a minute or more; the studio stays usable...';
+    for (const v of VIEWS) await tauri.invoke('own_art', art[v], { headers: { 'a3d-view': v } });
     const r = await tauri.invoke('own_make', { height, sideRight: faces === 'right' });
     $('fs-said').textContent = r.said;
     if (!r.made) return;
