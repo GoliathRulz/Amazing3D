@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.16.0 (2026-12-27)
+
+- Rules from Character Rig Kit commit 4251dbe: several rebuilds are worth more read together than picked from (L1275).
+- First shapes read their closest finished models: new `kit/tools/learned-company.npz` (plain number arrays, read with
+  `allow_pickle` off, copied byte for byte), with `bodysense.py`, `bodyteach.py`, `experience.py`, `ownshape.py` and
+  `learned-shapes.jsonl`. All go together.
+
 ## 1.15.0 (2026-12-27)
 
 - Rules from Character Rig Kit commit 01939b6: 1133 rules (from 1120): a leg the outlines place far from the body is

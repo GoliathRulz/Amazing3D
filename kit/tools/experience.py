@@ -82,7 +82,13 @@ def near(row):
 
 
 def plain(shapes):
-    """The plain rule: the rebuild that covers the most of the art's outlines."""
+    """
+    The plain rule: the cut that was corrected with the bent models in view, since it already holds what they know;
+    without one, the rebuild that covers the most of the art's outlines.
+    """
+    for n, s in enumerate(shapes):
+        if s.get('company') is True:
+            return n
     return int(np.argmax([sum(s['over'][v] for v in VIEWS) for s in shapes]))
 
 
