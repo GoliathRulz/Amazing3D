@@ -5,7 +5,8 @@ set, the hair and loose parts hidden, the art's expression held. Run inside Blen
     python3 rig/tunerender.py -- <built.blend> <out_dir> <size> <tag> <yaw> <sets.json>
 
 sets.json is a list of {dial: value 0..1}; the light dials are light:yaw (the key light's turn round the head,
--90 to 90 degrees), light:tilt (its height, 20 to 90 degrees) and light:fill (the soft light from all round).
+-90 to 90 degrees), light:tilt (its height, 20 to 90 degrees) and light:fill (the soft light from all round);
+front:yaw, front:tilt and front:fill, when a set has them, stand in for the three in a front render.
 Environment: POSE (a json of shape key values the art's face wears), SAMPLES (Cycles samples, 24).
 Flow: open the blend once, set the camera and lights, then per set: dials, render, mixed skin.
 Writes <out_dir>/<i>/<tag>.png, body_rest.npy (the skin's mixed vertices, MakeHuman's frame as built) and cam.json
@@ -78,7 +79,7 @@ KB = sc.objects['body'].data.shape_keys.key_blocks
 basis = np.array([v.co[:] for v in KB['Basis'].data])
 for i, d in enumerate(json.load(open(sets))):
     vals = {**PZ, **d}
-    light(d)
+    light({**d, **{'light:' + k[6:]: v for k, v in d.items() if k.startswith('front:')}} if tag == 'front' else d)
     for o in sc.objects:
         if o.type == 'MESH' and o.data.shape_keys:
             for k in o.data.shape_keys.key_blocks:

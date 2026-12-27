@@ -1,0 +1,5 @@
+{
+ "about": "The three fit levels a build can be held to (L1324): each is the lowest score every likeness check of the build must reach, and a run keeps trying to go above it while a round still gains. The level changes only the match scores: the checks for holes, loose parts, legs, eyes and moves are the same at every level. A lifelike person is held to realistic.",
+ "levels": {"lite": 0.8, "normal": 0.9, "realistic": 0.95},
+ "default": "normal"
+}

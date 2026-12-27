@@ -1,0 +1,239 @@
+{
+ "data": "../makehuman-data",
+ "talking_face": true,
+ "gender": 1,
+ "age": 28,
+ "muscle": 0.5,
+ "weight": 0.5,
+ "height": 0.75,
+ "proportions": 0.9,
+ "stature": 1.88,
+ "keys": {
+  "muscle": {
+   "muscle": 1.0,
+   "weight": 0.62,
+   "detail": {
+    "torso/torso-muscle-pectoral-incr": 1,
+    "torso/torso-muscle-dorsi-incr": 1,
+    "torso/torso-vshape-incr": 0.8,
+    "armslegs/{s}-upperarm-muscle-incr": 1,
+    "armslegs/{s}-upperarm-shoulder-muscle-incr": 1,
+    "armslegs/{s}-lowerarm-muscle-incr": 1,
+    "armslegs/{s}-upperleg-muscle-incr": 1,
+    "armslegs/{s}-lowerleg-muscle-incr": 0.8
+   }
+  },
+  "skinny": {
+   "muscle": 0.15,
+   "weight": 0.1
+  },
+  "weight": {
+   "weight": 1.0
+  },
+  "ribcage": {
+   "label": "Rib cage",
+   "detail": {
+    "measure/measure-underbust-circ-incr": 0.45,
+    "torso/torso-scale-depth-incr": 0.12,
+    "torso/torso-muscle-pectoral-incr": 0.3
+   }
+  },
+  "buttocks": {
+   "label": "Buttocks",
+   "detail": {
+    "buttocks/buttocks-volume-incr": 1.0
+   }
+  },
+  "hips": {
+   "label": "Hips",
+   "detail": {
+    "hip/hip-scale-horiz-incr": 0.7,
+    "measure/measure-hips-circ-incr": 0.5
+   }
+  },
+  "waist": {
+   "label": "Waist",
+   "detail": {
+    "measure/measure-waist-circ-incr": 1.0
+   }
+  },
+  "belly": {
+   "label": "Belly",
+   "detail": {
+    "stomach/stomach-pregnant-incr": 0.5,
+    "stomach/stomach-tone-decr": 0.5
+   }
+  },
+  "thighs": {
+   "label": "Thighs",
+   "detail": {
+    "measure/measure-thigh-circ-incr": 1.0
+   }
+  },
+  "calves": {
+   "label": "Calves",
+   "detail": {
+    "measure/measure-calf-circ-incr": 1.0
+   }
+  },
+  "arms": {
+   "label": "Arms",
+   "detail": {
+    "measure/measure-upperarm-circ-incr": 1.0,
+    "armslegs/{s}-lowerarm-scale-horiz-incr": 0.5,
+    "armslegs/{s}-lowerarm-scale-depth-incr": 0.5
+   }
+  },
+  "shoulders": {
+   "label": "Shoulders",
+   "detail": {
+    "measure/measure-shoulder-dist-incr": 1.0
+   }
+  },
+  "neck": {
+   "label": "Neck",
+   "detail": {
+    "measure/measure-neck-circ-incr": 1.0
+   }
+  },
+  "face-rugged": {
+   "label": "Rugged",
+   "detail": {
+    "head/head-square": 0.7,
+    "chin/chin-width-incr": 0.6,
+    "chin/chin-prominent-incr": 0.5,
+    "cheek/{s}-cheek-bones-incr": 0.5,
+    "nose/nose-hump-incr": 0.6,
+    "nose/nose-scale-horiz-incr": 0.3,
+    "eyebrows/eyebrows-trans-down": 0.4,
+    "forehead/forehead-temple-incr": 0.3
+   }
+  },
+  "face-noble": {
+   "label": "Noble",
+   "detail": {
+    "head/head-oval": 0.6,
+    "nose/nose-greek-incr": 0.5,
+    "nose/nose-scale-vert-incr": 0.3,
+    "chin/chin-height-incr": 0.4,
+    "cheek/{s}-cheek-bones-incr": 0.6,
+    "eyes/{s}-eye-scale-decr": 0.2
+   }
+  },
+  "face-soft": {
+   "label": "Soft",
+   "detail": {
+    "head/head-round": 0.7,
+    "head/head-fat-incr": 0.5,
+    "cheek/{s}-cheek-volume-incr": 0.6,
+    "nose/nose-point-width-incr": 0.4,
+    "mouth/mouth-lowerlip-volume-incr": 0.4,
+    "eyes/{s}-eye-scale-incr": 0.3
+   }
+  },
+  "face-sharp": {
+   "label": "Sharp",
+   "detail": {
+    "head/head-invertedtriangular": 0.6,
+    "chin/chin-triangle": 0.6,
+    "nose/nose-scale-horiz-decr": 0.4,
+    "nose/nose-point-up": 0.3,
+    "cheek/{s}-cheek-inner-decr": 0.5,
+    "eyes/{s}-eye-corner1-up": 0.4
+   }
+  },
+  "face-broad": {
+   "label": "Broad",
+   "detail": {
+    "head/head-rectangular": 0.6,
+    "head/head-scale-horiz-incr": 0.4,
+    "chin/chin-bones-incr": 0.7,
+    "nose/nose-flaring-incr": 0.6,
+    "nose/nose-volume-incr": 0.5,
+    "mouth/mouth-lowerlip-volume-incr": 0.5,
+    "mouth/mouth-upperlip-volume-incr": 0.4,
+    "forehead/forehead-nubian-incr": 0.4
+   }
+  },
+  "face-weathered": {
+   "label": "Weathered",
+   "detail": {
+    "head/head-age-incr": 0.7,
+    "eyes/{s}-eye-bag-incr": 0.6,
+    "mouth/mouth-angles-down": 0.3,
+    "cheek/{s}-cheek-volume-decr": 0.4,
+    "nose/nose-hump-incr": 0.3
+   }
+  },
+  "face-african": {
+   "label": "African features",
+   "race": {
+    "african": 1.0
+   }
+  },
+  "face-asian": {
+   "label": "East Asian features",
+   "race": {
+    "asian": 1.0
+   }
+  }
+ },
+ "saved": {
+  "muscle": 1.0
+ },
+ "underwear": {
+  "colour": [
+   0.12,
+   0.11,
+   0.1
+  ]
+ },
+ "skin_tones": [
+  {
+   "id": "porcelain",
+   "label": "Porcelain",
+   "hex": "#F3D9C9"
+  },
+  {
+   "id": "fair",
+   "label": "Fair",
+   "hex": "#EBC4A6"
+  },
+  {
+   "id": "light",
+   "label": "Light",
+   "hex": "#DDAA86"
+  },
+  {
+   "id": "medium",
+   "label": "Medium",
+   "hex": "#C68E66"
+  },
+  {
+   "id": "olive",
+   "label": "Olive",
+   "hex": "#AE8256"
+  },
+  {
+   "id": "tan",
+   "label": "Tan",
+   "hex": "#9C6A44"
+  },
+  {
+   "id": "brown",
+   "label": "Brown",
+   "hex": "#7C4E30"
+  },
+  {
+   "id": "dark",
+   "label": "Dark brown",
+   "hex": "#5C3822"
+  },
+  {
+   "id": "deep",
+   "label": "Deep",
+   "hex": "#3F2517"
+  }
+ ],
+ "skin_tone": "light"
+}

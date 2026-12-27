@@ -5,7 +5,7 @@ window names the version; write the rest for the person deciding whether to inst
 
 ## 1.11.0 (2026-12-27)
 
-Make a person from two pictures, and pick how closely every model must match its art.
+Make a person from two pictures, and pick how closely every model must match its art, with rules pack 1.17.0 inside.
 
 - New in Models: **Make a person** (desktop app, model tools set up). Give a close-up of the face from the front and
   one of the head from the side, say woman or man and the age, and it builds a realistic person on your computer, with

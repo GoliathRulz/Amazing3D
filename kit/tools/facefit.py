@@ -20,8 +20,10 @@ the front-most middle vertex at that height, and each marked profile point pulls
 behind the nose tip. Opposite targets (incr and decr) both used at once are penalised by --pair. An --expr the art
 wears (a smile) is fitted beside the face and left out of it.
 Writes out.json: {"detail": {target: weight}, "idx": [vertex per face point], "err", "base_err"} (errors as shares
-of the eye spacing), and with --side "s1", "side_off" and "side" (the art's scale, the profile's depth offset and the
-side.json itself, for tools/facebake.py). Exit 1 when a file is missing or the render does not match the spec's body.
+of the eye spacing), and with --side "s1", "side_ty", "side_off" and "side" (the profile picture's own scale and
+height, found from its marked points' heights since a profile shot or drawn apart from the front is seldom at the
+front's scale, the profile's depth offset and the side.json itself, for tools/facebake.py). Exit 1 when a file is
+missing or the render does not match the spec's body.
 
 Works with: rig/mhbody.py (the body and targets), tools/mpmarks.py (the face points), tools/facetune.py (tunes the
 profile further by rendering), rig/human.py (builds the spec).
@@ -99,6 +101,7 @@ OPPOSITE = [
 ]
 TIE = 0.0025
 ROW_OFF = 0.12
+SIDE_PASSES = 2
 SMALL = 0.02
 
 
@@ -158,10 +161,23 @@ def pair_rows(names, n):
     return out
 
 
-def side_terms(side, body, names, cols_full, Vb, idx, first, n):
-    """The profile's rows and points as least-squares rows over the weights and the side picture's own offset."""
-    s1, ty1 = first[n], first[n + 2]
+def side_place(side, Vw, idx):
+    """The profile picture's own scale and height (the body's y = -y * scale + ty), by least squares over its marked
+    points' heights: a profile shot apart from the front, or drawn on its own, is seldom at the front's scale."""
+    ks = [k for k in side.get('pts', {}) if int(k) < len(idx)]
+    if len(ks) < 3:
+        return None
+    ya = np.array([side['pts'][k][1] for k in ks], float)
+    ym = np.array([Vw[int(idx[int(k)]), 1] for k in ks])
+    sc, ty = np.linalg.lstsq(np.c_[-ya, np.ones(len(ks))], ym, rcond=None)[0]
+    return (float(sc), float(ty)) if sc > 0 else None
+
+
+def side_terms(side, body, names, cols_full, Vb, idx, first, n, place=None):
+    """The profile's rows and points as least-squares rows over the weights and the side picture's own offset; place
+    is the profile's own (scale, ty) from side_place, else the front's."""
     Vw = Vb + sum(first[j] * cols_full[j] for j in range(n) if first[j] > 1e-4)
+    s1, ty1 = place if place else (first[n], first[n + 2])
     skin = np.array(sorted({i for f, g in body.faces if g == 'body' for i in f}))
     eye_y = Vw[body.group('helper-l-eye'), 1].mean()
     mid = np.intersect1d(np.where((Vw[:, 1] > eye_y - 2.2) & (np.abs(Vw[:, 0]) < 0.03))[0], skin)
@@ -249,11 +265,17 @@ def fit(a):
         with open(a.side, encoding='utf-8') as f:
             side = json.load(f)
         first = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls').x
-        As, bs, nrows = side_terms(side, body, names, cols_full, Vb, idx, first, n)
-        A, b = np.r_[np.c_[A, np.zeros(len(A))], As], np.r_[b, bs]
-        reg = np.c_[reg, np.zeros(len(reg))]
+        A0, b0, W0, reg0 = np.c_[A, np.zeros(len(A))], b, W, np.c_[reg, np.zeros(len(reg))]
         lo, hi = np.r_[lo, -np.inf], np.r_[hi, np.inf]
-        W = np.r_[W, np.full(nrows, side.get('weight', 2.0)), np.full(len(As) - nrows, side.get('pts_weight', 6.0))]
+        place = None
+        for _ in range(SIDE_PASSES):
+            Vw = Vb + sum(first[j] * cols_full[j] for j in range(n) if first[j] > 1e-4)
+            place = side_place(side, Vw, idx) or place
+            As, bs, nrows = side_terms(side, body, names, cols_full, Vb, idx, first, n, place)
+            A, b = np.r_[A0, As], np.r_[b0, bs]
+            nw = np.r_[np.full(nrows, side.get('weight', 2.0)), np.full(len(As) - nrows, side.get('pts_weight', 6.0))]
+            W, reg = np.r_[W0, nw], reg0
+            first = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls').x
     r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
     err = np.sqrt(np.mean(((A @ r.x - b) / W) ** 2))
     ipd = np.linalg.norm(Vb[body.group('helper-l-eye')].mean(0) - Vb[body.group('helper-r-eye')].mean(0))
@@ -264,7 +286,8 @@ def fit(a):
         'err': float(err / ipd),
         'base_err': float(base_err / ipd),
         'expr': {k[5:]: round(float(v), 3) for k, v in zip(names, r.x[:n]) if k.startswith('expr:')},
-        's1': float(r.x[n]) if side else None,
+        's1': (place[0] if place else float(r.x[n])) if side else None,
+        'side_ty': place[1] if side and place else None,
         'side_off': float(r.x[n + 3]) if side else None,
         'side': side,
     }

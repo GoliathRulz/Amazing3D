@@ -288,7 +288,7 @@ export function headCheck(json, buffers, F, W, info, opts = {}) {
   const hk = new Set(joints.map((j, k) => (hs.has(j) ? k : -1)).filter((k) => k >= 0));
   const isS = names.map((n, k) => !hk.has(k) && /shoulder|clavicle|upper_?arm|^arm_1|^arm[._]?[LR]?$/i.test(n));
   const lo = [Infinity, Infinity, Infinity], hiB = [-Infinity, -Infinity, -Infinity], NP = []; let by = {}; let near = 0, carried = 0, own = 0, hidden = 0, nearTop = -Infinity, nearBot = Infinity, sTop = -Infinity;
-  const isEar = names.map((n) => /^ear/i.test(n));
+  const isEar = names.map((n) => /^(ear|feeler|antenna)/i.test(n));
   (json.nodes || []).forEach((n) => { if (n.mesh === undefined || n.skin === undefined || String(json.skins[n.skin].joints) !== String(sk0.joints)) return;
     for (const pr of json.meshes[n.mesh].primitives) { const at = pr.attributes || {}; if (at.JOINTS_0 === undefined || at.WEIGHTS_0 === undefined) continue; const P = acc(at.POSITION), J = acc(at.JOINTS_0), Wt = acc(at.WEIGHTS_0), I = pr.indices !== undefined ? acc(pr.indices) : null, shown = new Uint8Array(P.length / 3);
       if (I) { for (let t = 0; t + 2 < I.length; t += 3) if (I[t] !== I[t + 1] && I[t + 1] !== I[t + 2] && I[t] !== I[t + 2]) shown[I[t]] = shown[I[t + 1]] = shown[I[t + 2]] = 1; } else shown.fill(1);
@@ -636,12 +636,12 @@ export function armModel({ joined = true } = {}) {
   const bin = Buffer.concat(parts); json.buffers[0].byteLength = bin.length; return { json, buffers: [bin] };
 }
 
-export function earModel() {
+export function earModel(limb = 'ear.L') {
   const at = [[0, 0, 0], [0, 1, 0], [0.4, 1.2, 0]], ring = (n, c, r) => Array.from({ length: n }, (_, i) => [c[0] + r * Math.sin(i * 2.4), c[1] + r * (2 * i / n - 1), c[2] + r * Math.cos(i * 2.4)]);
   const pts = [...ring(60, at[1], 0.1).map((p) => [p, 1]), ...ring(120, at[2], 0.1).map((p) => [p, 2])], n = pts.length;
   const bufs = [new Float32Array(pts.flatMap((q) => q[0])), new Uint8Array(pts.flatMap((q) => [q[1], 0, 0, 0])), new Float32Array(pts.flatMap(() => [1, 0, 0, 0])), new Float32Array(at.flatMap((p) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1]))].map((a) => Buffer.from(a.buffer));
   let off = 0; const views = bufs.map((b) => { const v = { buffer: 0, byteOffset: off, byteLength: b.length }; off += b.length; return v; });
-  const json = { nodes: [{ name: 'body', mesh: 0, skin: 0 }, { name: 'spine', children: [2] }, { name: 'head', children: [3] }, { name: 'ear.L' }], meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+  const json = { nodes: [{ name: 'body', mesh: 0, skin: 0 }, { name: 'spine', children: [2] }, { name: 'head', children: [3] }, { name: limb }], meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
     skins: [{ joints: [1, 2, 3], inverseBindMatrices: 3 }], bufferViews: views, buffers: [{ byteLength: off }],
     accessors: [['VEC3', 5126, n], ['VEC4', 5121, n], ['VEC4', 5126, n], ['MAT4', 5126, 3]].map(([type, componentType, count], i) => ({ bufferView: i, type, componentType, count })) };
   return { json, buffers: [Buffer.concat(bufs)] };
@@ -681,6 +681,9 @@ export function selfTest() {
     t('S139: a machine\'s armour plate is not read as an arm (L751)', !s139('part_armour', 'vehicle'));
     t('S139: a machine\'s floating part named arm still fails (L751)', s139('part_arm', 'vehicle')); }
   t('a big ear on its own bone is not skin the head left behind (L1260)', (() => { const m = earModel(), fails = [], info = {}; headCheck(m.json, m.buffers, (id, say) => fails.push(id + say), () => {}, info); return !fails.length && info.head.near === 60; })());
+  const headOf = (limb) => { const m = earModel(limb), fails = [], info = {}; headCheck(m.json, m.buffers, (id, say) => fails.push(id + say), () => {}, info); return { fails, near: info.head.near }; };
+  t('an insect\'s feeler on its own bone is not head width (L1306)', (() => { const r = headOf('feeler_1.L'); return !r.fails.length && r.near === 60; })());
+  t('a limb of any other name on the head is still head width (L1306)', headOf('horn.L').fails.some((f) => f.includes('flat front panel')));
   t('deep: a head with no built eyes fails S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return has(checkModel(m, { deep: true }), 'S141'); })());
   t('deep: "eyes": "none" passes S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return !has(checkModel(m, { deep: true, eyes: 'none' }), 'S141'); })());
   t('deep: a still puddle fails S143', (() => { const m = tinyModel(); m.json.nodes[0].name = 'prop_puddle_0'; return has(checkModel(m, { kind: 'prop', deep: true }), 'S143'); })());
