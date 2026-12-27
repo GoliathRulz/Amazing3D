@@ -139,6 +139,8 @@ export function faceFile(model) { return gateFile(model, 'face', 'S154', 'the fa
 
 export function hindFile(model) { return gateFile(model, 'hind', 'S155', 'the back leg check', 'run tools/hindcheck.py --record on this file (L1206)', 'the form, attachment and movement of the back legs are checked before delivery'); }
 
+export function fitFile(model) { return gateFile(model, 'fit', 'S157', 'the body fit', 'run tools/layover.py, then tools/bodyfloor.py on this file (L1333)', 'every view of the body reaches its fit level, or the owner signs for it, before delivery'); }
+
 function gateFile(model, ext, code, what, run, why, looked = false) {
   const p = auditPath(model).replace(/\.audit\.json$/, '.' + ext + '.json');
   let e;

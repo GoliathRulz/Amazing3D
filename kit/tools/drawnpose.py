@@ -21,6 +21,7 @@ write the posed file, print the turns.
 Works with: flatfit.py (outline and search), layover.py (the score itself)."""
 
 import argparse
+import hashlib
 import json
 import struct
 import sys
@@ -127,6 +128,8 @@ def write(model, out, names, yaw, free, x):
             sys.exit('drawnpose: joint %s already carries a turn or a scale at rest' % g.J['nodes'][n].get('name'))
         g.J['nodes'][n]['rotation'] = q.tolist()
     g.J.pop('animations', None)
+    with open(model, 'rb') as f:
+        g.J['asset'].setdefault('extras', {})['posed_from'] = hashlib.sha256(f.read()).hexdigest()
     back = Rotation.from_euler('y', yaw, degrees=True).as_matrix() @ camera(yaw, x)
     scene = g.J['scenes'][g.J.get('scene', 0)]
     g.J['nodes'].append(

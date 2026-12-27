@@ -1,5 +1,5 @@
 import { track, versionOf, lightsFor } from './tracker.mjs';
-import { armsFile, auditFile, eyesFile, faceFile, hindFile } from './artaudit.mjs';
+import { armsFile, auditFile, eyesFile, faceFile, fitFile, hindFile } from './artaudit.mjs';
 import { checkFile as legsInBreath } from './forecheck.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -718,7 +718,7 @@ function main(argv) {
   let r; try { r = checkModel(readModel(file), opts); } catch (e) { r = { fails: ['S101 the file cannot be read: ' + e.message], warns: [], info: {} }; }
   if (fourLegged(file)) { try { r.fails.push(...legsInBreath(file).fails.map((x) => 'S156 ' + x)); } catch (e) { r.fails.push('S156 the standing clip cannot be read: ' + e.message); } }
   if (argv.includes('--deliver')) { const au = auditFile(file); r.fails.push(...au.fails); r.info.audit = au.ok ? au.rows + ' rows' : 'fail';
-    if (!opts.kind || opts.kind === 'character' || opts.kind === 'creature') r.fails.push(...eyesFile(file), ...faceFile(file));
+    if (!opts.kind || opts.kind === 'character' || opts.kind === 'creature') r.fails.push(...eyesFile(file), ...faceFile(file), ...fitFile(file));
     if (!opts.kind || opts.kind === 'character') r.fails.push(...armsFile(file));
     if (fourLegged(file)) r.fails.push(...hindFile(file)); }
   if (!argv.includes('--no-track')) {
