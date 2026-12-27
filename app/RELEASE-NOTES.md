@@ -3,6 +3,18 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.13 (2026-12-27)
+
+First shapes with real bodies in them, with rules pack 1.15.0 inside.
+
+- First shape now knows how deep bodies really are. Your three pictures only show outlines, so it used to fill
+  everything between them with ovals. A small set of rules learned from 143 finished models now corrects that: necks,
+  tails, wings and aprons come out thinner and rounder where they should. It runs on your computer, with no AI service
+  and no graphics card.
+- Legs that stand far apart from the body stay on.
+- It is still a first shape to work on: no face and no fingers.
+- If you used Learning before, press Forget everything there, then Practise now: older lessons were taken from the old cut.
+
 ## 1.10.12 (2026-12-26)
 
 First shapes that come closer to the art, with rules pack 1.14.0 inside.
