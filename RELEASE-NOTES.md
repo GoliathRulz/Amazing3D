@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.1 (2026-12-27)
+
+- Rules from Character Rig Kit commit 005fc02: 1150 rules (from 1148). Later tune rounds in `facemake.py` score the
+  dials on the toned and gazed face the gate sees, not the bare paint (L1327). Horns with bones of their own are left
+  out of the flat head check, as ears and feelers are (L1332).
+
 ## 1.17.0 (2026-12-27)
 
 - Rules from Character Rig Kit commit 2ed2d51: 1148 rules (from 1134). Three fit levels, each a floor: lite 0.80,

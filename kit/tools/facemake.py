@@ -383,7 +383,7 @@ def step_tune(P, w, rounds):
         sys.executable,
         tool('facetune.py'),
         w('spec-t.json'),
-        w('build/painted.blend'),
+        blend_of(w),
         w('side.png'),
         w('side-marks.json'),
         w('fit.json'),
