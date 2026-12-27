@@ -13,6 +13,7 @@
 
 mod ai;
 mod learn;
+mod levels;
 mod project;
 mod screens;
 mod serve;
@@ -412,6 +413,15 @@ fn model_art_side(app: AppHandle, id: String, side_right: bool) -> Result<Value,
     checks_get(app, id)
 }
 
+/// Saves the model's fit level (lite, normal or realistic), and returns its check results (stale until run again).
+#[tauri::command]
+fn model_art_level(app: AppHandle, id: String, level: String) -> Result<Value, String> {
+    project::Project::new(app.state::<App>().paths.project())
+        .put_art_level(&id, &level)
+        .map_err(|e| e.1)?;
+    checks_get(app, id)
+}
+
 /// A model's last check results, with whether they still match its files and whether it may be marked done.
 #[tauri::command]
 fn checks_get(app: AppHandle, id: String) -> Result<Value, String> {
@@ -436,6 +446,7 @@ fn checks_accept(app: AppHandle, id: String, check: String, reason: Option<Strin
 fn results_of(dir: &std::path::Path) -> Value {
     let mut r = tools::review(dir);
     r["sideRight"] = json!(tools::art_settings(dir)["sideRight"] == true);
+    r["level"] = json!(levels::level_of(dir));
     r["art"] = json!(tools::VIEWS
         .iter()
         .filter(|v| dir.join("art").join(format!("{v}.png")).is_file())
@@ -1079,6 +1090,7 @@ pub fn run() {
             tools_setup,
             model_art,
             model_art_side,
+            model_art_level,
             checks_get,
             checks_accept,
             checks_run,

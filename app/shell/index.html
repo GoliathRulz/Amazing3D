@@ -144,6 +144,12 @@
         <label>Back <input type="file" id="mc-back" accept=".png,image/png"></label>
         <label class="check"><input type="checkbox" id="mc-sideright"> The side view shows the character's right side</label>
       </fieldset>
+      <label>Fit level <select id="mc-level">
+        <option value="lite">Lite: matches the art at 0.80 or better</option>
+        <option value="normal">Normal: matches the art at 0.90 or better</option>
+        <option value="realistic">Realistic: matches the art at 0.95 or better (realistic people)</option>
+      </select></label>
+      <p class="muted">The level is the least a match check takes. A check whose own bar is higher keeps it, and every build still aims above the level.</p>
       <div class="row"><button type="button" class="go" id="mc-run">Run checks</button><button type="button" id="mc-done">Mark done</button><button type="button" id="mc-undone" hidden>Not done</button></div>
       <p class="muted" id="mc-when"></p>
       <ol id="mc-list" class="checks"></ol>

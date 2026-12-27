@@ -25,6 +25,7 @@ fn main() {
             "tools_setup",
             "model_art",
             "model_art_side",
+            "model_art_level",
             "checks_get",
             "checks_accept",
             "model_rig",

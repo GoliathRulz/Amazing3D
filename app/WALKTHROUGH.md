@@ -250,6 +250,9 @@ them later, type another folder and press **Set up again**: the old copy is remo
 1. Pick the **Model**.
 2. Give its art views as `.png` pictures: **Front**, **Side**, **Back**. If the side view shows the character's right
    side, tick **The side view shows the character's right side**.
+   Pick its **Fit level**: **Lite** (matches the art at 0.80 or better), **Normal** (0.90, the default) or
+   **Realistic** (0.95, for realistic people). The level is the least a match check takes; a check that asks for more
+   keeps its own bar, so the outline check still asks for 0.96.
 3. Press **Run checks**. Each check takes up to a few minutes.
 
 You should see one row per check, each with its verdict in words: **Passed**, **Fault**, **Does not apply** (for

@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.15 (2026-12-27)
+
+Pick how closely a model must match its art: Lite, Normal or Realistic.
+
+- In **Models**, under **Checks**, each model now has a **Fit level**: Lite (0.80 or better), Normal (0.90 or better,
+  the default) or Realistic (0.95 or better, for realistic people).
+- The level is the least a match check takes. A check that already asks for more keeps its own bar: the outline check
+  still asks for 0.96, so no model passes on a lower score than before.
+- The results say which level the model was checked at. Change the level and run the checks again.
+
 ## 1.10.14 (2026-12-27)
 
 First shapes that learn from your closest finished models, with rules pack 1.16.0 inside.

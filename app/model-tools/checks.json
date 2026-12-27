@@ -1,5 +1,5 @@
 {
- "about": "The model checks the app runs (Models, Checks). Each runs one script from the rules pack's checks/ folder with the model tools' Python, with the arguments below and nothing else: {model} is the model's Original .glb, {front} {side} {back} its art views, {out} a fresh folder for the pictures a check makes. An argument that starts with ? is left out when the view it names is missing. Exit 0 passes, 1 or 3 is a fault, 2 means the check does not apply to this model or a view it needs is missing; anything else, or running past the time limit, is a check that could not run. The last line the check prints is what the person reads. {sideturn} is 90, or 270 when the side view shows the character's right side (the model's art settings).",
+ "about": "The model checks the app runs (Models, Checks). Each runs one script from the rules pack's checks/ folder with the model tools' Python, with the arguments below and nothing else: {model} is the model's Original .glb, {front} {side} {back} its art views, {out} a fresh folder for the pictures a check makes. An argument that starts with ? is left out when the view it names is missing. Exit 0 passes, 1 or 3 is a fault, 2 means the check does not apply to this model or a view it needs is missing; anything else, or running past the time limit, is a check that could not run. The last line the check prints is what the person reads. {sideturn} is 90, or 270 when the side view shows the character's right side (the model's art settings). {bar} is the score a match check must reach: the check's own bar, raised to the floor of the model's fit level (lite 0.80, normal 0.90, realistic 0.95) when the floor is higher, so a level never lowers a bar.",
  "python": "3.13",
  "bpy": "5.3.1",
  "checks": [
@@ -65,8 +65,11 @@
     "side={side}",
     "back={back}",
     "--turn",
-    "side={sideturn}"
+    "side={sideturn}",
+    "--bar",
+    "{bar}"
    ],
+   "bar": 0.96,
    "needs": [
     "front",
     "side",
