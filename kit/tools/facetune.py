@@ -14,9 +14,10 @@ and --facing the way its nose points. --light adds the three light dials of rig/
 Python (a python with the bpy module); --start begins from an earlier answer's dials.
 Flow: start from --start (or no dials), then round by round. Scoring: tools/facelike.py --view side --skin-only --side-marks (features and profile points) is the score; the
 outline must pass tools/faceshape.py --view side --tol 0.05 and every profile point must sit within POINT_LIMIT of the
-art's, or the set is refused whatever its score.
+art's, or the set is refused whatever its score; a refused set costs more the farther past the limit it lies, so a
+start just outside is tuned in rather than given up.
 Writes out_dir/tune.json (each round: the dials, the score, the worst point, the seconds) and out_dir/best.json (the
-best dials); prints one line a round. Exit 1 when a file is missing; exit 2 when not even the start passes the limits.
+best dials); prints one line a round. Exit 1 when a file is missing; exit 2 when no set found passes the limits.
 
 Works with: rig/tunerender.py (the renders), tools/facefit.py (the fit and its face points), tools/facelike.py and
 tools/faceshape.py (the checks), rig/human.py (builds the head with its dials).
@@ -37,6 +38,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
 POINT_LIMIT = 0.04
+PAST_WEIGHT = 10.0
 GAIN = 0.003
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
@@ -139,6 +141,13 @@ def score(a, rdir, work, idx, art, pts):
     return {'score': r['score'], 'worst_point': max(pp.values()) if pp else 1.0, 'shape_ok': ok}
 
 
+def refused(r):
+    """0 for a set inside the limits; else 1, plus how far past them it is, so a start just outside is walked in."""
+    if r['shape_ok'] and r['worst_point'] < POINT_LIMIT:
+        return 0.0
+    return 1.0 + PAST_WEIGHT * max(0.0, r['worst_point'] - POINT_LIMIT) + (0.0 if r['shape_ok'] else 0.5)
+
+
 def render(a, sets, work, idx, art, pts):
     """Renders every set of dials in one Blender run and scores each; a refused set's value is its score less 1."""
     shutil.rmtree(work, ignore_errors=True)
@@ -150,7 +159,7 @@ def render(a, sets, work, idx, art, pts):
     out = []
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
-        r['value'] = r['score'] - (0 if r['shape_ok'] and r['worst_point'] < POINT_LIMIT else 1)
+        r['value'] = r['score'] - refused(r)
         out.append(r)
     return out
 
@@ -198,8 +207,7 @@ def main(argv):
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
     print('facetune: start %.3f, worst point %.3f' % (best['score'], best['worst_point']), flush=True)
     if best['value'] < 0:
-        print('facetune: the start fails the outline or a profile point is past %.2f' % POINT_LIMIT)
-        return 2
+        print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     for rnd in range(a.rounds):
         t0 = time.time()
         x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
@@ -213,6 +221,9 @@ def main(argv):
         if step < SMALLEST:
             break
     shutil.rmtree(work, ignore_errors=True)
+    if best['value'] < 0:
+        print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
+        return 2
     return 0
 
 

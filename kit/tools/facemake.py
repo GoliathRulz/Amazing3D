@@ -34,11 +34,13 @@ import sys
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import gaussian_filter
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS = ['marks', 'base', 'profile', 'fit', 'build', 'paint', 'pose', 'tune', 'gate']
 FRONT_BAR, SIDE_BAR = 0.80, 0.90
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
+BEARD_ROUGH = 2.0
 POSE_MIN = 0.05
 TUNE_BACK, TUNE_UP = 1.27, 0.63
 FIT_FRONT, FIT_BACK, FIT_UP, FIT_DOWN = 0.1, 1.5, 0.9, 0.05
@@ -198,8 +200,8 @@ def step_build(P, w):
 
 def beard(P, w):
     """['--beard'] when the art's chin (lower lip to chin, between the mouth's corners) is mostly far darker than its
-    cheek (more than BEARD_SHARE under BEARD_DARK of the cheek's light): a beard, whose paint is kept. The hair
-    segmenter is no help here: it calls a beard skin."""
+    cheek (more than BEARD_SHARE under BEARD_DARK of the cheek's light) or more than BEARD_ROUGH times as rough (grey
+    stubble): a beard, whose paint is kept. The hair segmenter is no help here: it calls a beard skin."""
     A = np.array(json.load(open(w('art-marks.json')))['pts'])[:, :2]
     L = np.asarray(Image.open(P['front']['art']).convert('L')).astype(np.float32)
     chin = L[int(A[17, 1]) : int(A[152, 1]), int(A[61, 0]) : int(A[291, 0])]
@@ -207,7 +209,12 @@ def beard(P, w):
     cheek = L[int(A[1, 1]) - 5 : int(A[1, 1]) + 5, int(A[234, 0] + q) : int(A[1, 0] - q)]
     if not chin.size or not cheek.size:
         return []
-    return ['--beard'] if (chin < BEARD_DARK * np.median(cheek)).mean() > BEARD_SHARE else []
+    fine = np.abs(L - gaussian_filter(L, 2))
+    rough = fine[int(A[17, 1]) : int(A[152, 1]), int(A[61, 0]) : int(A[291, 0])].mean() / max(
+        1e-3, fine[int(A[1, 1]) - 5 : int(A[1, 1]) + 5, int(A[234, 0] + q) : int(A[1, 0] - q)].mean()
+    )
+    dark = (chin < BEARD_DARK * np.median(cheek)).mean() > BEARD_SHARE
+    return ['--beard'] if dark or rough > BEARD_ROUGH else []
 
 
 def step_paint(P, w):

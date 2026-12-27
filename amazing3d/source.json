@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "ea0256a",
+    "commit": "01939b6",
     "copied": "2026-12-26"
   },
   "rules": {
-    "kept": 1120,
+    "kept": 1133,
     "leftOut": 64,
     "checklistKept": 18
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "46b0089b91e283ba5a8d34bb5b3a652b90b26aa197e5fd581ae91c9f09dd2c0b",
+    "rules": "f32a5e119aa9a130466b9eb8fd6468f03b28bb8aa2495e0f5c6d2c63f49d37d5",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -41,12 +41,12 @@
     "studio/sound.js": "a690abc83796debe13cb3bbaaf5f62dfe12aebcc3daa4f2b9bd0192d8c64b600",
     "studio/sky.js": "119009a1659e38199ea5c0891f8eb9f9ed4b9981f7adf67b071ea6603a551922",
     "studio/weather.js": "e62dcf267fc068a992969f816b83934d641b9e0b99ea1669390e57ac186c77c0",
-    "studio/physics.js": "9744b55a48429469bfb0895f3724712ca05b2b1c17b7c074ad9981b847756eff",
-    "studio/damage.js": "8ffc0d729b80624b766906f7b3faf6366ce7625b2b1a07353f2da663a3b50523",
-    "studio/damage-look.js": "e016abd8f33abab97e6faf8d1ddfc4e65b22ace4896164650bbe1803d918fba6",
+    "studio/physics.js": "9f2d95d2c5bdac1e8b78f621e50cf76eee0b97c9d03a39db5b395c7753744865",
+    "studio/damage.js": "096a750496fd0474cec409ba4648654724a11d102d00fc75fb67bc9ec4922e68",
+    "studio/damage-look.js": "d8631361e9c12d69d2412c9fd4e9e4981c82c9d4eae3019392ab9ccac4060059",
     "studio/damage-bench.js": "6b64d92bb7bf7f53e49cbd9d7e326d911d23526d75db7560d59ec178d94df55e",
-    "damage-world.mjs": "7f17c4b78141bfc15955dcbbc5e62353cda9c51ff21b948bd9e647beb318ed9e",
-    "damage-bake.mjs": "afd1cf4d32406c8eb642f1aa8ce0ecf1e2d5b70ea3543d70bb37fb93663fd556",
+    "damage-world.mjs": "992b8e6b43700e9a77f48db6efb3267b7330b06c37c0c32c673c5c5de3255ac1",
+    "damage-bake.mjs": "967e2bac5a5e8cd7d5fc08e65a6bb51e12ee2e0f7fa8ced99ce03bad2d9778c5",
     "studio/moves.js": "e5ef1d068cb2fbc24ee2ffe00a24917d70cd5a37ea1ed318a1a87df13c37ef50",
     "studio/land-core.js": "dc6fc302d5f2f6cc1939a2f5a8f5cff77d0c45bd7277649e8c90735b51b952f6",
     "studio/land.js": "9d5d5f2061cd8817946a3b8c3c76d1110c829b749f2806d3b955c257922dc673",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "033755b6d7ab561dbf41678c5f47e4019f42c509b6f585ddefd324e9c89ad69c",
+    "rules.json": "83061dd371fdcf1ffbc34c437136e0040fc0eee5426cecb9da1dee649e4853a3",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -117,12 +117,12 @@
     "studio/sound.js": "b5be852bbd50245a496f88523e9095bf2ad35d1daf4d5a595b7ce477ba1fa583",
     "studio/sky.js": "405bd2209bf6ed937a0b30267d11c9459266d90012474b99eb20cd3102107710",
     "studio/weather.js": "140d6c768be2e7783a38f5b9b324fbbe9c48ef35895162a2ec7020bb20e3e0ad",
-    "studio/physics.js": "13324ea8644b98ce9c6a7ed41bdcfdda4b225db5cc922ec148e978711d084c7b",
-    "studio/damage.js": "7279b0017c3f23eba7b819fa4cf9268d96c584544f9c1e4d77adc4fa05f65a12",
-    "studio/damage-look.js": "7304f56a61c66e173d14336abfab07cab08221996d4e29bf8c21919b4ef948d1",
+    "studio/physics.js": "84e088f966f65ac3a75f34f88bc68abfae602653acbc8de8585674f3cee178d7",
+    "studio/damage.js": "39692971fa7b08c4b072b166b0e794d3484af48cea5d5dd2ebb02af4ff61e87c",
+    "studio/damage-look.js": "57ba6daa5149856d61ebf095875a3e03b4390e230825a9098d05a6a6ff00908f",
     "studio/damage-bench.js": "8c59b0c175394179bbd722a9a4dce574fa9700602788d189ed0b019761abb1e2",
-    "damage-world.mjs": "d230ae2ab513df94001754493034dc48d5397c876f94b16ddb0dba2c2d415f2d",
-    "damage-bake.mjs": "b41e40f014958473df22b174c1060f86115379c4258fad4ea4762831c10fbf55",
+    "damage-world.mjs": "cca7977c9332bcdac0251d36626dc15f87955122d639236b23dbbcbca7e32ac4",
+    "damage-bake.mjs": "76bb43b0253d947daa7ae1b7ebea3067ed6cafb3c5931a66c97889fc1e99242b",
     "studio/moves.js": "804fdcd50185253ad630d4496130826ce22e8b9ff691f240c66648c20fa3571b",
     "studio/land-core.js": "2114b734dd5f908c4e1380280c1c464119f23847d97d70415dad04a00eb6798c",
     "studio/land.js": "05a6c30b414934ac631c68fc07c55c9e62ca521a8d7445134f4f865765edb55c",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "292977775f8a3d7744d59b5f40e36eb8430648f937cb3c5f8f6e1c5fcf9c67e6",
-    "studio/kit-source.js": "2e24d2a57c1d3971aa82ff095d9ed632feb045a5cb6ae09157b23c967c79edbd"
+    "studio/rules.js": "fc5de87221a6fe0a9b87fc5b84eb0185267426752cd19ea1cdf58bee8dd61a9e",
+    "studio/kit-source.js": "683be819650fd7cc4632cd676ff6a87fea54850a5d48ab9fabd8f738829421ad"
   }
 }

@@ -11,13 +11,16 @@ This check reads the skinned file itself, three ways, for each hind leg and for 
               skins that touch at rest stay together, and no skin edge near the hip tears long
 
 Usage: python3 tools/hindcheck.py <model.glb> [more.glb ...] [--record] [--hind REGEX] [--front REGEX] [--every]
-           [--looked PICTURE "what the back legs show"]
+           [--looked PICTURE "what the back legs show"] [--worn MESH[,MESH]]
        python3 tools/hindcheck.py --self-test
   --record  write <model>.hind.json beside the file, with its sha256: glbcheck --deliver asks for it (S155)
   --looked  the back leg sheet (tools/hindshots.py) and what a person or agent saw on it. A record needs it, because the
             numbers cannot tell a rump that is one skin but the wrong shape; it never answers a failed number
   --every   a many-legged model (an insect, a spider, L1222): every leg chain leg1_*, leg2_*, leg3_* ... is checked
             for attachment and movement only, since a thin jointed leg has no thigh or rump to read
+  --worn    meshes that are worn, by name: a cloak hanging to the hooves holds more trunk skin than the animal, and would
+            be read as its body. They are left out and written in the record. What stays must still hold a whole trunk
+            (one skin from pelvis to chest), so naming the body itself fails (L1290)
   --hind    the hind leg bones, hip first (default leg2_1.L, leg2_2.L ... and .R); --front the same for the front legs
 Exit 0 pass, 1 fail, 2 the file has no hind leg bones by that name.
 
@@ -85,13 +88,13 @@ def node_worlds(J, turn=None):
     return np.array([get(i) for i in range(len(J['nodes']))])
 
 
-def read_skin(path):
-    """Return the skinned skin of a model: rest points, triangles, joint nodes and weights a point, and a pose function."""
+def read_skin(path, worn=()):
+    """Return a model's skinned skin without the worn meshes: rest points, triangles, joints, weights, a pose function."""
     g = GLB(path)
     J = g.J
     parts, base = [], 0
     for n in J['nodes']:
-        if 'mesh' not in n or 'skin' not in n:
+        if 'mesh' not in n or 'skin' not in n or n.get('name', '') in worn:
             continue
         s = J['skins'][n['skin']]
         inv = g.acc(s['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float)
@@ -286,9 +289,9 @@ def read_leg(S, bones, rest, W2, T2, lab, trunk, skip):
     return out
 
 
-def measure(path, hind, front, every=False):
+def measure(path, hind, front, every=False, worn=()):
     """Return {'hind L': numbers, ...} for a file (every leg chain, 'leg3 L', with every), or None when none is there."""
-    S = read_skin(path)
+    S = read_skin(path, worn)
     if not S:
         return None
     legs = {}
@@ -313,6 +316,10 @@ def measure(path, hind, front, every=False):
     named = lambda rx: [i for i, n in enumerate(S['names']) if re.search(rx, n, re.I)]
     body = (np.isin(S['jn'], named(r'^(pelvis|hips?|spine|chest)')) * S['W']).sum(1) > 0.6
     trunk = np.argmax(np.bincount(lab[w[body]], minlength=len(first))) if body.any() else -1
+    if worn:
+        held = [(np.isin(S['jn'], named(rx)) * S['W']).sum(1) > 0.3 for rx in (r'^(pelvis|hips?)', r'^chest')]
+        if not all((lab[w[h]] == trunk).any() for h in held):
+            trunk = -1
     off = ((np.isin(S['jn'], named(r'^(tail|wing|hair|mane)')) * S['W']).sum(1) > 0.5)[first]
     skip = off[T2].all(1)
     return {k: read_leg(S, c, rest, w, T2, lab, trunk, skip) for k, c in legs.items()}
@@ -349,7 +356,7 @@ def faults(legs, every=False):
     return out
 
 
-def block_animal(path, broken):
+def block_animal(path, broken, cloak=False):
     """Write a small block animal as a skinned glb: one skin, or (broken) hind legs as loose thin pieces, for the self test."""
     names = ['pelvis', 'chest'] + ['leg%d_%d.%s' % (n, k, s) for n in (1, 2) for s in 'LR' for k in (1, 2, 3)]
     at = {'pelvis': (0, 0.6, -0.3), 'chest': (0, 0.6, 0.3)}
@@ -421,6 +428,16 @@ def block_animal(path, broken):
     prim = {'attributes': {'POSITION': ids[0], 'JOINTS_0': ids[1], 'WEIGHTS_0': ids[2]}, 'indices': ids[3]}
     g.J['meshes'] = [{'primitives': [prim]}]
     nodes.append({'name': 'body', 'mesh': 0, 'skin': 0})
+    if cloak:
+        Q = np.concatenate([P * 1.04 + [0, 0.004 * k, 0] for k in range(3)])
+        U = np.concatenate([T + len(P) * k for k in range(3)])
+        top = np.array([np.isin(t, np.where(np.tile(P[:, 1], 3) > 0.47)[0]).all() for t in U])
+        hold = np.zeros((len(Q), 4), np.float32)
+        hold[:, 0] = 1
+        ids = [g.add(Q), g.add(np.tile(joints, (3, 1)), 5123, 'VEC4'), g.add(hold), g.add(U[top].reshape(-1, 1), 5125)]
+        prim = {'attributes': {'POSITION': ids[0], 'JOINTS_0': ids[1], 'WEIGHTS_0': ids[2]}, 'indices': ids[3]}
+        g.J['meshes'].append({'primitives': [prim]})
+        nodes.append({'name': 'cloak', 'mesh': 1, 'skin': 0})
     g.save(path)
 
 
@@ -442,6 +459,16 @@ def self_test():
             bad.append('the broken animal was not caught: ' + ('; '.join(got) or 'passed'))
         if not broken and got:
             bad.append('the sound animal failed: ' + '; '.join(got))
+        if not broken:
+            cloaked, only = os.path.join(d, 'cloaked.glb'), {'worn': ('cloak',)}
+            block_animal(cloaked, False, cloak=True)
+            if not faults(measure(cloaked, HIND, FRONT)):
+                bad.append('the cloak was not in the way: the test proves nothing')
+            if faults(measure(cloaked, HIND, FRONT, **only)):
+                bad.append('the cloaked animal failed with its cloak named')
+            left = measure(cloaked, HIND, FRONT, worn=('body',))
+            if left and not faults(left):
+                bad.append('naming the body as worn passed')
     print('hindcheck self-test: ' + ('; '.join(bad) or 'pass'))
     return 1 if bad else 0
 
@@ -450,7 +477,7 @@ def main(argv):
     """Check each file, print the verdict and keep the record when asked. Returns the exit code."""
     if '--self-test' in argv:
         return self_test()
-    hind, front, looked, files, record, every = HIND, FRONT, None, [], False, False
+    hind, front, looked, files, record, every, worn = HIND, FRONT, None, [], False, False, ()
     a = list(argv)
     while a:
         x = a.pop(0)
@@ -460,6 +487,8 @@ def main(argv):
             front = a.pop(0)
         elif x == '--looked':
             looked = {'picture': a.pop(0), 'shows': a.pop(0)}
+        elif x == '--worn':
+            worn = tuple(a.pop(0).split(','))
         elif x == '--record':
             record = True
         elif x == '--every':
@@ -471,7 +500,12 @@ def main(argv):
         return 2
     worst = 0
     for f in files:
-        legs = measure(f, hind, front, every)
+        here = {n.get('name') for n in GLB(f).J['nodes'] if 'mesh' in n}
+        if set(worn) - here:
+            print('hindcheck: %s: no mesh named %s' % (os.path.basename(f), ', '.join(sorted(set(worn) - here))))
+            worst = max(worst, 2)
+            continue
+        legs = measure(f, hind, front, every, worn)
         if not legs:
             print(
                 'hindcheck: %s: no %s leg bones by %s'
@@ -489,6 +523,8 @@ def main(argv):
                 print('   ' + bad[-1])
             sha = hashlib.sha256(open(f, 'rb').read()).hexdigest()
             rec = {'sha256': sha, 'result': 'fail' if bad else 'pass', 'fails': bad, 'legs': legs, 'looked': looked}
+            if worn:
+                rec['worn'] = list(worn)
             with open(re.sub(r'\.(glb|gltf)$', '.hind.json', f), 'w', encoding='utf-8') as out:
                 json.dump(rec, out, indent=1)
         worst = max(worst, 1 if bad else 0)

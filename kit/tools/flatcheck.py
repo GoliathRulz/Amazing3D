@@ -1,4 +1,4 @@
-import sys, os, json, struct, io
+import sys, os, json, struct, io, tempfile
 import numpy as np
 from PIL import Image
 
@@ -157,10 +157,14 @@ def self_test():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if '--self-test' in a: sys.exit(self_test())
-    js = '--json' in a; quiet = '--quiet' in a; mf = float(a[a.index('--min') + 1]) if '--min' in a else 0.02
-    files = [x for i, x in enumerate(a) if not x.startswith('--') and not (i and a[i - 1] == '--min')]; worst = 0; out = []
+    js = '--json' in a; quiet = '--quiet' in a; mf = float(a[a.index('--min') + 1]) if '--min' in a else 0.02; worn = a[a.index('--worn') + 1].split(',') if '--worn' in a else []
+    files = [x for i, x in enumerate(a) if not x.startswith('--') and not (i and a[i - 1] in ('--min', '--worn'))]; worst = 0; out = []
     for f in files:
-        try: r = check(f, mf)
+        try:
+            r = check(f, mf)
+            if worn:
+                from wornoff import take_off
+                bare = os.path.join(tempfile.mkdtemp(), 'bare.glb'); take_off(f, bare, worn); r['paintedEyes'] = check(bare, mf)['paintedEyes']
         except Exception as e: print(f + ': cannot read (' + str(e) + ')', file=sys.stderr if js else sys.stdout); worst = max(worst, 2); continue
         out.append(r)
         if r['flat'] or r['paintedEyes']: worst = max(worst, 1)

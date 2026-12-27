@@ -16,7 +16,8 @@ sees; the picture's light is evened (skin over its own wide blur) and green spil
 ALBEDO but never by more than ALBEDO_GAIN (a dark skin keeps its depth), and a skin the fixed colour rule misses is
 found by the cheek's own colour (SKIN_FOUND); the better lit half of the face is mirrored over the other; each UV
 triangle takes the front picture (weighted by how much it faces the camera) and the profile (by how much it faces
-sideways, only past --side-x eye widths from the middle); holes take the colour round them; the soft edge carries the
+sideways, only past --side-x eye widths from the middle, a profile pixel under SIDE_DARK of the skin round it takes
+the colour of the skin round it: a brow seen side on ran down the temple); holes take the colour round them; the soft edge carries the
 nearest painted colour (no black texels under part alpha); the scalp takes the hair's root colour (only without
 --hairmesh).
 Writes out.png (RGBA, the face paint; clear where the base skin shows) and out.png.json ({"skin": [r, g, b]}, the
@@ -50,6 +51,8 @@ KEEP_RINGS = (
 ALBEDO = 165.0
 ALBEDO_GAIN = 1.22
 SKIN_FOUND = 0.3
+SIDE_DARK = 0.8
+NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
 
@@ -180,6 +183,10 @@ def masks(a, art, A, W, H, r):
         strand |= hseg
         faceok = (np.squeeze(z['face']).astype(np.float32) > 0.5) & ~hseg
         faceok = gaussian_filter(faceok.astype(np.float32), max(2.0, 0.03 * fh)) > 0.9
+        Lm, fo = art.mean(-1), faceok.astype(np.float32)
+        loc = gaussian_filter(Lm * fo, 0.05 * fh) / (gaussian_filter(fo, 0.05 * fh) + 1e-3)
+        near = gaussian_filter(hseg.astype(np.float32), NEAR_HAIR * fh) > 0.02
+        strand |= near & (Lm < HAIR_DARK * loc)
     else:
         faceok, hseg = np.ones((H, W), bool), np.zeros((H, W), bool)
     strand &= ~(prot & ~hseg)
@@ -300,6 +307,11 @@ def main(argv):
     sk = sk & ~strand
     flat, sk, strand, faceok, protok = mirror_good_half(A, L, W, [flat, sk, strand, faceok, protok])
     skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
+    sw_ = gaussian_filter(skinmask.astype(np.float32), r) + 1e-3
+    near = np.stack([gaussian_filter(sideflat[..., c] * skinmask, r) for c in range(3)], -1) / sw_[..., None]
+    side_skin = np.median(sideflat[skinmask & faceok], 0)
+    near = np.where((sw_ > 0.05)[..., None], near, side_skin)
+    side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
     tex = np.zeros((N, N, 4), np.float32)
     for v, t in tris:
         U = T[t] * [N, N]
@@ -332,6 +344,7 @@ def main(argv):
                 sf_ = sideflat[qy, qx]
                 vis = ((b @ dx) >= zs[qy, qx] - 0.02) & skinmask[qy, qx] & faceok[qy, qx]
                 vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
+                sf_ = np.where(side_dark[qy, qx][:, None], near[qy, qx], sf_)
                 col += (vis * wsd)[:, None] * sf_
                 wt += vis * wsd
             ok = wt > 0

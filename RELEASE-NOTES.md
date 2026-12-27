@@ -2,6 +2,19 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.15.0 (2026-12-27)
+
+- Rules from Character Rig Kit commit 01939b6: 1133 rules (from 1120): a leg the outlines place far from the body is
+  still a leg (L1273); outlines do not say how deep a body is, finished models do (L1274); an animal's legs stand still
+  while it breathes, the breath goes in the ribs (S156, L1263, L1300); leg joints and worn pieces are checked in motion
+  (L1301, L1302); ears, the importer's bone marker, side-facing eyes, cloaks and straps are read right (L1260 to L1262,
+  L1290, L1303); darker skin, temple hair and grey stubble are not stray hair (L1316).
+- First shapes with real bodies in them: new `kit/tools/bodysense.py` and `kit/tools/bodyteach.py`, with the learned
+  numbers they read, `kit/tools/learned-bodies.npz` (plain number arrays, read with `allow_pickle` off, copied byte for
+  byte); `carve.py`, `ownshape.py`, `learn.py` and `learned-shapes.jsonl` change with them, and all go together.
+- New `kit/tools/legjoints.py`, `clothmoves.py` and `wornoff.py`; `eyegate.py`, `eyepaint.py`, `hindcheck.py`,
+  `loosecheck.py`, `flatcheck.py`, `glbcheck.mjs` and the face tools changed.
+
 ## 1.14.0 (2026-12-26)
 
 - Rules from Character Rig Kit commit ea0256a: 1120 rules (from 1117): the body is not a limb, and a cut keeps the size

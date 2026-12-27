@@ -47,7 +47,9 @@ def labels(T, count):
 def pieces_of(bpy, skip):
     """Return the scene's connected pieces as (points, triangles) in world space, one entry a piece."""
     out = []
-    for o in [o for o in bpy.context.scene.objects if o.type == 'MESH' and not (skip and o.name.startswith(skip))]:
+    scene = bpy.context.scene.objects
+    marks = {b.custom_shape for o in scene if o.type == 'ARMATURE' for b in o.pose.bones if b.custom_shape}
+    for o in [o for o in scene if o.type == 'MESH' and o not in marks and not (skip and o.name.startswith(skip))]:
         me = o.data
         me.calc_loop_triangles()
         P = np.array([(o.matrix_world @ v.co)[:] for v in me.vertices])

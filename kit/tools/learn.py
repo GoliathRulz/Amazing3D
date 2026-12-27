@@ -61,7 +61,7 @@ def lesson(path, others, cache):
     shapes = []
     for r in rows:
         score = sm.match(sm.seen(*r['mesh'], HEIGHT), truth, HEIGHT)['near']
-        shapes.append({**{k: r[k] for k in r if k not in ('mesh', 'with')}, 'near': score})
+        shapes.append({**{k: r[k] for k in r if k not in ('mesh', 'with', 'shows')}, 'near': score})
     return {'tag': tag(path), 'shapes': shapes, 'twins': twins, 'seconds': round(time.time() - begun, 1)}
 
 

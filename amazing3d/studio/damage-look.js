@@ -20,7 +20,7 @@
 // Flow: createDamageLook() sorts every vertex into its part, gives each part without a bone one, and patches the
 // materials; set() takes a state; after() eases the damage in, leans the body and moves the parts that are off.
 // Works with: studio/damage.js, a game's own loader, studio/damage-bench.js, STUDIO-GUIDE.md
-import { MOST_PARTS, offParts, restPose, fallAt, fallLength, tossAt, seeded } from './damage.js';
+import { MOST_PARTS, STUFFS, offParts, restPose, fallAt, fallLength, tossAt, seeded } from './damage.js';
 
 // The dents kept on one machine; the oldest gives way to a new one.
 const MOST_HITS = 8;
@@ -35,7 +35,7 @@ const LEAN_SPEED = 13, LEAN_CALM = 0.42;
 // How fast new damage shows, as a share of what is left each second.
 const EASE = 9;
 // What each stuff does when it is hurt, by the word in its material's name: wood splits, metal dents, cloth tears.
-const STUFFS = [[/iron|copper|steel|brass|bronze|metal|gold|tin/i, 1], [/canvas|cloth|leather|rope|hide|sail/i, 2], [/glow|fluid|glass|rune|ooze|slime|hole/i, 3]];
+const STUFF_WORDS = [[/iron|copper|steel|brass|bronze|metal|gold|tin/i, 1], [/canvas|cloth|leather|rope|hide|sail|flag|banner|pennant/i, 2], [/glow|fluid|glass|rune|ooze|slime|hole/i, 3]];
 // How each kind of part is bent, as the shader knows it: 1 a disc that buckles, 2 a barrel that bursts, 3 a cover.
 const BENDS = { wheel: 1, gear: 1, load: 2, cover: 3 };
 // Kinds that carry the machine and must not spread apart much, or its axles would leave their wheels.
@@ -43,8 +43,8 @@ const STIFF = 0.35;
 
 /** A bone or mesh name as every loader spells it: three.js drops the dots a GLB may hold. */
 const plain = (name) => String(name || '').replace(/[.\s]/g, '');
-/** The stuff number of a material (0 wood). */
-const stuffOf = (material) => { const s = STUFFS.find(([re]) => re.test(material.name || '')); return s ? s[1] : 0; };
+/** The stuff number of a material (0 wood): what the damage file says of its mesh, else what its name says. */
+const stuffOf = (material, said) => { if (said) return STUFFS.indexOf(said); const s = STUFF_WORDS.find(([re]) => re.test(material.name || '')); return s ? s[1] : 0; };
 
 /**
  * A mesh's connected pieces: { of: each vertex's piece number, list: [{ lo, hi, first }] }. Vertices in one
@@ -78,7 +78,9 @@ function picked(pick, meshName, piece) {
 function ownerOf(plan, meshName, piece, boneName) {
   const loose = plan.loose.findIndex((l) => picked(l.pick, meshName, piece));
   if (loose >= 0) return { part: plan.loose[loose].part, loose };
-  const part = plan.parts.findIndex((p) => (p.bone ? p.bone === boneName : p.take.some((t) => picked(t, meshName, piece))));
+  // the last part listed that fits has it: what stands on another is listed below it, so the hopper may lie inside the
+  // drum's box and the horn may hang on the skull's bone
+  const part = plan.parts.findLastIndex((p) => p.take.some((k) => picked(k, meshName, piece)) || (p.bone && p.bone === boneName));
   return { part: part < 0 ? plan.body : part, loose: -1 };
 }
 
@@ -156,7 +158,8 @@ vec3 dmgMove(vec3 p, vec4 part, vec4 form, float seed, vec3 grain) {
     q -= (u * x + w * y) * d * rho * (0.13 * flat1 + 0.07 * flat2);
   } else if (bend == 2.0) {
     vec3 ax = normalize(form.xyz); vec3 out2 = dmgMid - part.xyz; out2 -= ax * dot(out2, ax);
-    q += out2 * d * d * (seed - 0.25) * 0.55;
+    // a drum bigger than a barrel opens no wider than one, or its boards would hang in the air
+    q += out2 * min(1.0, 0.25 / length(form.xyz)) * d * d * (seed - 0.25) * 0.55;
     q -= (arm - ax * dot(arm, ax)) * d * 0.3 * smoothstep(0.45, 0.75, dmgNoise(p * 4.0 + part.xyz * 9.0));
   } else if (bend == 3.0) {
     float edge = dmgStuff == 2.0 ? 1.0 : 0.6;
@@ -209,6 +212,7 @@ const FRAGMENT_TEAR = `
 float dmgTear = dmgNoise(vDmgAt * vec3(5.0, 5.0, 3.5) + vDmg.y * 9.0) * 0.7 + dmgNoise(vDmgAt * 17.0) * 0.3;
 float dmgHole = 1.02 - vDmg.x * 0.4;
 if (dmgStuff == 2.0 && dmgTear > dmgHole) discard;
+if (dmgStuff == 4.0 && vDmg.x > 0.35 + 0.6 * dmgTear) discard;
 `;
 // After the metalness: every other mark, on the colour, the roughness and the metalness.
 const FRAGMENT_MARKS = `
@@ -252,8 +256,8 @@ float dmgGlowLeft = 1.0;
 `;
 
 /** One machine's own copy of a material, with the damage drawn into it. */
-function hurtMaterial(material, uniforms) {
-  const mine = material.clone(), stuff = { value: stuffOf(material) }, before = material.onBeforeCompile;
+function hurtMaterial(material, uniforms, said) {
+  const mine = material.clone(), stuff = { value: stuffOf(material, said) }, before = material.onBeforeCompile;
   mine.name = material.name;
   mine.onBeforeCompile = (shader, renderer) => {
     if (before) before.call(mine, shader, renderer);
@@ -304,9 +308,10 @@ export function createDamageLook(THREE, model, spec, options = {}) {
   while (uniforms.dmgPart.value.length < MOST_PARTS) { uniforms.dmgPart.value.push(new THREE.Vector4()); uniforms.dmgForm.value.push(new THREE.Vector4(0, 0, 1, 0)); }
 
   // ---- sort the geometry, find what is there, and give the parts without a bone their own ----
+  const named = new Set(spec.parts.flatMap((p) => [...(p.take || []), ...(p.loose || [])].map((t) => plain(t.mesh))).concat(Object.keys(spec.stuff || {}).map(plain)));
   const skins = meshes.map((mesh) => {
     let name = plain(mesh.name), up = mesh;
-    while (!spec.parts.some((p) => [...(p.take || []), ...(p.loose || [])].some((t) => plain(t.mesh) === name)) && up.parent && up !== model) { up = up.parent; name = plain(up.name) || name; }
+    while (!named.has(name) && up.parent && up !== model) { up = up.parent; name = plain(up.name) || name; }
     return { mesh, name, was: { geometry: mesh.geometry, material: mesh.material, skeleton: mesh.skeleton }, sort: null };
   });
   const have = new Set(), looseAt = new Map();
@@ -326,12 +331,14 @@ export function createDamageLook(THREE, model, spec, options = {}) {
   const addBone = (k, at, parent) => {
     const bone = new THREE.Bone(), place = new THREE.Matrix4().makeTranslation(...at);
     bone.name = 'damage' + k;
-    new THREE.Matrix4().copy(inverses[bones.indexOf(parent)]).multiply(place).decompose(bone.position, bone.quaternion, bone.scale);
+    new THREE.Matrix4().copy(bones.includes(parent) ? inverses[bones.indexOf(parent)] : extraInverse[extras.indexOf(parent)]).multiply(place).decompose(bone.position, bone.quaternion, bone.scale);
     parent.add(bone); extras[k] = bone; extraInverse[k] = place.clone().invert();
   };
+  const carrier = new Map();   // part id -> the bone that carries what stands on it
   const pieces = spec.parts.map((p, i) => {
-    if (plan.parts[i].extra != null) addBone(plan.parts[i].extra, p.pivot, rootBone);
+    if (plan.parts[i].extra != null) addBone(plan.parts[i].extra, p.pivot, carrier.get(p.on) || rootBone);
     const bone = plan.parts[i].extra != null ? extras[plan.parts[i].extra] : bones[boneNames.indexOf(plan.parts[i].bone)];
+    if (bone) carrier.set(p.id, bone);
     // a part with no worked out fall drops by the simple rule: it comes to lie on its flat side, half its thickness up
     const simple = !(spec.falls && spec.falls[p.id]) && p.axis && p.half ? { flat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...p.axis).normalize(), new THREE.Vector3(0, 1, 0)), floor: p.half } : {};
     return { ...simple, id: p.id, p, i, bone: p.kind === 'body' ? null : bone || null, rest: bone ? (plan.parts[i].extra != null ? new THREE.Matrix4().makeTranslation(...p.pivot) : restOf(bone)) : null };
@@ -344,9 +351,14 @@ export function createDamageLook(THREE, model, spec, options = {}) {
     addBone(l.bone, at, pieces[l.part].bone || rootBone);
     return { id: 'loose' + k, k, at: l.pick.at, part: l.part, pivot: at, flat, floor: thin / 2, bone: extras[l.bone], rest: new THREE.Matrix4().makeTranslation(...at) };
   });
+  /** How many bones a bone hangs below. */
+  const depthOf = (bone) => { let n = 0; for (let o = bone; o; o = o.parent) n += 1; return n; };
+  // every piece that can fall, each after whatever its bone hangs from
+  const carried = pieces.concat(bits).filter((x) => x.bone).sort((x, y) => depthOf(x.bone) - depthOf(y.bone));
   const skeleton = new THREE.Skeleton(bones.concat(extras), inverses.concat(extraInverse)), mine = new Map();
   for (const s of skins) {
-    const own = (m) => { if (!mine.has(m)) mine.set(m, hurtMaterial(m, uniforms)); return mine.get(m); };
+    const said = (Object.entries(spec.stuff || {}).find(([mesh]) => plain(mesh) === s.name) || [])[1];
+    const own = (m) => { if (!mine.has(m)) mine.set(m, hurtMaterial(m, uniforms, said)); return mine.get(m); };
     s.mesh.geometry = s.sort.geometry;
     s.mesh.material = Array.isArray(s.mesh.material) ? s.mesh.material.map(own) : own(s.mesh.material);
     s.mesh.bind(skeleton, s.mesh.bindMatrix);
@@ -368,6 +380,9 @@ export function createDamageLook(THREE, model, spec, options = {}) {
   };
   /** Where an object stands now, in the model's own metres. */
   const placeOf = (o) => new THREE.Matrix4().copy(model.matrixWorld).invert().multiply(o.matrixWorld);
+
+  /** How hurt a part looks, 0 to 1: one that came down with what it stood on is as broken as that. */
+  const hurtOf = (piece) => (falling.has(piece.id) ? 1 : 1 - health[piece.id]);
 
   /** Start a part or a loose piece on its way down. `t` past 0 has it already lying there. */
   function letGo(piece, t = 0) {
@@ -406,7 +421,7 @@ export function createDamageLook(THREE, model, spec, options = {}) {
   function splinter(at) {
     if (!small) return;
     if (!chipMesh) {
-      chipMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.014, 0.1), new THREE.MeshStandardMaterial({ color: 0x8a6038, roughness: 0.95 }), MOST_CHIPS);
+      chipMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.014, 0.1), new THREE.MeshStandardMaterial(spec.splinters === 'metal' ? { color: 0x5c5d60, roughness: 0.5, metalness: 0.8 } : { color: 0x8a6038, roughness: 0.95 }), MOST_CHIPS);
       chipMesh.name = 'damage splinters'; chipMesh.frustumCulled = false; chipMesh.castShadow = true; chipMesh.raycast = () => {};
       model.add(chipMesh);
     }
@@ -455,7 +470,7 @@ export function createDamageLook(THREE, model, spec, options = {}) {
       lean.to.set(...rest.up); lean.toY = rest.y;
       if (!how.instant) return;
       lean.up.copy(lean.to); lean.y = lean.toY; lean.vUp.set(0, 0, 0); lean.vy = 0;
-      for (const piece of pieces) uniforms.dmgPart.value[piece.i].w = 1 - health[piece.id];
+      for (const piece of pieces) uniforms.dmgPart.value[piece.i].w = hurtOf(piece);
     },
     /** A blow's mark at a place in the model's own metres at rest: a dent, soot and bare metal round it. */
     hit(point, size = 0.18) {
@@ -488,7 +503,7 @@ export function createDamageLook(THREE, model, spec, options = {}) {
     after(dt = 0) {
       model.updateWorldMatrix(true, true);
       const ease = 1 - Math.exp(-EASE * dt);
-      for (const piece of pieces) { const u = uniforms.dmgPart.value[piece.i]; u.w += (1 - health[piece.id] - u.w) * ease; }
+      for (const piece of pieces) { const u = uniforms.dmgPart.value[piece.i]; u.w += (hurtOf(piece) - u.w) * ease; }
       for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 120) {
         const h = Math.min(left, 1 / 120), k = LEAN_SPEED * LEAN_SPEED, c = 2 * LEAN_CALM * LEAN_SPEED;
         lean.vUp.addScaledVector(V.copy(lean.to).sub(lean.up).multiplyScalar(k).addScaledVector(lean.vUp, -c), h); lean.up.addScaledVector(lean.vUp, h);
@@ -503,7 +518,8 @@ export function createDamageLook(THREE, model, spec, options = {}) {
           for (const r of riders) place(r, placeOf(r).premultiply(part));
         }
       }
-      for (const f of falling.values()) { f.t += dt; drawFall(f); }
+      // what carries another is moved first: a spoke hangs from its wheel, which would take it along if it moved later
+      for (const piece of carried) { const f = falling.get(piece.id); if (f) { f.t += dt; drawFall(f); } }
       drawChips(dt);
     },
     /** The part and the bare place a picked triangle belongs to: a mesh of this model and one of its vertices. */
@@ -520,7 +536,7 @@ export function createDamageLook(THREE, model, spec, options = {}) {
     busy() {
       return chips.length > 0 || [...falling.values()].some((f) => f.t < Math.max(f.long, litter === Infinity ? 0 : litter) + (litter === Infinity ? 0 : SHRINK))
         || lean.up.distanceTo(lean.to) + Math.abs(lean.y - lean.toY) + lean.vUp.length() + Math.abs(lean.vy) > 2e-3
-        || pieces.some((p) => Math.abs(1 - health[p.id] - uniforms.dmgPart.value[p.i].w) > 2e-3);
+        || pieces.some((p) => Math.abs(hurtOf(p) - uniforms.dmgPart.value[p.i].w) > 2e-3);
     },
     /** Give the model back its own geometry, materials and bones. */
     dispose() {

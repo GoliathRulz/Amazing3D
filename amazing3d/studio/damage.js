@@ -18,7 +18,8 @@
 //   hitPointsOf(spec, state)       the machine's hit points left, the sum of its parts'
 //   spreadHealth(spec, frac, seed) a state for a game that keeps one pool: `frac` of the hit points left, spread over
 //                                  the parts in an order the seed picks, always adding up to exactly that share
-//   offParts(spec, state)          the ids of the parts that have come off
+//   offParts(spec, state)          the ids of the parts that have come off, with every part that stood on one of them
+//   standsOn(spec, part, id)       true when a part stands on another one (its `on`), straight or through a third
 //   effectsOf(spec, state)         { speed, moves, systems, jammed, words }: what still works, in numbers and in words
 //   restPose(spec, off)            how the body stands with those parts off: { up: [x, y, z], y }
 //   tossAt(seed, from, t, floor)   where a small loose piece (a spoke, a plank) is t seconds after it snapped
@@ -37,6 +38,9 @@ export const DAMAGE_FORMAT = 'amazing3d-damage-1';
 export const STAGES = ['new', 'worn', 'bent', 'broken'];
 // The kinds of part the rules know: what a kind does when it is hurt is in effectsOf().
 export const PART_KINDS = ['body', 'wheel', 'gear', 'engine', 'turret', 'door', 'armour', 'load', 'cover', 'lamp', 'trim'];
+// What a material may be made of, in the order the look's shader numbers them: a file's `stuff` says it where the
+// material's name does not (an iron wheel whose material is only called wheel).
+export const STUFFS = ['wood', 'metal', 'cloth', 'glow', 'flame'];
 // Health above WORN_AT looks new; above BENT_AT it is worn; above nothing it is bent; at nothing it is broken.
 const WORN_AT = 0.85, BENT_AT = 0.5;
 // The most parts a file may have: the look's shader holds a fixed list, sized for phones.
@@ -74,7 +78,7 @@ function pickFaults(pick, who) {
 
 /** The faults in one part of a damage file. */
 function partFaults(p, seen) {
-  const bad = [], who = 'part ' + (p && p.id);
+  const bad = [], who = 'part ' + (p && p.id), before = new Set(seen);
   if (!p || !PLAIN_ID.test(String(p.id))) return ['a part needs a plain id: ' + JSON.stringify(p && p.id)];
   if (seen.has(p.id)) bad.push(who + ' is listed twice');
   seen.add(p.id);
@@ -84,6 +88,10 @@ function partFaults(p, seen) {
   if (!(p.mass > 0)) bad.push(who + ' needs a weight in kilograms');
   if (!isPoint(p.pivot)) bad.push(who + ' needs its pivot, [x, y, z] in the model\'s metres');
   if (p.kind !== 'body' && !p.bone && !(Array.isArray(p.take) && p.take.length)) bad.push(who + ' needs a bone, or the shapes it takes');
+  if (p.on !== undefined && (p.kind === 'body' || !before.has(p.on))) bad.push(who + ' stands on ' + p.on + ', which is not a part listed above it');
+  if (p.feet !== undefined && !(Array.isArray(p.feet) && p.feet.every(isPoint))) bad.push(who + ' needs its feet as points, [x, y, z]');
+  if (p.blows !== undefined && !(Array.isArray(p.blows) && p.blows.length && p.blows.every((d) => Array.isArray(d) && (d.length === 2 || d.length === 3) && d.every(Number.isFinite)))) bad.push(who + ' needs its blows as ways it may be knocked off, [x, z] or [x, z, up]');
+  if (p.crew !== undefined && !(Array.isArray(p.crew) && p.crew.every((n) => Number.isInteger(n) && n >= 0))) bad.push(who + ' needs its crew as seat numbers, from 0');
   for (const t of p.take || []) bad.push(...pickFaults(t, who + ' take'));
   if (p.kind === 'wheel' && !(p.r > 0 && isPoint(p.axis) && isPoint(p.foot))) bad.push(who + ' is a wheel: it needs r, axis and foot (what stands on the ground when it is off)');
   for (const s of p.loose || []) {
@@ -100,11 +108,14 @@ export function checkDamage(spec) {
   if (!Array.isArray(spec.parts) || !spec.parts.length || spec.parts.length > MOST_PARTS) return ['it needs 1 to ' + MOST_PARTS + ' parts'];
   for (const p of spec.parts) bad.push(...partFaults(p, seen));
   if (spec.parts.filter((p) => p.kind === 'body').length !== 1) bad.push('it needs exactly one body part');
+  else for (const p of spec.parts) if (p.on === bodyOf(spec).id) bad.push('part ' + p.id + ' needs no `on`: every part stands on the body');
   const loose = spec.parts.reduce((n, p) => n + (p.loose || []).length, 0);
   if (loose > MOST_LOOSE) bad.push(loose + ' loose pieces, over the most a machine may have (' + MOST_LOOSE + ')');
   const sum = spec.parts.reduce((n, p) => n + p.hp, 0);
   if (!(spec.hp > 0) || Math.abs(sum - spec.hp) > 1e-6) bad.push('its parts add up to ' + sum + ' hit points, not the machine\'s ' + spec.hp);
   if (!spec.hull || !isPoint(spec.hull.com) || !Array.isArray(spec.hull.boxes) || !spec.hull.boxes.length || !spec.hull.boxes.every((b) => isPoint(b.c) && isPoint(b.h))) bad.push('it needs hull { com, boxes: [{ c, h }] }');
+  if (spec.splinters !== undefined && !['wood', 'metal'].includes(spec.splinters)) bad.push('its splinters are wood or metal, not ' + spec.splinters);
+  for (const [mesh, stuff] of Object.entries(spec.stuff || {})) if (!STUFFS.includes(stuff)) bad.push('stuff of ' + mesh + ' is none the look knows (' + stuff + ')');
   for (const s of spec.systems || []) {
     if (!PLAIN_ID.test(String(s.id)) || !s.name || !Array.isArray(s.parts) || !(s.need >= 1 && s.need <= s.parts.length)) bad.push('system ' + s.id + ' needs id, name, parts and need');
     else for (const id of s.parts) if (!seen.has(id)) bad.push('system ' + s.id + ' names no such part: ' + id);
@@ -232,9 +243,18 @@ export function spreadHealth(spec, frac, seed = 0) {
   return state;
 }
 
-/** The ids of the parts that are off the machine (the body never comes off). */
+/** True when a part stands on the part `id`, straight or through another: it cannot stay up when that one goes. */
+export function standsOn(spec, part, id) {
+  for (let p = part; p && p.on; p = partOf(spec, p.on)) if (p.on === id) return true;
+  return false;
+}
+
+/** The ids of the parts that are off the machine, those that stood on one too (the body never comes off). */
 export function offParts(spec, state) {
-  return spec.parts.filter((p) => p.kind !== 'body' && stageOf(state[p.id]) === 'broken').map((p) => p.id);
+  const off = new Set();
+  // a part is listed below the one it stands on, so one pass finds them all
+  for (const p of spec.parts) if (p.kind !== 'body' && (stageOf(state[p.id]) === 'broken' || off.has(p.on))) off.add(p.id);
+  return [...off];
 }
 
 /** Part names as a sentence reads them: "the horn", "the horn and the lamp". */
@@ -249,7 +269,8 @@ function nameList(parts) {
  * plainly.
  */
 export function effectsOf(spec, state) {
-  const stage = (id) => stageOf(state[id]);
+  const gone = new Set(offParts(spec, state));
+  const stage = (id) => (gone.has(id) ? 'broken' : stageOf(state[id]));
   let speed = 1;
   for (const p of spec.parts) {
     if (p.kind === 'wheel') speed *= WHEEL_SPEED[stage(p.id)];
@@ -259,7 +280,7 @@ export function effectsOf(spec, state) {
   const dead = stage(bodyOf(spec).id) === 'broken';
   const moves = !dead && systems.every((s) => s.works);
   const jammed = spec.parts.filter((p) => (p.kind === 'turret' || p.kind === 'door') && ['bent', 'broken'].includes(stage(p.id)));
-  const off = spec.parts.filter((p) => p.kind !== 'body' && stage(p.id) === 'broken');
+  const off = spec.parts.filter((p) => gone.has(p.id));
   const words = [];
   if (dead) words.push('Wrecked.');
   else if (!moves) words.push('It cannot move: ' + systems.filter((s) => !s.works).map((s) => s.name.toLowerCase()).join(' and ') + ' gone.');
@@ -278,7 +299,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /**
  * How the body stands with the parts in `off` gone. Each wheel stands on its rim; a corner whose wheel is off stands on
- * its `foot` (the axle's end), and the hull's `feet` are the other low points that can touch. It finds the three points
+ * its `foot` (the axle's end), and the hull's `feet`, with those of each part still on, are the other low points that
+ * can touch. It finds the three points
  * the body comes to rest on: the plane through them has every other point above it and the centre of weight over it.
  * Gives the ground's up direction as the body sees it, and `y`, how far the body moves up (below 0: down) after
  * turning.
@@ -288,6 +310,7 @@ export function restPose(spec, off = []) {
   const lost = wheels.filter((w) => gone.has(w.id));
   if (!lost.length) return { up: [0, 1, 0], y: 0 };
   const points = wheels.map((w) => (gone.has(w.id) ? w.foot : [w.pivot[0], w.pivot[1] - w.r, w.pivot[2]])).concat(spec.hull.feet || []);
+  for (const p of spec.parts) if (p.feet && !gone.has(p.id)) points.push(...p.feet);
   // the load shifts a little toward the lost corners, which decides the even case of one wheel off an even wagon
   const com = [...spec.hull.com];
   for (const w of lost) { com[0] += 0.04 * w.pivot[0]; com[2] += 0.04 * w.pivot[2]; }
