@@ -14,6 +14,8 @@ Flow: join() draws the front and side outlines and the cut on one grid, moves th
 the trees at every second grid point, fills in between, takes the middle of their answer and the cut, and puts back
 what the outlines show and that middle lost. The middle wins over either alone: the trees are right about wings and
 necks, the cut is steadier on bodies they never met.
+Where three finished models have been bent to the same art, a second set of trees (tools/learned-company.npz) reads them
+too: where a model is alike, its wings and legs show how the new one's stand apart.
 Works with: tools/ownshape.py (its first way of building goes through join()), tools/bodyteach.py (makes the trees with
 the same grid and signs), tools/shapematch.py, tools/threefit.py.
 Exit 0, 2 on bad input.
@@ -32,6 +34,9 @@ import shapematch as sm
 import threefit as tf
 
 TREES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'learned-bodies.npz')
+COMPANY = os.path.join(os.path.dirname(TREES), 'learned-company.npz')
+FRIENDS, TRUST = 3, 2 / 3
+ALIKE = 0.6
 CELLS = 206
 BESIDE, BELOW = 6, 4
 LAYERS = CELLS + BELOW + 6
@@ -86,15 +91,41 @@ def cut_signs(cut, at):
     return np.stack([w[x] for w in wide], 1)
 
 
-def signs(front, side, cut, at):
-    """Returns one row of numbers for each point (x, y, z in cells): both outlines there, both together, and the cut."""
+def friend_signs(friends, at):
+    """Reads what each bent model says at each point, how far it can be believed, and how far they agree."""
+    x = tuple(at.T)
+    says = np.stack([f['field'][x] for f in friends], 1).astype(np.float32)
+    rows = []
+    for k, f in enumerate(friends):
+        rows += [says[:, k]] + [np.full(len(at), n, np.float32) for n in f['trust']]
+    rows += [np.clip(says, -4, 4).mean(1), np.median(says, 1), says.max(1), says.min(1)]
+    return np.stack(rows, 1).astype(np.float32)
+
+
+def friends_of(rows, front, side, height):
+    """Puts bent models (rows of tools/ownshape.py) on the grid, with what tells how far each can be believed."""
+    out = []
+    for r in rows[:FRIENDS]:
+        there = field(*r['mesh'], height, (front.shape[0], side.shape[0], LAYERS))
+        over = list(r['over'].values())
+        trust = (r['alike'], sum(over) / len(over), min(over), r['moved'])
+        out.append({'field': np.clip(placed(there, front, side), -16, 16), 'trust': trust})
+    return out
+
+
+def signs(front, side, cut, at, friends=()):
+    """
+    Returns one row of numbers for each point (x, y, z in cells): both outlines there, both together, the cut, and the
+    bent models where there are any.
+    """
     x, y, z = at.T
     a, b = view_signs(front)[x, z], view_signs(side)[y, z]
     off_a, off_b = np.abs(a[:, 0]), np.abs(b[:, 0])
     both = [z / LAYERS, a[:, 1] / b[:, 1], off_a, off_b, off_a**2.2 + off_b**2.2]
     both += [np.minimum(a[:, 4], b[:, 4]), a[:, 1] - b[:, 1]]
     both += [np.full(len(z), n) for n in cut.shape[:2]]
-    return np.concatenate([a, b, np.stack(both, 1), cut_signs(cut, at)], 1).astype(np.float32)
+    more = [friend_signs(friends, at)] if friends else []
+    return np.concatenate([a, b, np.stack(both, 1), cut_signs(cut, at), *more], 1).astype(np.float32)
 
 
 def outline(mask):
@@ -153,13 +184,13 @@ def ask(trees, rows):
     return total
 
 
-def guess(tell, front, side, cut):
+def guess(tell, front, side, cut, friends=()):
     """Has the trees (tell, a function from signs to answers) judge every second cell, and fills in between."""
     inside = front[:, None, :] & side[None]
     want = nd.binary_dilation(inside[::2, ::2, ::2])
     at = np.argwhere(want) * 2
     at = at[inside[tuple(at.T)]]
-    rows = signs(front, side, cut, at)
+    rows = signs(front, side, cut, at, friends)
     said = np.concatenate([tell(rows[k : k + AT_ONCE]) for k in range(0, len(rows), AT_ONCE)])
     out = np.full(want.shape, -FAR, np.float32)
     out[tuple((at // 2).T)] = np.clip(said, -FAR, FAR)
@@ -215,9 +246,9 @@ def joined(body, cut):
     return body
 
 
-def middle(said, cut, front, side):
-    """Takes the middle of what the trees said and the cut, with everything the outlines show still there."""
-    return put_back((said + np.clip(cut, -FAR, FAR)) / 2, cut, front, side)
+def middle(said, cut, front, side, trust=0.5):
+    """Weighs what the trees said against the cut, with everything the outlines show still there."""
+    return put_back(said * trust + np.clip(cut, -FAR, FAR) * (1 - trust), cut, front, side)
 
 
 def surface(solid, height):
@@ -236,13 +267,17 @@ def load(path=TREES):
         return {k: kept[k] for k in kept.files}
 
 
-def join(v, f, views, height, trees):
-    """Returns the cut corrected by the trees: points and faces. views are the outlines tools/threefit.py reads."""
+def join(v, f, views, height, trees, bent=()):
+    """
+    Returns the cut corrected by the trees: points and faces. views are the outlines tools/threefit.py reads; bent are
+    the rows of the bent models, for trees that read them.
+    """
     front, side = outline(views['front']), outline(views['side'])
     cut = field(v, f, height, (front.shape[0], side.shape[0], LAYERS))
     cut = np.clip(placed(cut, front, side), -16, 16)
-    said = guess(lambda rows: ask(trees, rows), front, side, cut)
-    return surface(middle(said, cut, front, side), height)
+    friends = friends_of(bent, front, side, height)
+    said = guess(lambda rows: ask(trees, rows), front, side, cut, friends)
+    return surface(middle(said, cut, front, side, TRUST if friends else 0.5), height)
 
 
 def main():

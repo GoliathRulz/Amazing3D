@@ -69,9 +69,9 @@ def covers(v, f, views):
     return {k: round(s, 4) for k, s in tf.overlap(drawn, views).items()}
 
 
-def tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
+def plain_tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
     """
-    Builds the shape every way there is and returns one row for each: its signs, and its points and faces under `mesh`.
+    Builds the shape every plain way and returns one row for each: its signs, and its points and faces under `mesh`.
     twin, given a model's path, points and faces, says whether it is the figure itself under another name: it is passed over.
     """
     views = tf.read_art(art, side_faces)
@@ -106,10 +106,26 @@ def tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
         r['agree'] = 0.0 if same else sm.match(sm.seen(*r['mesh'], height), skin, height)['near']
     if first and len(rows) > 1:
         first['agree'] = max(r['agree'] for r in rows if r is not first)
-    trees = sense.load()
+    return rows, faults
+
+
+def tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
+    """
+    Builds the shape every way there is: plain_tries(), and its cut corrected by what finished models taught. The signs
+    stay the plain cut's: corrected, a cut is truer to the body and a little further from the outline, and would lose
+    against a badly bent model that follows the outline better.
+    """
+    rows, faults = plain_tries(art, models, height, side_faces, top, cache, twin)
+    first = next((r for r in rows if r['way'] == 'cut'), None)
+    bent = [r for r in rows if r['way'] == 'body']
+    near = len(bent) >= sense.FRIENDS and max(r['alike'] for r in bent) >= sense.ALIKE
+    company = sense.load(sense.COMPANY) if near else None
+    trees = company or sense.load()
     if first and trees:
-        first['mesh'] = sense.join(*first['mesh'], views, height, trees)
+        views = tf.read_art(art, side_faces)
+        first['mesh'] = sense.join(*first['mesh'], views, height, trees, bent if company else ())
         first['shows'] = covers(*first['mesh'], views)
+        first['company'] = bool(company)
     return rows, faults
 
 
