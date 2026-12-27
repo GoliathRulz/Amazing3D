@@ -2,7 +2,7 @@
 person checks it by eye, so a build can be judged with no one looking.
 
     python tools/layover.py -- <model.glb | model.blend> <out_dir> --art front=f.png side=s.png back=b.png
-        [--turn side=90] [--quarters q045=q045.png q315=q315.png] [--bar 0.96] [--tol 0.02] [--size 800] [--hide REGEX]
+        [--turn side=90] [--quarters q045=q045.png q315=q315.png] [--bar 0.96] [--level lite] [--tol 0.02] [--size 800] [--hide REGEX]
 
 Runs in a Python with bpy. For each view the model is rendered from that view's angle (front 0, side 90, back 180,
 q045 45, q315 315 by default: degrees round the character, 90 its left; `--turn side=270` for a side painted facing the
@@ -10,7 +10,8 @@ other way) with an orthographic camera, scaled to the art's height with the feet
 
 The outline views (front, side, back) are scored by the LAYOVER: the share of the art's outline that lies within `--tol`
 (2%) of the figure's height of the model's outline, and the share of the model's outline within that of the art's;
-their mean is the view's score and the bar is `--bar` (0.96) in every view (the rule's average). The outline overlap
+their mean is the view's score and the bar is `--bar` (0.96) in every view (the rule's average). `--level` names the model's fit level (tools/fitlevel.py):
+its floor raises a lower bar and never lowers a higher one (L1333). The outline overlap
 (intersection over union) is reported beside it, as compare.py gives it; each view's picture has art only in red,
 model only in blue, both grey.
 
@@ -22,7 +23,7 @@ the art has nothing like it within `--tol` of it, so a model a little off the ar
 biggest connected patch of each is reported as a share of the figure, and fails over `--ghost` (0.0015) on the head or
 `--stray` (0.004) anywhere. `--hide REGEX` leaves matching meshes out (a prop shown only in its acts, L1092). Each three-quarter's picture marks ghost cells yellow and stray cells magenta.
 
-Writes <out_dir>/layover.json ({views: {front: {layover, art_in, model_in, iou}, ...}, quarters: {q045: {ghost,
+Writes <out_dir>/layover.json ({sha256 of the model, posed_from: the file a posed copy was made from, views: {front: {layover, art_in, model_in, iou}, ...}, quarters: {q045: {ghost,
 stray, ...}}, fails: [...], pass}) and the pictures; prints one line a view. Exit 0 pass, 3 a bar missed, 2 bad input.
 The bars were first set on one built character (12-09) and are the kit's to tune, each change with its lesson."""
 import os
@@ -30,6 +31,8 @@ import sys
 import json
 import re
 import math
+import hashlib
+import struct
 import bpy
 from mathutils import Vector
 from PIL import Image
@@ -42,7 +45,7 @@ TURNS = {'front': 0.0, 'side': 90.0, 'back': 180.0, 'q045': 45.0, 'q315': 315.0,
 def args():
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     if len(a) < 3 or '--art' not in a: print(__doc__); sys.exit(2)
-    o = {'model': a[0], 'out': a[1], 'art': {}, 'quarters': {}, 'turn': {}, 'bar': 0.96, 'tol': 0.02, 'size': 800, 'ghost': 0.0015, 'stray': 0.004, 'hide': None}
+    o = {'model': a[0], 'out': a[1], 'art': {}, 'quarters': {}, 'turn': {}, 'bar': 0.96, 'tol': 0.02, 'size': 800, 'ghost': 0.0015, 'stray': 0.004, 'hide': None, 'level': None}
     key = None
     for t in a[2:]:
         if t.startswith('--'):
@@ -53,8 +56,19 @@ def args():
         elif key in ('bar', 'tol', 'ghost', 'stray'): o[key] = float(t)
         elif key == 'size': o[key] = int(t)
         elif key == 'hide': o[key] = t
+        elif key == 'level': o[key] = t
         else: print('layover: unknown argument --%s' % key); sys.exit(2)
     return o
+
+
+def made_from(path):
+    """The model's own sha256, and the sha256 of the file it was posed from when tools/drawnpose.py wrote it (L1333)."""
+    raw = open(path, 'rb').read(); out = {'sha256': hashlib.sha256(raw).hexdigest()}
+    if raw[:4] == b'glTF':
+        head = json.loads(raw[20:20 + struct.unpack('<I', raw[12:16])[0]])
+        src = head.get('asset', {}).get('extras', {}).get('posed_from')
+        if src: out['posed_from'] = src
+    return out
 
 
 def load(path, hide=None):
@@ -187,8 +201,13 @@ def main():
     for v, f in {**o['art'], **o['quarters']}.items():
         if v not in TURNS and v not in o['turn']: print('layover: no turn known for view %s (give --turn %s=deg)' % (v, v)); sys.exit(2)
         if not os.path.exists(f): print('layover: not found: %s' % f); sys.exit(2)
+    if o['level']:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from fitlevel import bar as level_bar
+        try: o['bar'] = max(o['bar'], level_bar(o['level']))
+        except KeyError: print('layover: no fit level %s' % o['level']); sys.exit(2)
     load(o['model'], o['hide'])
-    rep = {'model': os.path.basename(o['model']), 'bar': o['bar'], 'tol': o['tol'], 'views': {}, 'quarters': {}, 'fails': []}
+    rep = {'model': os.path.basename(o['model']), **made_from(o['model']), 'hide': o['hide'], 'bar': o['bar'], 'tol': o['tol'], 'views': {}, 'quarters': {}, 'fails': []}
     for group, views in (('views', o['art']), ('quarters', o['quarters'])):
         for v, f in views.items():
             turn = o['turn'].get(v, TURNS.get(v)); tmp = os.path.join(o['out'], 'render-%s.png' % v)

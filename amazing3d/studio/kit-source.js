@@ -1,7 +1,7 @@
 // harness/amazing3d/studio/kit-source.js - GENERATED: where the studio's rules and moves came from. Never edit by hand.
 export const KIT_SOURCE = {
   "repo": "Character Rig Kit",
-  "commit": "005fc02",
+  "commit": "68b6a70",
   "copied": "2026-12-27",
-  "rules": 1150
+  "rules": 1154
 };

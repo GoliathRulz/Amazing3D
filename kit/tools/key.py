@@ -5,7 +5,9 @@ found by flood fill from the frame's edges through pixels that lean toward the k
 unmistakably key (a gap between an arm and the body the fill cannot reach). A soft band turns the edge into alpha, the
 key's spill is pulled out of the kept pixels, and the picture is trimmed to the character with a small margin.
 With --split, a turnaround sheet (several views side by side) is cut into one file per view, left to right, named
-<out stem>-<name>.png: the figures are the largest connected pieces, each keeping the small pieces nearest it.
+<out stem>-<name>.png: the figures are the largest connected pieces, each keeping the small pieces nearest it. A ground
+line drawn under all of them is taken away first when it joins them. Figures that still touch are never cut apart: it
+exits 3 and writes nothing, and the caller paints each view by itself (L1334).
 Needs Pillow and numpy."""
 
 import sys
@@ -14,8 +16,87 @@ import numpy as np
 from PIL import Image
 
 
+def pieces(fg):
+    """Number the connected pieces of a mask, corners included: the numbered picture, and each piece's size by number."""
+    h, w = fg.shape
+    lab = np.zeros((h, w), np.int32)
+    sizes = [0]
+    for y0, x0 in zip(*np.nonzero(fg)):
+        if lab[y0, x0]:
+            continue
+        n = len(sizes)
+        lab[y0, x0] = n
+        q = deque([(y0, x0)])
+        c = 0
+        while q:
+            y, x = q.popleft()
+            c += 1
+            for yy in (y - 1, y, y + 1):
+                for xx in (x - 1, x, x + 1):
+                    if 0 <= yy < h and 0 <= xx < w and fg[yy, xx] and not lab[yy, xx]:
+                        lab[yy, xx] = n
+                        q.append((yy, xx))
+        sizes.append(c)
+    return lab, sizes
+
+
+def apart(sizes, n):
+    """Whether the sheet holds n separate figures of like size (sizes from pieces())."""
+    top = sorted(sizes[1:], reverse=True)[:n]
+    return len(top) == n and top[-1] > 0.2 * top[0]
+
+
+def runs(m, n):
+    """The parts of a mask that lie in a run of at least n pixels down each column."""
+    c = np.cumsum(np.vstack([np.zeros((1, m.shape[1]), int), m]), 0)
+    if len(m) < n:
+        return np.zeros_like(m)
+    full = c[n:] - c[:-n] == n
+    s = np.cumsum(np.vstack([np.zeros((1, m.shape[1]), int), full]), 0)
+    y = np.arange(len(m))
+    return s[np.minimum(y + 1, len(full))] - s[np.clip(y - n + 1, 0, len(full))] > 0
+
+
+def ground_line(fg):
+    """A thin level line the figures stand on: up to 8 pixels thick, in runs of a fortieth of the sheet or more."""
+    thin = fg & ~runs(fg, 9)
+    thin |= np.roll(thin, 1, 0) | np.roll(thin, -1, 0)
+    line = runs(thin.T, max(20, fg.shape[1] // 40)).T
+    return line | np.roll(line, 1, 0) | np.roll(line, -1, 0)
+
+
+def self_test():
+    """Three figures split, also on one ground line; two that touch are refused, not sliced."""
+    import os
+    import subprocess
+    import tempfile
+
+    sheet = np.zeros((300, 600, 3), np.uint8)
+    sheet[:] = (0, 255, 0)
+    for x in (60, 260, 460):
+        sheet[40:260, x : x + 80] = (150, 90, 60)
+    line, touch = sheet.copy(), sheet.copy()
+    line[260:263, 20:580] = 20
+    touch[100:140, 140:260] = (150, 90, 60)
+    bad = []
+    with tempfile.TemporaryDirectory() as d:
+        for name, im, want in (('plain', sheet, 0), ('line', line, 0), ('touch', touch, 3)):
+            f = os.path.join(d, name)
+            Image.fromarray(im).save(f + '-in.png')
+            cmd = [sys.executable, os.path.abspath(__file__), f + '-in.png', f + '.png', '--split', 'a,b,c']
+            code = subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode
+            made = [f'{f}-{v}.png' for v in 'abc' if os.path.exists(f'{f}-{v}.png')]
+            wide = [Image.open(m).width for m in made]
+            if code != want or len(made) != (0 if want else 3) or any(abs(q - 96) > 4 for q in wide):
+                bad.append(f'{name}: exit {code}, widths {wide}')
+    print('key: self-test ' + ('FAIL: ' + '; '.join(bad) if bad else 'pass'))
+    return 1 if bad else 0
+
+
 def main():
     a = sys.argv[1:]
+    if '--self-test' in a:
+        sys.exit(self_test())
     if len(a) < 2 or '--help' in a:
         print(__doc__.splitlines()[0])
         sys.exit(0 if '--help' in a else 2)
@@ -72,28 +153,15 @@ def main():
     if '--split' in a:
         names = a[a.index('--split') + 1].split(',')
         fg = alpha > 0.5
-        lab = np.zeros((h, w), np.int32)
-        sizes = [0]
-        n_ = 0
-        for y0_, x0_ in zip(*np.nonzero(fg)):
-            if lab[y0_, x0_]:
-                continue
-            n_ += 1
-            lab[y0_, x0_] = n_
-            q = deque([(y0_, x0_)])
-            c = 0
-            while q:
-                y, x = q.popleft()
-                c += 1
-                for yy in (y - 1, y, y + 1):
-                    for xx in (x - 1, x, x + 1):
-                        if 0 <= yy < h and 0 <= xx < w and fg[yy, xx] and not lab[yy, xx]:
-                            lab[yy, xx] = n_
-                            q.append((yy, xx))
-            sizes.append(c)
-        order = sorted(range(1, n_ + 1), key=lambda i: -sizes[i])
+        lab, sizes = pieces(fg)
+        if not apart(sizes, len(names)):
+            fg &= ~ground_line(fg)
+            alpha[~fg] = 0
+            rgba[~fg, 3] = 0
+            lab, sizes = pieces(fg)
+        order = sorted(range(1, len(sizes)), key=lambda i: -sizes[i])
         big = order[: len(names)]
-        if len(big) == len(names) and sizes[big[-1]] > 0.2 * sizes[big[0]]:
+        if apart(sizes, len(names)):
             cx = {i: np.nonzero(lab == i)[1].mean() for i in order if sizes[i] >= 50}
             big.sort(key=lambda i: cx[i])
             own = {i: [i] for i in big}
@@ -102,13 +170,8 @@ def main():
                     own[min(big, key=lambda b: abs(cx[b] - cx[i]))].append(i)
             masks = [np.isin(lab, own[b]) for b in big]
         else:
-            print(f'{src}: found {len(big)} separate figures, wanted {len(names)}: cutting equal columns')
-            n = len(names)
-            masks = []
-            for i in range(n):
-                m_ = np.zeros((h, w), bool)
-                m_[:, w * i // n : w * (i + 1) // n] = True
-                masks.append(m_)
+            print(f'{src}: the {len(names)} figures touch each other: not split, paint each view by itself')
+            sys.exit(3)
         stem = out[:-4] if out.endswith('.png') else out
         for m_, nm in zip(masks, names):
             part = rgba.copy()
@@ -127,6 +190,9 @@ def main():
                         bands.append((b0, y))
                 y += 1
             keep = max(bands, key=lambda r: r[1] - r[0])
+            at = np.nonzero(m_[keep[0] : keep[1]].any(0))[0]
+            if at[0] == 0 or at[-1] == w - 1 or keep[0] == 0 or keep[1] == h:
+                print(f'{src}: the {nm} view runs off the sheet: what is missing cannot be scored, ask for a new one')
             part[: keep[0], :, 3] = 0
             part[keep[1] :, :, 3] = 0
             ys, xs = np.nonzero(part[..., 3] > 127)

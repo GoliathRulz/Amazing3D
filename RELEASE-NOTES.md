@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.2 (2026-12-27)
+
+- Rules from Character Rig Kit commit 68b6a70: 1154 rules (from 1150). The whole body, not only the face, is held to
+  its fit level in front, side and back, or the owner signs an exception for that build (new `bodyfloor.py`, run by
+  `glbcheck.mjs --deliver`, L1333; the one who may sign goes in `kit/specs/owner.json`, `{"owner": "<name>"}`, which
+  this repository leaves for each user to write). Art sheets are cut where the figures are, not in equal thirds that slice wings and
+  tails (L1334), and a body is modelled no longer than it is drawn (L1335).
+
 ## 1.17.1 (2026-12-27)
 
 - Rules from Character Rig Kit commit 005fc02: 1150 rules (from 1148). Later tune rounds in `facemake.py` score the
