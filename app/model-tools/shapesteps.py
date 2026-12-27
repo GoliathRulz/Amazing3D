@@ -1,7 +1,8 @@
-# app/model-tools/shapesteps.py - what shapesetup.py and autoshape.py share: progress, stopping and running a program.
+# app/model-tools/shapesteps.py - what the shape and person jobs share: progress, stopping and running a program.
 # Flow: a job tells the page where it is with say(), and runs each long program with run(), which ends that program and
 # everything it started when the person presses Stop or the time is up.
-# Works with: shapesetup.py and autoshape.py (use it), shape.rs (reads progress.txt and writes the stop file).
+# Works with: shapesetup.py, autoshape.py, personsetup.py and autoperson.py (use it), shape.rs and person.rs (read
+# progress.txt and write the stop file).
 import os
 import signal
 import subprocess
@@ -14,6 +15,8 @@ PROGRESS = 'progress.txt'
 STOP = 'stop'
 # Seconds between two looks at the stop file while a program runs.
 LOOK = 1.0
+# How much of a running program's latest output, in bytes, a job reads to tell where it is.
+TAIL = 1 << 14
 # What Windows says, in English or by number, when a security policy blocks a program file.
 BLOCKED = ('Application Control policy', 'WinError 4551', 'WinError 1260')
 
@@ -45,8 +48,9 @@ def end_all(child):
     child.wait()
 
 
-def run(folder, args, seconds, env=None):
-    """Runs a program and returns its exit code and output, ending it on Stop or after so many seconds."""
+def run(folder, args, seconds, env=None, each=None):
+    """Runs a program and returns its exit code and output, ending it on Stop or after so many seconds. each, when
+    given, is called once a look with what the program has printed so far, so a long job can tell where it is."""
     # its output goes to a file, so a program that prints a lot never waits for a reader
     with tempfile.TemporaryFile() as out:
         child = subprocess.Popen(
@@ -60,6 +64,9 @@ def run(folder, args, seconds, env=None):
             if time.monotonic() > end:
                 end_all(child)
                 leave('It was stopped after %d minutes: this took too long on this machine.' % (seconds // 60))
+            if each:
+                out.seek(max(0, os.fstat(out.fileno()).st_size - TAIL))
+                each(out.read().decode('utf-8', 'replace'))
             time.sleep(LOOK)
         out.seek(0)
         said = out.read().decode('utf-8', 'replace')

@@ -3,10 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
-## 1.10.15 (2026-12-27)
+## 1.11.0 (2026-12-27)
 
-Pick how closely a model must match its art: Lite, Normal or Realistic.
+Make a person from two pictures, and pick how closely every model must match its art.
 
+- New in Models: **Make a person** (desktop app, model tools set up). Give a close-up of the face from the front and
+  one of the head from the side, say woman or man and the age, and it builds a realistic person on your computer, with
+  no AI service and no graphics card: the face is built, painted from your pictures and tuned until it meets the fit
+  level, then made into the Original, PC and Phone versions. The person talks and blinks.
+- It needs the person tools once, about 1 GB, each file checked against its fingerprint before it is kept. The first
+  person takes hours on a laptop; a face that falls short keeps its work, and Make the person goes on from there.
 - In **Models**, under **Checks**, each model now has a **Fit level**: Lite (0.80 or better), Normal (0.90 or better,
   the default) or Realistic (0.95 or better, for realistic people).
 - The level is the least a match check takes. A check that already asks for more keeps its own bar: the outline check

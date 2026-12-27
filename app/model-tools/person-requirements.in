@@ -1,0 +1,3 @@
+# The person tools' libraries: MediaPipe's face points and its picture segmenter, run by the rules pack's
+# kit/tools/mpmarks.py and kit/tools/hairseg.py for Make a person. Its own environment, so the model tools stay as locked.
+mediapipe==1.5.0
