@@ -3,6 +3,17 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.10.14 (2026-12-27)
+
+First shapes that learn from your closest finished models, with rules pack 1.16.0 inside.
+
+- First shape now also looks at the three finished models in your library that are closest to your art, and reads from
+  them how wings, legs and clothes stand apart. It only does that when one of them is really alike, and it says so
+  under the picture: "your art and your closest finished models". The more finished models you have, the better it gets.
+- In our test on 143 finished models, the shape it keeps came out closer to the real one on average.
+- It is still a first shape to work on: no face and no fingers.
+- If you used Learning before, press Forget everything there, then Practise now: older lessons do not know the new shapes.
+
 ## 1.10.13 (2026-12-27)
 
 First shapes with real bodies in them, with rules pack 1.15.0 inside.

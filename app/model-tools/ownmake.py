@@ -116,7 +116,9 @@ def main():
             over_art(os.path.join(put, name + '.png'), views[name], drawn, name == 'side' and faces == 'right')
         across, away = sm.look(CORNER)
         corner(os.path.join(put, 'corner.png'), v, f, np.stack([across, [0.0, 0.0, 1.0], -away]))
-        began = 'your art alone' if row['way'] == 'cut' else os.path.splitext(os.path.basename(row['with']))[0]
+        began = os.path.splitext(os.path.basename(row['with']))[0]
+        if row['way'] == 'cut':
+            began = 'your art and your closest finished models' if row.get('company') else 'your art alone'
         tries.append({'from': began, 'match': row['over']})
     with open(os.path.join(out, 'made.json'), 'w', encoding='utf-8') as f:
         json.dump({'kept': report['kept'], 'tries': tries}, f)
