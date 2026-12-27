@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.3 (2026-12-27)
+
+- Rules from Character Rig Kit commit 0c0f446: 1155 rules (from 1154). A stance fit that folds the skin longer than
+  0.28 of the height fails (new `fitcrease.py`), and `quadstance.py` fits sideways more gently (L1336).
+
 ## 1.17.2 (2026-12-27)
 
 - Rules from Character Rig Kit commit 68b6a70: 1154 rules (from 1150). The whole body, not only the face, is held to

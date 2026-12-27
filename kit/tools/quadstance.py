@@ -17,7 +17,7 @@ dropped again: left in, it swung a straight tail out to one side for nothing. Le
 close that they meet in a stride: each pair keeps a gap at every height (--room).
 
 Flow: read the model, measure what the moves are taken from (plan), search for the best worst score, thin the result out.
-Works with: flatfit.py (outline and search), layover.py (the last word on the score), moveclash.py after the rebuild: if
+Works with: flatfit.py (outline and search), fitcrease.py (run after it: the score cannot see a fold), layover.py (the last word on the score), moveclash.py after the rebuild: if
 legs still meet in a run or a pounce, fit again with more --room."""
 
 import argparse
@@ -88,18 +88,21 @@ def moved(points, part, by, m):
     """The points moved sideways; by holds the moves by name, m the plan. Heights and depths never change."""
     q = {k: by.get(k, 0) for k in MOST}
     x0, y = points[:, 0], points[:, 1] - m['floor']
-    side, hip = np.sign(x0) * ease(np.abs(x0) / 0.03), m['hip']
-    x = x0.copy()
+    hip, x = m['hip'], x0.copy()
     for k in ('fore', 'hind'):
         t = np.clip(1 - y / hip, 0, 1)
-        x += part[k] * side * (q[k + '_foot'] * t + q[k + '_top'] * (1 - t))
+        by_ = q[k + '_foot'] * t + q[k + '_top'] * (1 - t)
+        wide = np.maximum(
+            0.03, 3 * np.clip(-by_, 0, None)
+        )
+        x += part[k] * np.sign(x0) * ease(np.abs(x0) / wide) * by_
     rows = [hip * 0.75, hip * 1.1, hip * 1.45]
     x += part['trunk'] * x0 * np.interp(y, rows, [q['trunk_low'], q['trunk_mid'], q['trunk_top']])
     if m['neck_rows']:
         r = np.array(m['neck_rows'])
         back, front = (np.interp(points[:, 1], r[:, 0], r[:, k]) for k in (1, 2))
         deep = (points[:, 2] - back) / np.maximum(front - back, 1e-6)
-        mane = part['neck'] * (1 - ease((deep - 0.2) / 0.35))
+        mane = part['neck'] * (1 - ease((deep - 0.05) / 0.85))
         x += part['neck'] * x0 * q['neck'] + mane * (x0 * q['mane_wide'] + q['mane_side'])
     down = np.clip(m['tail_top'] - points[:, 1], 0, None)
     swing = np.sin(q['tail_swing']) * down + q['tail_side'] * ease(down / (0.25 * hip))
@@ -206,7 +209,7 @@ def self_test():
     if np.abs(wide[:, 1:] - points[:, 1:]).max() > 1e-9 or np.abs(wide[:8] - points[:8]).max() > 1e-9:
         sys.exit('quadstance self-test: a leg move changed a height, a depth or the body')
     bands = leg_bands(points, part, m)
-    near = leg_gaps(moved(points, part, {'fore_foot': -0.08}, m)[:, 0], points[:, 0], bands)
+    near = leg_gaps(points[:, 0] - 0.13 * np.sign(points[:, 0]), points[:, 0], bands)
     if near.min() > 0 or leg_gaps(points[:, 0], points[:, 0], bands).min() < 0.1:
         sys.exit('quadstance self-test: legs pushed into each other still count as apart')
     import os
