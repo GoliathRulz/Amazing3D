@@ -288,7 +288,7 @@ export function headCheck(json, buffers, F, W, info, opts = {}) {
   const hk = new Set(joints.map((j, k) => (hs.has(j) ? k : -1)).filter((k) => k >= 0));
   const isS = names.map((n, k) => !hk.has(k) && /shoulder|clavicle|upper_?arm|^arm_1|^arm[._]?[LR]?$/i.test(n));
   const lo = [Infinity, Infinity, Infinity], hiB = [-Infinity, -Infinity, -Infinity], NP = []; let by = {}; let near = 0, carried = 0, own = 0, hidden = 0, nearTop = -Infinity, nearBot = Infinity, sTop = -Infinity;
-  const isEar = names.map((n) => /^(ear|feeler|antenna)/i.test(n));
+  const isEar = names.map((n) => /^(ear|feeler|antenna|horn[._])/i.test(n));
   (json.nodes || []).forEach((n) => { if (n.mesh === undefined || n.skin === undefined || String(json.skins[n.skin].joints) !== String(sk0.joints)) return;
     for (const pr of json.meshes[n.mesh].primitives) { const at = pr.attributes || {}; if (at.JOINTS_0 === undefined || at.WEIGHTS_0 === undefined) continue; const P = acc(at.POSITION), J = acc(at.JOINTS_0), Wt = acc(at.WEIGHTS_0), I = pr.indices !== undefined ? acc(pr.indices) : null, shown = new Uint8Array(P.length / 3);
       if (I) { for (let t = 0; t + 2 < I.length; t += 3) if (I[t] !== I[t + 1] && I[t + 1] !== I[t + 2] && I[t] !== I[t + 2]) shown[I[t]] = shown[I[t + 1]] = shown[I[t + 2]] = 1; } else shown.fill(1);
@@ -683,7 +683,8 @@ export function selfTest() {
   t('a big ear on its own bone is not skin the head left behind (L1260)', (() => { const m = earModel(), fails = [], info = {}; headCheck(m.json, m.buffers, (id, say) => fails.push(id + say), () => {}, info); return !fails.length && info.head.near === 60; })());
   const headOf = (limb) => { const m = earModel(limb), fails = [], info = {}; headCheck(m.json, m.buffers, (id, say) => fails.push(id + say), () => {}, info); return { fails, near: info.head.near }; };
   t('an insect\'s feeler on its own bone is not head width (L1306)', (() => { const r = headOf('feeler_1.L'); return !r.fails.length && r.near === 60; })());
-  t('a limb of any other name on the head is still head width (L1306)', headOf('horn.L').fails.some((f) => f.includes('flat front panel')));
+  t('a curled horn on its own bone is not head width (L1332)', (() => { const r = headOf('horn.L'); return !r.fails.length && r.near === 60; })());
+  t('a limb of any other name on the head is still head width (L1306)', headOf('crest.L').fails.some((f) => f.includes('flat front panel')));
   t('deep: a head with no built eyes fails S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return has(checkModel(m, { deep: true }), 'S141'); })());
   t('deep: "eyes": "none" passes S141', (() => { const m = armModel(); m.json.nodes[3].name = 'head'; return !has(checkModel(m, { deep: true, eyes: 'none' }), 'S141'); })());
   t('deep: a still puddle fails S143', (() => { const m = tinyModel(); m.json.nodes[0].name = 'prop_puddle_0'; return has(checkModel(m, { kind: 'prop', deep: true }), 'S143'); })());
