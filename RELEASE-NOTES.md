@@ -2,6 +2,23 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.0 (2026-12-27)
+
+- Rules from Character Rig Kit commit 2ed2d51: 1148 rules (from 1134). Three fit levels, each a floor: lite 0.80,
+  normal 0.90, realistic 0.95 (`kit/specs/fit-levels.json`, `kit/tools/fitlevel.py`, L1324). A face is judged part by
+  part, placed by the eye corners, with its gaze, skin colour and lashes (`frontcheck.py`, new `eyegaze.py` and
+  `skintone.py`, L1324, L1325), and the front picture gets its own light in the tuner (`facetune.py`,
+  `rig/tunerender.py`, L1326). A person's head is grown to the art, the body fitted around it, and the Original, PC and
+  Phone versions made with the head kept whole (new `headgrow.py`, `headsize.py`, `personbody.py`, `persontiers.py`,
+  L1320 to L1323). A drawing in another pose is scored in that pose by turning only the model's joints and the
+  camera (new `drawnpose.py`, L1330), and a four-legged stance, mane and tail are fitted to the front and back drawings
+  (new `quadstance.py` and `flatfit.py`, L1331).
+- The base bodies `facemake.py` starts from: `kit/specs/base-female-human.json` and `base-male-human.json`.
+- MakeHuman's CC0 talking-face packs and lash pack, byte for byte as published by the MakeHuman Community, each pinned
+  by its SHA-256, with a `SOURCES.json` naming its source, author and licence: `kit/third_party/makehuman/face/`
+  (`faceunits01.zip`, `visemes02.zip`) and `kit/third_party/makehuman/lashes/eyelashes01_cc0.zip`. Amazing3D app 1.11.0's
+  Make a person needs this pack.
+
 ## 1.16.0 (2026-12-27)
 
 - Rules from Character Rig Kit commit 4251dbe: several rebuilds are worth more read together than picked from (L1275).

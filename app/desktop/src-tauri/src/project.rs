@@ -372,10 +372,32 @@ impl Project {
     }
 
     /// Saves a model's art settings (art/art.json): sideRight when its side view shows the character's right side.
+    /// The other settings in the file are kept.
     pub fn put_art_settings(&self, id: &str, side_right: bool) -> Result<(), Fail> {
+        self.put_art_setting(id, "sideRight", json!(side_right))
+    }
+
+    /// Saves a model's fit level (art/art.json "level"): lite, normal or realistic, the floor its match checks keep.
+    pub fn put_art_level(&self, id: &str, level: &str) -> Result<(), Fail> {
+        if crate::levels::level_bar(level).is_none() {
+            return Err(Fail(
+                400,
+                format!("the fit level is lite, normal or realistic, not {level}"),
+            ));
+        }
+        self.put_art_setting(id, "level", json!(level))
+    }
+
+    /// Sets one key of a model's art settings, keeping the rest of the file.
+    fn put_art_setting(&self, id: &str, key: &str, value: Value) -> Result<(), Fail> {
         let (dir, _) = self.find(id)?;
         std::fs::create_dir_all(dir.join("art")).map_err(io)?;
-        Self::write(&dir.join("art").join("art.json"), &json!({ "sideRight": side_right }))
+        let mut a = crate::tools::art_settings(&dir);
+        if !a.is_object() {
+            a = json!({});
+        }
+        a[key] = value;
+        Self::write(&dir.join("art").join("art.json"), &a)
     }
 
     /// Marks a model done (or not done) in library.json, with the date.

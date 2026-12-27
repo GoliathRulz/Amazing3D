@@ -13,6 +13,8 @@
 
 mod ai;
 mod learn;
+mod levels;
+mod person;
 mod project;
 mod screens;
 mod serve;
@@ -412,6 +414,15 @@ fn model_art_side(app: AppHandle, id: String, side_right: bool) -> Result<Value,
     checks_get(app, id)
 }
 
+/// Saves the model's fit level (lite, normal or realistic), and returns its check results (stale until run again).
+#[tauri::command]
+fn model_art_level(app: AppHandle, id: String, level: String) -> Result<Value, String> {
+    project::Project::new(app.state::<App>().paths.project())
+        .put_art_level(&id, &level)
+        .map_err(|e| e.1)?;
+    checks_get(app, id)
+}
+
 /// A model's last check results, with whether they still match its files and whether it may be marked done.
 #[tauri::command]
 fn checks_get(app: AppHandle, id: String) -> Result<Value, String> {
@@ -436,6 +447,7 @@ fn checks_accept(app: AppHandle, id: String, check: String, reason: Option<Strin
 fn results_of(dir: &std::path::Path) -> Value {
     let mut r = tools::review(dir);
     r["sideRight"] = json!(tools::art_settings(dir)["sideRight"] == true);
+    r["level"] = json!(levels::level_of(dir));
     r["art"] = json!(tools::VIEWS
         .iter()
         .filter(|v| dir.join("art").join(format!("{v}.png")).is_file())
@@ -644,6 +656,91 @@ fn shape_stop(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn shape_progress(app: AppHandle) -> String {
     shape_of(&app.state::<App>()).progress()
+}
+
+/// The person tools for this app, under the data folder.
+fn person_of(a: &App) -> person::Person {
+    person::Person {
+        dir: a.paths.data.join("person-tools"),
+        tools: tools_of(a),
+    }
+}
+
+/// Make a person's state: whether people can be made here, whether the tools are there, how far a job is.
+#[tauri::command]
+async fn person_status(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || person_of(&app.state::<App>()).status())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Set up person tools; one model-tools job at a time.
+#[tauri::command]
+async fn person_setup(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::tools(&a.tools_busy)?;
+        let p = person_of(&a);
+        // a Stop pressed before this setup is not meant for it
+        p.unstop();
+        p.setup()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One picture for the next person (face or side), sent as raw bytes with its name in a header.
+#[tauri::command]
+fn person_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("send the picture as bytes".into());
+    };
+    let view = request.headers().get("a3d-view").and_then(|v| v.to_str().ok());
+    let a = app.state::<App>();
+    let _guard = Busy::tools(&a.tools_busy)?;
+    person_of(&a).put_art(view.unwrap_or(""), bytes)
+}
+
+/// Make a person from the two pictures sent; one model-tools job at a time.
+#[tauri::command]
+async fn person_make(app: AppHandle, gender: String, age: u32, level: String, facing: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = app.state::<App>();
+        let _guard = Busy::tools(&a.tools_busy)?;
+        let p = person_of(&a);
+        p.unstop();
+        let r = p.make(&gender, age, &level, &facing);
+        learn::of(&a).note("Make a person", "made", &r);
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One result of the last person (a version of it or the comparison picture), as raw bytes.
+#[tauri::command]
+fn person_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let a = app.state::<App>();
+    let read = person_of(&a).file(&name);
+    learn::of(&a)
+        .handed("Make a person", name == "person.glb", read)
+        .map(tauri::ipc::Response::new)
+}
+
+/// Stop: asks a running person setup or Make a person to end.
+#[tauri::command]
+fn person_stop(app: AppHandle) -> Result<(), String> {
+    let a = app.state::<App>();
+    if !a.tools_busy.load(Ordering::SeqCst) {
+        return Err("nothing is running".into());
+    }
+    person_of(&a).stop()
+}
+
+/// How far a running person job is: only its progress line, so asking often costs nothing.
+#[tauri::command]
+fn person_progress(app: AppHandle) -> String {
+    person_of(&app.state::<App>()).progress()
 }
 
 /// Mark done: only when the model's checks passed (or do not apply) on its files as they are now. Not done clears it.
@@ -1036,6 +1133,7 @@ pub fn run() {
                 let a = app.state::<App>();
                 tools_of(&a).tidy();
                 shape_of(&a).tidy();
+                person_of(&a).tidy();
                 updates::tidy_rules(&a.paths);
             }
             for l in &windows {
@@ -1079,6 +1177,7 @@ pub fn run() {
             tools_setup,
             model_art,
             model_art_side,
+            model_art_level,
             checks_get,
             checks_accept,
             checks_run,
@@ -1095,6 +1194,13 @@ pub fn run() {
             shape_file,
             shape_stop,
             shape_progress,
+            person_status,
+            person_setup,
+            person_art,
+            person_make,
+            person_file,
+            person_stop,
+            person_progress,
             model_done,
             ai_state,
             ai_save,

@@ -1,8 +1,9 @@
 // app/shell/results.js - one model's check results in the Models window: what each check found in plain words,
 // with the check's own printed line one click away, its pictures, and a fault accepted with a written reason.
-// Flow: shell.js calls mount() with its helpers and gets paintResults(results, model id) back.
+// Flow: shell.js calls mount() with its helpers and gets paintResults(results, model id) back; the model's art
+// settings (which way its side view faces, its fit level) are saved from here and repaint the results.
 // Works with: app/shell/shell.js (mount, the Checks panel), app/desktop/src-tauri/src/tools.rs (the results),
-// index.html (#mc-list, #mc-msg).
+// index.html (#mc-list, #mc-msg, #mc-sideright, #mc-level).
 'use strict';
 (() => {
   // Mounts the results list on the page's own helpers and returns the painter.
@@ -28,11 +29,17 @@
       const list = $('mc-list');
       list.replaceChildren();
       $('mc-sideright').checked = !!r.sideRight;
+      $('mc-level').value = r.level || 'normal';
       const art = r.art || [];
       $('mc-when').textContent =
         (art.length ? 'Art views: ' + art.join(', ') + '. ' : 'No art views yet: add them above. ') +
         (r.at
-          ? 'Last checked ' + when(r.at) + (r.current ? '.' : ', before the files changed: run the checks again.')
+          ? 'Last checked ' +
+            when(r.at) +
+            (r.checkedLevel
+              ? ' at the ' + r.checkedLevel + ' fit level (' + Number(r.floor).toFixed(2) + ' or better)'
+              : '') +
+            (r.current ? '.' : ', before the files or settings changed: run the checks again.')
           : 'Not checked yet.');
       for (const c of r.checks || []) {
         const li = el('li', 'check ' + String(c.result).replace('/', ''));
@@ -106,6 +113,17 @@
         $('mc-msg').textContent = 'Not accepted: ' + err(e);
       }
     }
+    // Saves one art setting of the chosen model and repaints its results.
+    async function saveSetting(save) {
+      try {
+        const id = $('mc-model').value;
+        paintResults(await save(id), id);
+      } catch (e) {
+        $('mc-msg').textContent = err(e);
+      }
+    }
+    $('mc-sideright').onchange = (ev) => saveSetting((id) => api.artSide(id, ev.target.checked));
+    $('mc-level').onchange = (ev) => saveSetting((id) => api.artLevel(id, ev.target.value));
     return paintResults;
   }
   window.A3DResults = { mount };

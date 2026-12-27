@@ -8,6 +8,7 @@ build counts for nothing.
 
 Usage: python3 tools/eyegate.py model.glb [model.pc.glb model.phone.glb] --art front.png --outline eyes.json
            [--proj proj.json] [--py blender-python] [--looked picture.png "what the picture shows"] [--worn MESH[,MESH]]
+           [--sheer MESH[,MESH]]
        python3 tools/eyegate.py model.glb --side side.png --faces left|right --outline eyes.json [--proj proj.json]
        python3 tools/eyegate.py model.glb --none "why the art has no eyes"
        python3 tools/eyegate.py --self-test
@@ -19,6 +20,8 @@ Usage: python3 tools/eyegate.py model.glb [model.pc.glb model.phone.glb] --art f
              signs (the skin round an eye, or the front view), never both at once and never a second eye further out
   --worn     worn pieces beside an eye, by name (a bridle): the paint is judged with them taken off, so a brown strap on
              a white coat is not read as eye white. The eye's shape is still judged with them on, and the record names them
+  --sheer    pieces a player sees the eye through, by name (a beekeeper's net): the eye's shape is judged with these
+             taken off, as threads across an eye are not a missing part of it. The record names them. Never a solid piece
   Needs numpy, Pillow and Blender's python (bpy), as the two checks it runs do.
 
 Flow: run tools/eyepaint.py on each file (paint, and the seen part of each eye), lay that part on the outline with
@@ -170,6 +173,7 @@ def self_test():
         ('the body is never worn', refused(['body'])),
         ('a name the model lacks is refused', refused(['hat'])),
         ('a strap comes off', not refused(['bridle'])),
+        ('a net before the eyes comes off by name, an eye never does', not refused(['bridle']) and refused(['lid_L'])),
         ('no eyes measured fails', read_shape(0, '{"eyes": 0, "fails": []}', 2)),
         ('a shape crash fails', read_shape(1, '', 2)),
     ]
@@ -213,6 +217,7 @@ def main(a):
         print('eyegate: --side needs --faces left or right, the way the painting faces')
         return 2
     worst, worn = 0, (opt('--worn') or '').split(',') if '--worn' in a else []
+    sheer = (opt('--sheer') or '').split(',') if '--sheer' in a else []
     for f in files:
         rec = {'sha256': hashlib.sha256(open(f, 'rb').read()).hexdigest(), 'eyes': want, 'fails': []}
         if none is not None:
@@ -220,20 +225,30 @@ def main(a):
             if eye_parts(f):
                 rec['fails'].append('--none was given, but the model has eyes: ' + ', '.join(eye_parts(f)[:4]))
         else:
-            bare = f
-            if worn:
-                bare, rec['worn'] = os.path.join(tempfile.mkdtemp(), 'bare.glb'), worn
-                try:
+            bare = through = f
+            try:
+                if worn:
+                    bare, rec['worn'] = os.path.join(tempfile.mkdtemp(), 'bare.glb'), worn
                     take_off(f, bare, worn)
-                except ValueError as e:
-                    print('eyegate: %s: %s' % (os.path.basename(f), e))
-                    return 2
+                if sheer:
+                    through, rec['sheer'] = os.path.join(tempfile.mkdtemp(), 'through.glb'), sheer
+                    take_off(f, through, sheer)
+            except ValueError as e:
+                print('eyegate: %s: %s' % (os.path.basename(f), e))
+                return 2
             for words, pic, trace, place in views(a, opt):
                 seen = os.path.join(tempfile.mkdtemp(), 'seen.npz')
-                paint = [opt('--py') or sys.executable, os.path.join(HERE, 'eyepaint.py'), '--', f, '--visible', seen]
+                paint = [
+                    opt('--py') or sys.executable,
+                    os.path.join(HERE, 'eyepaint.py'),
+                    '--',
+                    through,
+                    '--visible',
+                    seen,
+                ]
                 code, text = run(paint + words)
                 if worn:
-                    code, text = run([bare if p == f else p for p in paint[:-2]] + words)
+                    code, text = run([bare if p == through else p for p in paint[:-2]] + words)
                 side = ' '.join(words[1:] + ['side: ']) if words else ''
                 rec['fails'] += [side + why for why in read_paint(code, text, want, looked)]
                 shape = [sys.executable, os.path.join(HERE, 'eyeart.py'), '--visible', seen, '--art', pic]

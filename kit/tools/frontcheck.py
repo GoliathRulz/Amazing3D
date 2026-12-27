@@ -29,20 +29,34 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 SIZE = 600
-IRIS_SPAN, EYE_ROW = 0.26, 0.40
+CORNER_SPAN, EYE_ROW = 0.36, 0.40
 OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149]
 OVAL += [150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 BROWS, CHIN = (105, 334), 152
 HAIR_CUT, HAIR_SOFT = 0.25, 3
+EYES = ((33, 133, 468), (263, 362, 473))
+PARTS = {
+    'outline': OVAL,
+    'nose': [1, 2, 4, 5, 6, 48, 64, 94, 98, 168, 195, 197, 278, 294, 327, 331, 102],
+    'mouth': [0, 13, 14, 17, 37, 39, 40, 61, 78, 81, 84, 87, 91, 146, 181, 185, 267, 269, 270, 291, 308, 311, 314, 317],
+    'eyes': [7, 33, 133, 144, 145, 153, 154, 155, 157, 158, 159, 160, 161, 163, 173, 246, 249, 263, 362, 373, 374, 380],
+    'brows': [46, 52, 53, 55, 63, 65, 66, 70, 105, 107, 276, 282, 283, 285, 293, 295, 296, 300, 334, 336],
+}
+PART_DEV = 0.02
+GAZE_DEV = 0.05
+SKIN_DE = 6.0
+LASH_LINE = (157, 158, 159, 160, 161, 384, 385, 386, 387, 388)
+CHEEKS = (50, 280, 101, 330)
 
 
 def place(marks):
-    """The scale and the top left corner that put a picture's irises where the square wants them, and its points."""
+    """The scale and the top left corner that put a picture's outer eye corners where the square wants them, and its
+    points. The corners, not the irises: eyes turned in or out would move the irises and scale the whole face wrong."""
     P = np.array(json.load(open(marks))['pts'], dtype=float)
     if len(P) < 474:
         return None
-    a, b = P[468, :2], P[473, :2]
-    s = SIZE * IRIS_SPAN / max(np.linalg.norm(b - a), 1e-6)
+    a, b = P[33, :2], P[263, :2]
+    s = SIZE * CORNER_SPAN / max(np.linalg.norm(b - a), 1e-6)
     m = (a + b) / 2
     return s, (m[0] * s - SIZE / 2, m[1] * s - SIZE * EYE_ROW), P
 
@@ -71,17 +85,67 @@ def despill(im):
     return Image.fromarray(a.clip(0, 255).astype(np.uint8))
 
 
+def gaze(P):
+    """Each iris's place across its own eye: 0 at the outer corner, 1 at the inner."""
+    return [float((P[i, 0] - P[o, 0]) / (P[n, 0] - P[o, 0])) for o, n, i in EYES]
+
+
+def lab(rgb):
+    """sRGB 0..255 to CIE Lab (D65)."""
+    c = np.asarray(rgb, float) / 255
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    xyz /= (0.95047, 1.0, 1.08883)
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
+
+
+def cheeks(im, Q):
+    """The cheeks' mean sRGB colour (0..255), read in a small square round each cheek point."""
+    a = np.asarray(im.convert('RGB'), float)
+    r = 6
+    px = [a[int(Q[k, 1]) - r : int(Q[k, 1]) + r, int(Q[k, 0]) - r : int(Q[k, 0]) + r].reshape(-1, 3) for k in CHEEKS]
+    return np.concatenate(px).mean(0)
+
+
+def lash_dark(im, Q):
+    """How dark the upper lash line is against the cheeks: 1 less the line's mean light over the cheeks' (0 none)."""
+    a = np.asarray(im.convert('L'), float)
+    r = 3
+    line = [a[int(Q[k, 1]) - 2 * r : int(Q[k, 1]), int(Q[k, 0]) - r : int(Q[k, 0]) + r].ravel() for k in LASH_LINE]
+    return float(1 - np.concatenate(line).mean() / max(cheeks(im, Q).mean(), 1.0))
+
+
+def skin(im, Q):
+    """The cheeks' mean colour in Lab."""
+    return lab(cheeks(im, Q))
+
+
+def parts(QA, QR, ai, ri):
+    """Each part's own score, 1 for a perfect match and 0.90 at its limit: the points of each part, the gaze, the
+    skin's colour. Shown one by one, never averaged, so a good mouth cannot hide a bad eye."""
+    width = QA[OVAL, 0].max() - QA[OVAL, 0].min()
+    out = {}
+    for name, ids in PARTS.items():
+        d = np.linalg.norm(QA[ids, :2] - QR[ids, :2], axis=1).mean() / width
+        out[name] = 1 - 0.1 * d / PART_DEV
+    g = max(abs(x - y) for x, y in zip(gaze(QA), gaze(QR)))
+    out['gaze'] = 1 - 0.1 * g / GAZE_DEV
+    out['skin colour'] = 1 - 0.1 * float(np.linalg.norm((skin(ai, QA) - skin(ri, QR)) * (0.5, 1, 1))) / SKIN_DE
+    return {k: round(max(0.0, float(v)), 3) for k, v in out.items()}
+
+
 def main(argv):
     """Reads the arguments, cuts both faces to the square and runs the score."""
     pos = [
         x
         for i, x in enumerate(argv)
-        if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--hairseg', '--bar'))
+        if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--hairseg', '--bar', '--level'))
     ]
     if len(pos) != 5:
         print(
             'usage: frontcheck.py <art.png> <art_marks.json> <render.png> <render_marks.json> <out_dir> '
-            '[--hairseg seg.npz] [--despill] [--bar 0.8]'
+            '[--hairseg seg.npz] [--despill] [--bar 0.95 | --level lite|normal|realistic]'
         )
         return 2
     art, artj, ren, renj, out = pos
@@ -99,7 +163,8 @@ def main(argv):
     if '--despill' in argv:
         ai = despill(ai)
     ai.save(os.path.join(out, 'art.png'))
-    cut(Image.open(ren).convert('RGB'), R[0], R[1]).save(os.path.join(out, 'render.png'))
+    ri = cut(Image.open(ren).convert('RGB'), R[0], R[1])
+    ri.save(os.path.join(out, 'render.png'))
     QA, QR = moved(A[2], A[0], A[1]), moved(R[2], R[0], R[1])
     for name, Q in (('art', QA), ('render', QR)):
         with open(os.path.join(out, name + '.json'), 'w', encoding='utf-8') as fo:
@@ -111,6 +176,11 @@ def main(argv):
         m = gaussian_filter((h > HAIR_CUT).astype(np.float32), HAIR_SOFT) > 0.05
         cut(Image.fromarray((m * 255).astype(np.uint8)), A[0], A[1], Image.NEAREST).save(os.path.join(out, 'hair.png'))
         cmd += ['--ignore', os.path.join(out, 'hair.png')]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fitlevel import bar as level_bar
+
+    level = argv[argv.index('--level') + 1] if '--level' in argv else 'realistic'
+    bar = argv[argv.index('--bar') + 1] if '--bar' in argv else '%.2f' % level_bar(level)
     y0 = min(QA[BROWS[0], 1], QA[BROWS[1], 1]) - 10
     box = (QA[OVAL, 0].min() / SIZE, y0 / SIZE, QA[OVAL, 0].max() / SIZE, QA[CHIN, 1] / SIZE)
     cmd += [
@@ -118,12 +188,26 @@ def main(argv):
         '%.3f,%.3f,%.3f,%.3f' % box,
         '--skin-only',
         '--bar',
-        argv[argv.index('--bar') + 1] if '--bar' in argv else '0.8',
+        bar,
     ]
     cmd += ['--marks', os.path.join(out, 'art.json') + ',' + os.path.join(out, 'render.json')]
     p = subprocess.run(cmd, capture_output=True, text=True)
     print((p.stdout + p.stderr).strip())
-    return p.returncode
+    sc = parts(QA, QR, ai, ri)
+    rj = os.path.join(out, 'facelike', 'facelike-front.json')
+    feat = json.load(open(rj))['score'] if os.path.exists(rj) else 0.0
+    tones = {'skin_art': cheeks(ai, QA).round(2).tolist(), 'skin_model': cheeks(ri, QR).round(2).tolist()}
+    tones.update(lash_art=round(lash_dark(ai, QA), 4), lash_model=round(lash_dark(ri, QR), 4))
+    with open(os.path.join(out, 'parts.json'), 'w', encoding='utf-8') as fo:
+        json.dump(
+            {'features': feat, **sc, 'bar': float(bar), 'gaze_art': gaze(QA), 'gaze_model': gaze(QR), **tones},
+            fo,
+            indent=1,
+        )
+    low = [k for k, v in sc.items() if v < float(bar)]
+    for k, v in sc.items():
+        print('%s %s %.3f (bar %s)' % ('FAIL' if v < float(bar) else 'PASS', k, v, bar))
+    return 1 if low else p.returncode
 
 
 if __name__ == '__main__':

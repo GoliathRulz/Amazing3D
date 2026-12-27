@@ -111,6 +111,28 @@ It gives the right outline and size, not a finished figure: a shape cut from art
 model keeps the face and clothes of the one it began from. With an NVIDIA card, Make the model gives far more detail.
 More finished models in your library mean closer ones to begin from.
 
+**Make a person** (desktop app on Windows, Linux or a Mac with Apple silicon, once the model tools of lesson 12 are set
+up) builds a realistic person from two close-up pictures, with no AI service and no graphics card:
+
+1. The first time, press **Set up person tools**. It downloads about 1 GB: MediaPipe's libraries, its face points
+   model and its picture segmenter (Apache 2.0), MakeHuman's body data and hair (CC0). Each file is checked against
+   the fingerprint the app carries before it is kept. **Stop** ends it; pressing Set up again goes on from there.
+2. Pick **Face from the front** and **Head from the side**: `.png` close-ups of the same adult, the whole head in
+   view. Say which way the nose points in the side picture, pick **woman** or **man**, give the **Age**, and pick the
+   **Fit level**: Realistic (0.95, the one for realistic people), Normal (0.90) or Lite (0.80).
+3. Press **Make the person**. The first run takes hours on a laptop: it reads the face, builds and paints it, and
+   tunes it against both pictures until every part of the face meets the level. The step it is on shows under it,
+   and the studio stays usable.
+4. Look at the picture: your face picture, the model's face and where they differ. The line above it gives the score
+   of each part of the face and of the side, against the level.
+5. When the face met its level, press **Use the person**: the Original, PC and Phone versions go in their boxes.
+   Give it a name and press Add. When it fell short, the line says by how much: press **Make the person** again with
+   the same pictures and it goes on tuning from where it stopped. Other pictures or choices start a new face.
+
+The person talks and blinks: the face carries 52 face shapes (Apple's ARKit names) and 15 speech shapes (Meta's
+visemes), as glTF morph targets.
+Your pictures stay on your computer.
+
 **Paint it** (desktop app, once the model tools of lesson 12 are set up) lays your art on a model with no paint:
 
 1. Use the shape just made, or pick an **Original**: one figure standing up, facing front, with no skeleton.
@@ -250,6 +272,9 @@ them later, type another folder and press **Set up again**: the old copy is remo
 1. Pick the **Model**.
 2. Give its art views as `.png` pictures: **Front**, **Side**, **Back**. If the side view shows the character's right
    side, tick **The side view shows the character's right side**.
+   Pick its **Fit level**: **Lite** (matches the art at 0.80 or better), **Normal** (0.90, the default) or
+   **Realistic** (0.95, for realistic people). The level is the least a match check takes; a check that asks for more
+   keeps its own bar, so the outline check still asks for 0.96.
 3. Press **Run checks**. Each check takes up to a few minutes.
 
 You should see one row per check, each with its verdict in words: **Passed**, **Fault**, **Does not apply** (for

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-person-file"
+description = "Enables the person_file command without any pre-configured scope."
+commands.allow = ["person_file"]
+
+[[permission]]
+identifier = "deny-person-file"
+description = "Denies the person_file command without any pre-configured scope."
+commands.deny = ["person_file"]

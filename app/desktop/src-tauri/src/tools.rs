@@ -19,6 +19,7 @@
 //! Flow: status() says what is set up; setup() makes the environment; run() runs the checks for one model and writes
 //! its results; done() reads them back and marks the library entry.
 
+use crate::levels::{check_bar, level_bar, level_of};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -405,14 +406,15 @@ pub fn verdict(code: Option<i32>) -> &'static str {
     }
 }
 
-/// Fills a check's arguments: {model}, {out}, {sideturn} and the views. An argument that starts with ? is left out
-/// when a view it names is missing. Returns None when a view the check needs is missing.
+/// Fills a check's arguments: {model}, {out}, {sideturn}, {bar} (the fit level's floor) and the views. An argument
+/// that starts with ? is left out when a view it names is missing. Returns None when a view the check needs is missing.
 pub fn fill_args(
     check: &Value,
     model: &Path,
     out: &Path,
     art: &[(String, PathBuf)],
     side_turn: u32,
+    bar: f64,
 ) -> Option<Vec<String>> {
     let view = |v: &str| art.iter().find(|(n, _)| n == v).map(|(_, p)| p.display().to_string());
     for need in check["needs"]
@@ -432,7 +434,8 @@ pub fn fill_args(
         let mut s = a
             .replace("{model}", &model.display().to_string())
             .replace("{out}", &out.display().to_string())
-            .replace("{sideturn}", &side_turn.to_string());
+            .replace("{sideturn}", &side_turn.to_string())
+            .replace("{bar}", &format!("{bar:.2}"));
         for v in VIEWS {
             let key = format!("{{{v}}}");
             if s.contains(&key) {
@@ -811,6 +814,8 @@ impl Tools {
         } else {
             90
         };
+        let level = level_of(model_dir);
+        let floor = level_bar(&level).unwrap_or(0.90);
         let shots = model_dir.join("checks");
         let _ = std::fs::remove_dir_all(&shots);
         let mut rows = Vec::new();
@@ -819,7 +824,8 @@ impl Tools {
             let script = self.rules.join(c["script"].as_str().unwrap_or(""));
             let out = shots.join(format!("run-{id}"));
             let mut row = json!({ "id": id, "name": c["name"], "what": c["what"] });
-            match fill_args(c, &model, &out, &art, side_turn) {
+            let bar = check_bar(c, floor);
+            match fill_args(c, &model, &out, &art, side_turn, bar) {
                 None => {
                     row["result"] = json!("n/a");
                     row["said"] = json!(format!(
@@ -884,6 +890,8 @@ impl Tools {
         let res = json!({
             "at": crate::updates::iso(crate::updates::now_ms()),
             "files": fingerprint(model_dir),
+            "checkedLevel": level,
+            "floor": floor,
             "checks": rows,
         });
         write_whole(
@@ -1045,12 +1053,17 @@ mod tests {
     fn arguments_come_from_the_models_own_files() {
         let art = vec![("front".to_string(), PathBuf::from("/m/art/front.png"))];
         let c = check(&["--", "{model}", "{out}", "front={front}", "?side={side}"], &["front"]);
-        let a = fill_args(&c, Path::new("/m/m.glb"), Path::new("/m/checks/x"), &art, 90).unwrap();
+        let a = fill_args(&c, Path::new("/m/m.glb"), Path::new("/m/checks/x"), &art, 90, 0.9).unwrap();
         assert_eq!(a, vec!["--", "/m/m.glb", "/m/checks/x", "front=/m/art/front.png"]);
         let need_side = check(&["{model}", "side={side}"], &["side"]);
-        assert!(fill_args(&need_side, Path::new("/m/m.glb"), Path::new("/o"), &art, 90).is_none());
+        assert!(fill_args(&need_side, Path::new("/m/m.glb"), Path::new("/o"), &art, 90, 0.9).is_none());
         let forced = check(&["side={side}"], &[]);
-        assert!(fill_args(&forced, Path::new("/m/m.glb"), Path::new("/o"), &art, 90).is_none());
+        assert!(fill_args(&forced, Path::new("/m/m.glb"), Path::new("/o"), &art, 90, 0.9).is_none());
+        let barred = check(&["--bar", "{bar}"], &[]);
+        assert_eq!(
+            fill_args(&barred, Path::new("/m/m.glb"), Path::new("/o"), &art, 90, 0.8).unwrap()[1],
+            "0.80"
+        );
     }
 
     #[test]

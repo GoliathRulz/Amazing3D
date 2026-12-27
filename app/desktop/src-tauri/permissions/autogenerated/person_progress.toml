@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-person-progress"
+description = "Enables the person_progress command without any pre-configured scope."
+commands.allow = ["person_progress"]
+
+[[permission]]
+identifier = "deny-person-progress"
+description = "Denies the person_progress command without any pre-configured scope."
+commands.deny = ["person_progress"]

@@ -5,9 +5,9 @@ sides of the head, never the nose or the eye sockets; hair, background and the p
     python3 tools/facebake.py <spec.json> <fit.json> <art.png> <art_marks.json> <out.png>
         [--size 4096] [--hairseg seg.npz] [--hairmesh] [--side-weight 1] [--side-x 0.85] [--tone 0.4] [--data dir]
 
-fit.json is tools/facefit.py's answer (its face points tie the body to the art; with a profile, its "side", "s1" and
-"side_off" place the profile); art_marks.json is tools/mpmarks.py's 478 points on the art's front face; --hairseg is
-tools/hairseg.py's masks of the same picture (hair, face skin): every strand over the skin is left out, and only the
+fit.json is tools/facefit.py's answer (its face points tie the body to the art; with a profile, its "side", "s1",
+"side_ty" and "side_off" place the profile); art_marks.json is tools/mpmarks.py's 478 points on the art's front face;
+--hairseg is tools/hairseg.py's masks of the same picture (hair, face skin): every strand over the skin is left out, and only the
 art's face skin, kept back from the hairline, is painted from. --hairmesh says the build has hair of its own, so the
 art's forehead above the brows is not painted (a hair cap would be). --tone draws the face's broad tone that far to
 the base skin.
@@ -51,6 +51,8 @@ KEEP_RINGS = (
 ALBEDO = 165.0
 ALBEDO_GAIN = 1.22
 SKIN_FOUND = 0.3
+SEAM_BAND = 1 / 128.0
+MOUTH_KEEP = (0.6, 0.4)
 SIDE_DARK = 0.8
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
@@ -213,6 +215,20 @@ def mirror_good_half(A, L, W, arrays):
     return out + [np.where(wm > 0.5, m[:, src], m) for m in arrays[1:]]
 
 
+def seam_tone(tex, share, N):
+    """Brings the profile's paint to the front's tone where the two meet: the profile's light is its own, and a step
+    in tone along the seam read as a line down the temple."""
+    on = tex[..., 3] > 0
+    fr, sd = on & (share < 0.2), on & (share > 0.8)
+    rb = N * SEAM_BAND
+    both = (gaussian_filter(fr.astype(np.float32), rb) > 0.01) & (gaussian_filter(sd.astype(np.float32), rb) > 0.01)
+    if (fr & both).sum() < 200 or (sd & both).sum() < 200:
+        return
+    g = np.clip(np.median(tex[fr & both][:, :3], 0) / np.maximum(np.median(tex[sd & both][:, :3], 0), 1), 0.7, 1.4)
+    tex[..., :3] *= 1 + share[..., None] * (g - 1)
+    print("facebake: profile paint brought to the front's tone at the seam, gain", g.round(3))
+
+
 def fill_and_ease(tex, N, tone):
     """Fills holes from the colour round them, eases the broad tone to the base skin, softens the edge inside the
     painted area and gives every edge texel the nearest painted colour; returns the base skin colour."""
@@ -274,6 +290,7 @@ def main(argv):
     alltris = [x for x in tris if V[x[0], 1].mean() > ey - 2.2]
     tris = [x for x in alltris if V[x[0], 2].mean() > -0.2]
     idx = np.array(fit['idx'])
+    corners = V[idx[[61, 291]]][:, :2]
     A = np.array(json.load(open(a.marks))['pts'])[:, :2]
     X = V[idx][:, :2] * [1, -1]
     mx, ma = X.mean(0), A.mean(0)
@@ -293,9 +310,13 @@ def main(argv):
     flat, sk, L = even_light(art, A, r)
     SD, off, s1 = fit.get('side'), fit.get('side_off'), fit.get('s1')
 
+    sty = fit.get('side_ty')
+
     def to_side(p):
-        """A body point in the art's pixels, profile view (the far cheek is the near one's mirror)."""
-        return np.stack([(p[..., 2] - off) / (SD['facing'] * s1), to_art(p)[..., 1]], -1)
+        """A body point in the art's pixels, profile view (the far cheek is the near one's mirror), at the profile's own
+        scale and height when the fit found them (side_ty), else at the front's."""
+        y = (sty - p[..., 1]) / s1 if sty is not None else to_art(p)[..., 1]
+        return np.stack([(p[..., 2] - off) / (SD['facing'] * s1), y], -1)
 
     zs = np.full((H, W), -1e9, np.float32)
     if SD:
@@ -307,12 +328,16 @@ def main(argv):
     sk = sk & ~strand
     flat, sk, strand, faceok, protok = mirror_good_half(A, L, W, [flat, sk, strand, faceok, protok])
     skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
-    sw_ = gaussian_filter(skinmask.astype(np.float32), r) + 1e-3
-    near = np.stack([gaussian_filter(sideflat[..., c] * skinmask, r) for c in range(3)], -1) / sw_[..., None]
     side_skin = np.median(sideflat[skinmask & faceok], 0)
-    near = np.where((sw_ > 0.05)[..., None], near, side_skin)
-    side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
+    side_dark = np.zeros(skinmask.shape, bool)
+    for _ in range(2):
+        own = (skinmask & ~side_dark).astype(np.float32)
+        sw_ = gaussian_filter(own, r) + 1e-3
+        near = np.stack([gaussian_filter(sideflat[..., c] * own, r) for c in range(3)], -1) / sw_[..., None]
+        near = np.where((sw_ > 0.05)[..., None], near, side_skin)
+        side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
     tex = np.zeros((N, N, 4), np.float32)
+    share = np.zeros((N, N), np.float32)
     for v, t in tris:
         U = T[t] * [N, N]
         U[:, 1] = N - U[:, 1]
@@ -321,6 +346,8 @@ def main(argv):
         wf = max(0.0, n[2] - 0.05) ** 2
         wsd = (max(0.0, abs(n[0]) - 0.15) ** 2) * (a.side_weight if SD else 0.0)
         wsd *= float(np.clip((np.abs(V[v, 0]).mean() - a.side_x * XE) / (0.3 * XE), 0, 1))
+        far = np.linalg.norm(corners - V[v, :2].mean(0), axis=1).min()
+        wsd *= float(np.clip((far - MOUTH_KEEP[0] * XE) / (MOUTH_KEEP[1] * XE), 0, 1))
         if wf + wsd < 1e-4:
             continue
         P, z, dx = to_art(V[v]), V[v, 2], np.abs(V[v, 0])
@@ -347,11 +374,14 @@ def main(argv):
                 sf_ = np.where(side_dark[qy, qx][:, None], near[qy, qx], sf_)
                 col += (vis * wsd)[:, None] * sf_
                 wt += vis * wsd
+                share[y, x] = np.where(wt > 0, vis * wsd / np.maximum(wt, 1e-9), 0)
             ok = wt > 0
             tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
             tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / 0.2, 0, 1)
 
         raster(U, put)
+    if SD:
+        seam_tone(tex, share, N)
     c = tex[..., :3]
     tex[..., 3] *= ~((c[..., 1] > c[..., 0] + 5) | (c.sum(-1) < 60))
     SKIN = fill_and_ease(tex, N, a.tone)

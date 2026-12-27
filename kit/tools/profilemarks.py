@@ -11,16 +11,17 @@ lower lip's foot, 152 the chin's foot, 33 the eye corner. --sheet draws them on 
 Flow: only the largest piece of the cut is kept, and the face ends at the neck (the narrowest row in the lower three
 fifths); the front-most point of each row is the profile; it is smoothed over three rows; the nose tip is the front-
 most row above the neck; from there the profile is walked feature by feature, each turn where it stops going back or
-forward (a step of 1.5 pixels ends a run): under the nose, the upper lip, the lip line, the lower lip, the fold under
-it, the chin. 152 is the first row past the chin where the outline turns back faster than 45 degrees, searched 0.85 to
-1.2 of the chin height that the lip line gives (SHARE). 2 is where the nose's underside has gone 70% of the way back;
-17 where the lower lip has gone a quarter of the way back to the fold. 33 lies inside the outline, so it is placed by
-the face's own proportions (EYE_BACK and EYE_UP of the nose tip to chin height) and listed as estimated: give it a low
-weight. Measured on three hand-marked profiles (12-26): the outline points within 6% of the nose-to-chin distance on
-two of them; on the third, small and with thin lips, the lips were off by up to 11%. Each point is then held to the
-proportions of a face (SHARE): one further than SHARE_OFF from its share is listed under "off" and the tool exits 3,
-so a beard or hair that misleads the outline asks for hand marks instead of handing on wrong points. Exit 1 when the
-file is missing or no profile is found.
+forward (a step of STEP_END pixels ends a run; closed lips flush in profile turn by about a pixel, so a profile with a
+point off is walked again with each STEP_FINER step and the first with no point off is kept): under the nose, the upper
+lip, the lip line, the lower lip, the fold under it, the chin. 152 is the first row past the chin where the outline
+turns back faster than 45 degrees, searched 0.85 to 1.2 of the chin height that the lip line gives (SHARE). 2 is where
+the nose's underside has gone 70% of the way back; 17 where the lower lip has gone a quarter of the way back to the
+fold. 33 lies inside the outline, so it is placed by the face's own proportions (EYE_BACK and EYE_UP of the nose tip to
+chin height) and listed as estimated: give it a low weight. Measured on three hand-marked profiles (12-26): the outline
+points within 6% of the nose-to-chin distance on two of them; on the third, small and with thin lips, the lips were off
+by up to 11%. Each point is then held to the proportions of a face (SHARE): one further than SHARE_OFF from its share is
+listed under "off" and the tool exits 3, so a beard or hair that misleads the outline asks for hand marks instead of
+handing on wrong points. Exit 1 when the file is missing or no profile is found.
 
 Works with: tools/facefit.py (--side "pts"), tools/facetune.py (side_marks.json), tools/facelike.py (--side-marks).
 """
@@ -41,6 +42,7 @@ SHARE = {
 }
 SHARE_OFF = 0.1
 STEP_END = 1.5
+STEP_FINER = (1.0, 0.75, 0.5)
 EYE_BACK, EYE_UP = 0.62, 0.41
 
 
@@ -56,19 +58,32 @@ def profile(a, facing):
     return f, fs, rows
 
 
-def walk(fs, y, y1, forward):
+def walk(fs, y, y1, forward, step=STEP_END):
     """From row y, follows the profile while it keeps going forward (or back); returns the row where it turns."""
     best = y
     for yy in range(y + 1, y1):
         if (fs[yy] > fs[best]) if forward else (fs[yy] < fs[best]):
             best = yy
-        elif abs(fs[yy] - fs[best]) > STEP_END:
+        elif abs(fs[yy] - fs[best]) > step:
             break
     return best
 
 
 def find(path, facing):
-    """The named points of the profile in the picture, or None when there is none."""
+    """The named points of the profile in the picture, or None when there is none; when a point is off, the walk is
+    tried again with each finer STEP_FINER step and the first answer with no point off is kept."""
+    pts = find_at(path, facing, STEP_END)
+    for step in STEP_FINER:
+        if not pts or not pts['off']:
+            break
+        finer = find_at(path, facing, step)
+        if not finer['off']:
+            pts = finer
+    return pts
+
+
+def find_at(path, facing, step):
+    """The named points of the profile with runs ending at turns of step pixels, or None when there is none."""
     a = np.asarray(Image.open(path).convert('RGBA'))[..., 3] > 128
     if not a.any():
         return None
@@ -82,12 +97,12 @@ def find(path, facing):
     y1 = min(y1, neck + int(0.1 * (y1 - y0)))
     band = np.arange(y0, max(y0 + 1, neck))
     yn = int(band[np.argmax(fs[band])])
-    ysub = walk(fs, yn, y1, False)
-    yup = walk(fs, ysub, y1, True)
-    y13 = walk(fs, yup, y1, False)
-    ylo = walk(fs, y13, y1, True)
-    yfold = walk(fs, ylo, y1, False)
-    ych = walk(fs, yfold, y1, True)
+    ysub = walk(fs, yn, y1, False, step)
+    yup = walk(fs, ysub, y1, True, step)
+    y13 = walk(fs, yup, y1, False, step)
+    ylo = walk(fs, y13, y1, True, step)
+    yfold = walk(fs, ylo, y1, False, step)
+    ych = walk(fs, yfold, y1, True, step)
     y2 = next(y for y in range(yn, ysub + 1) if fs[y] <= fs[ysub] + 0.3 * (fs[yn] - fs[ysub]))
     y17 = next(y for y in range(ylo, yfold + 1) if fs[y] <= fs[ylo] - 0.25 * (fs[ylo] - fs[yfold]))
     guess = (y13 - yn) / SHARE['13']

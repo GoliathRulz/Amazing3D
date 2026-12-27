@@ -4,24 +4,31 @@ stopped, and a report that says what passed and what is owed.
 
     python3 tools/facemake.py <person.json> <work_dir> [--from step] [--rounds 4] [--no-tune]
 
-person.json: {"spec": the base spec (rig/human.py: gender, age, skin, hair, lashes), "front": {"art": picture,
+person.json: {"spec": the base spec (rig/human.py: gender, age, skin, hair, lashes; "auto" for the hair's style or
+colour, or the skin tone, reads them from the art), or {"female": spec, "male": spec} picked by "readme" (the
+person's README, which names man or woman and the age), "front": {"art": picture,
 "box": [x0, y0, x1, y1] (the front face on it, pixels; optional)}, "side": {"box": the profile's head on the same
 picture (pixels), "facing": "left" or "right", "marks": hand-marked side_marks.json in the box's own pixels (optional:
 tools/profilemarks.py finds them)},
 "bpy": a python with Blender's bpy and scipy, "mp": a python with mediapipe, "landmarker": face_landmarker.task,
 "segmenter": selfie_multiclass_256x256.tflite, "data": MakeHuman's data folder}. Paths are as given (absolute is best).
 Flow: the steps (STEPS, each writes into work_dir and is skipped when its answer is there): marks (the art's 478 face
-points and hair masks, and the profile cut out of the same picture: the segmenter's background made clear), base (the
+points and hair masks, and the profile cut out of the same picture: the segmenter's background made clear), look (the
+spec's "auto" values from the art: HAIRS by the hair's height, length and how much is gathered behind the ear; the
+README's gender and age; written as look.json, which every later step builds from), base (the
 unfitted body built and rendered from the front, its points), profile (the side points: given, or found; a refused
 find stops here and asks for hand marks), fit (tools/facefit.py, front and profile), build (the fitted spec with a
 tune:<target> shape key per specs/face-dials.json target, built), paint (tools/facebake.py, tools/hairspot.py must
 pass, tools/irispaint.py, rig/applyface.py), pose (the art's expression from the blendshape scores, art less render,
-over POSE_MIN), tune (tools/facetune.py on the side, with the light), gate (the best dials set on the blend, a front
-render, tools/frontcheck.py, and the side score from the tuner).
+over POSE_MIN), tune (tools/facetune.py on the side and the front, with the light), gaze (tools/eyegaze.py turns
+the eyes to the art's gaze), tone (tools/skintone.py brings the skin to the art's colour), gate (the best dials set on
+the newest blend, a front render, every part of tools/frontcheck.py, and the side score from the tuner).
 Writes work_dir/report.json: {"front", "side", "bars", "pass", "owed", "steps"} and prints a line a step. Exit 0 when
-the gate passes (front FRONT_BAR, side SIDE_BAR), 1 when a step fails, 3 when the face misses a bar or the profile
-points need hand marks.
+the gate passes (every front part and the side at the person's fit level, "level" in person.json, LEVEL when
+none), 1 when a step fails, 3 when the face misses a bar or the profile points need hand marks.
 
+A spec with no lashes gets LASHES in the look step, darker than the hair: every real face has them, and a bare lid
+lost the side score's eye line (the first close-up test person).
 Works with: tools/mpmarks.py, tools/hairseg.py, tools/profilemarks.py, tools/facefit.py, rig/human.py,
 rig/tunerender.py, tools/facebake.py, tools/hairspot.py, tools/irispaint.py, rig/applyface.py, tools/facetune.py,
 tools/frontcheck.py.
@@ -29,6 +36,8 @@ tools/frontcheck.py.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -36,9 +45,30 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fitlevel import bar as level_bar
+
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STEPS = ['marks', 'base', 'profile', 'fit', 'build', 'paint', 'pose', 'tune', 'gate']
-FRONT_BAR, SIDE_BAR = 0.80, 0.90
+STEPS = [
+    'marks',
+    'look',
+    'base',
+    'profile',
+    'fit',
+    'build',
+    'paint',
+    'pose',
+    'tune',
+    'gaze',
+    'tone',
+    'gate',
+]
+HAIR_TALL, HAIR_LONG, HAIR_BOB, HAIR_TIED, HAIR_TAIL = 0.7, 0.6, -0.15, 0.12, 0.28
+LASHES = 'mindfront_eyelashes_05'
+HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponytail01', 'short': 'short02'}
+LEVEL = 'realistic'
+TONE_PASSES = 2
+GAZE_PASSES = 2
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
 BEARD_ROUGH = 2.0
 POSE_MIN = 0.05
@@ -114,6 +144,76 @@ def step_marks(P, w):
     im = np.asarray(Image.open(w('side-crop.png')))
     keep = (np.squeeze(S['cat']) != 0).astype(np.uint8) * 255
     Image.fromarray(np.dstack([im, keep])).save(w('side.png'))
+
+
+def step_look(P, w):
+    """What the spec leaves to the art ("auto"): the hair's style and colour from the hair masks, the skin tone from the
+    cheek; the person's README (P["readme"]) gives gender and age. Writes look.json, the spec every later step uses."""
+    spec = P['spec']
+    gender, age = None, None
+    if P.get('readme') and os.path.exists(P['readme']):
+        m = re.search(r'\b(man|woman)\b[^0-9]{0,40}?(\d{2})', open(P['readme'], encoding='utf-8').read(), re.I)
+        if m:
+            gender, age = (1.0 if m.group(1).lower() == 'man' else 0.0), int(m.group(2))
+    if isinstance(spec, dict):
+        if gender is None:
+            raise Stop('the look step needs a README naming man or woman to pick from %s' % sorted(spec))
+        spec = spec['male' if gender else 'female']
+    S = json.load(open(spec))
+    if gender is not None:
+        S['gender'], S['age'] = gender, age
+    A = np.array(json.load(open(w('art-marks.json')))['pts'])[:, :2]
+    art = np.asarray(Image.open(P['front']['art']).convert('RGB')).astype(np.float32)
+    hair = np.squeeze(np.load(w('seg.npz'))['hair']) > 0.5
+    hs = hair.copy()
+    if P['front'].get('box'):
+        x0, y0, x1, y1 = (int(v) for v in P['front']['box'])
+        hs[:, :x0], hs[:, x1:] = False, False
+    fh = float(np.linalg.norm(A[152] - A[10]))
+    hw = abs(A[454, 0] - A[234, 0])
+    near = hs.copy()
+    near[:, : max(0, int(A[234, 0] - 0.6 * hw))], near[:, max(0, int(A[454, 0] + 0.6 * hw)) :] = False, False
+    ys = np.nonzero(near.any(1))[0]
+    hair_hex = None
+    if len(ys):
+        tall, drop = (A[10, 1] - ys.min()) / fh, (ys.max() - A[152, 1]) / fh
+        sh = np.asarray(Image.open(w('side-hair.png'))) > 127
+        ear_y = (A[234, 1] + A[454, 1]) / 2 - P['side']['box'][1]
+        sy, sx = np.nonzero(sh)
+        back = sx > np.median(sx) if P['side'].get('facing', 'left') == 'left' else sx < np.median(sx)
+        gathered = ((sy > ear_y) & back).mean() if len(sy) else 0.0
+        if tall > HAIR_TALL:
+            kind = 'tall'
+        elif gathered > HAIR_TAIL or (drop <= HAIR_BOB and gathered > HAIR_TIED):
+            kind = 'gathered'
+        else:
+            kind = 'long' if drop > HAIR_LONG else 'bob' if drop > HAIR_BOB else 'short'
+        core = hs & (gaussian_filter(hs.astype(np.float32), 3) > 0.95)
+        c = np.median(art[core], 0) if core.sum() > 50 else np.array([40.0, 30, 25])
+        hair_hex = '#%02X%02X%02X' % tuple(int(v) for v in c)
+        print(
+            'facemake: look: hair %s (above %.2f, below %.2f, gathered %.2f), %s'
+            % (kind, tall, drop, gathered, hair_hex)
+        )
+        hst = S.get('hair_style') or {}
+        if hst.get('style') == 'auto':
+            hst['style'] = HAIRS[kind]
+        if hst.get('colour') == 'auto':
+            hst['colour'] = hair_hex
+    if not S.get('lashes'):
+        dark = '#%02X%02X%02X' % tuple(int(hair_hex[i : i + 2], 16) * 2 // 5 for i in (1, 3, 5)) if hair_hex else None
+        S['lashes'] = {'style': LASHES, 'colour': dark or '#1E1410'}
+        print('facemake: look: lashes %s, %s' % (LASHES, S['lashes']['colour']))
+    if S.get('skin_tone') == 'auto' and S.get('skin_tones'):
+        q = 0.25 * (A[1, 0] - A[234, 0])
+        cheek = np.median(
+            art[int(A[1, 1]) - 5 : int(A[1, 1]) + 5, int(A[234, 0] + q) : int(A[1, 0] - q)].reshape(-1, 3), 0
+        )
+        tones = [(t['id'], np.array([int(t['hex'][i : i + 2], 16) for i in (1, 3, 5)])) for t in S['skin_tones']]
+        S['skin_tone'] = min(tones, key=lambda t: np.abs(t[1] - cheek).sum())[0]
+        print('facemake: look: skin tone %s (cheek %s)' % (S['skin_tone'], cheek.round()))
+    with open(w('look.json'), 'w', encoding='utf-8') as fo:
+        json.dump(S, fo, indent=1)
 
 
 def step_base(P, w):
@@ -291,59 +391,94 @@ def step_tune(P, w, rounds):
     ]
     cmd += ['--box', ','.join('%.3f' % v for v in box), '--facing', P['side']['facing'], '--hair', w('side-hair.png')]
     cmd += ['--pose', w('pose.json'), '--light', '--rounds', rounds, '--python', P['bpy']]
+    cmd += ['--front', ','.join((P['front']['art'], w('art-marks.json'), w('seg.npz')))]
+    cmd += ['--mp', P['mp'], '--landmarker', P['landmarker']]
+    if P.get('learn'):
+        cmd += ['--learn', P['learn']]
+    if P['side']['facing'] == 'right':
+        cmd += ['--tag', 'left', '--yaw', '270']
     if os.path.exists(w('tune/best.json')):
         cmd += ['--start', w('tune/best.json')]
     must(cmd, 'tune')
 
 
-def step_gate(P, w):
-    """The best dials on the blend, a front render and its check; the side score from the tuner. Returns both scores."""
+def front_check(P, w, blend, out):
+    """A front render of blend with the tuned dials and the pose, its face points and tools/frontcheck.py's parts in
+    out/parts.json (the bar P['bar']). Returns the parts."""
     best = json.load(open(w('tune/best.json')))
     with open(w('best-set.json'), 'w', encoding='utf-8') as fo:
         json.dump([best], fo)
     env = dict(os.environ, POSE=w('pose.json'))
-    p = subprocess.run(
-        [
-            P['bpy'],
-            os.path.join(KIT, 'rig', 'tunerender.py'),
-            '--',
-            w('build/painted.blend'),
-            w('gate'),
-            '1024',
-            'front',
-            '0',
-            w('best-set.json'),
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
+    cmd = [
+        P['bpy'],
+        os.path.join(KIT, 'rig', 'tunerender.py'),
+        '--',
+        blend,
+        out,
+        '1024',
+        'front',
+        '0',
+        w('best-set.json'),
+    ]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if p.returncode:
-        raise Stop('gate render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
+        raise Stop('front render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
+    marks = os.path.join(out, 'marks.json')
     must(
-        [P['mp'], tool('mpmarks.py'), w('gate/0/front.png'), w('gate-marks.json'), '--model', P['landmarker']],
-        'gate points',
+        [P['mp'], tool('mpmarks.py'), os.path.join(out, '0', 'front.png'), marks, '--model', P['landmarker']],
+        'front points',
     )
-    must(
-        [
-            P['bpy'],
-            tool('frontcheck.py'),
-            P['front']['art'],
-            w('art-marks.json'),
-            w('gate/0/front.png'),
-            w('gate-marks.json'),
-            w('front'),
-            '--hairseg',
-            w('seg.npz'),
-            '--despill',
-        ],
-        'front check',
-        ok=(0, 1),
-    )
-    front = json.load(open(w('front/facelike/facelike-front.json')))['score']
+    cmd = [P['bpy'], tool('frontcheck.py'), P['front']['art'], w('art-marks.json'), os.path.join(out, '0', 'front.png')]
+    cmd += [marks, os.path.join(out, 'check'), '--hairseg', w('seg.npz'), '--despill', '--bar', str(P['bar'])]
+    must(cmd, 'front check', ok=(0, 1))
+    return json.load(open(os.path.join(out, 'check', 'parts.json')))
+
+
+def blend_of(w):
+    """The blend the gate shows: the newest of the toned skin, the turned eyes and the painted build."""
+    for d in ('toned', 'gazed', 'build'):
+        if os.path.exists(w(d + '/painted.blend')):
+            return w(d + '/painted.blend')
+    return w('build/painted.blend')
+
+
+def step_gaze(P, w):
+    """The eyes turned to look where the art's do (tools/eyegaze.py), measured from a front render each pass."""
+    for d in ('gazed', 'toned'):
+        shutil.rmtree(w(d), ignore_errors=True)
+    for n in range(GAZE_PASSES):
+        parts = front_check(P, w, blend_of(w), w('gaze-%d' % n))
+        if parts['gaze'] >= P['bar'] and n:
+            break
+        src = blend_of(w)
+        tmp = w('gazed-new')
+        must([P['bpy'], tool('eyegaze.py'), src, w('fit.json'), w('gaze-%d/check/parts.json' % n), tmp], 'eye turn')
+        shutil.rmtree(w('gazed'), ignore_errors=True)
+        os.rename(tmp, w('gazed'))
+
+
+def step_tone(P, w):
+    """The skin brought to the art's colour on the cheeks (tools/skintone.py), measured from a front render."""
+    shutil.rmtree(w('toned'), ignore_errors=True)
+    for n in range(TONE_PASSES):
+        front_check(P, w, blend_of(w), w('tone-%d' % n))
+        tmp = w('toned-new')
+        must([P['bpy'], tool('skintone.py'), blend_of(w), w('tone-%d/check/parts.json' % n), tmp], 'skin tone')
+        shutil.rmtree(w('toned'), ignore_errors=True)
+        os.rename(tmp, w('toned'))
+
+
+def step_gate(P, w):
+    """The gate: every front part (tools/frontcheck.py) and the side from the tuner. Returns the worst front part, the
+    side score and the parts."""
+    parts = front_check(P, w, blend_of(w), w('gate'))
+    shutil.rmtree(w('front'), ignore_errors=True)
+    shutil.copytree(w('gate/check'), w('front'))
     rounds = json.load(open(w('tune/tune.json')))
-    side = max(r['score'] for r in (rounds if isinstance(rounds, list) else rounds.get('rounds', [])))
-    return front, side
+    rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
+    side = rows[-1].get('side', rows[-1]['score'])
+    shown = {k: v for k, v in parts.items() if isinstance(v, float) and k != 'bar'}
+    return min(shown.values()), side, shown
 
 
 def main(argv):
@@ -364,11 +499,24 @@ def main(argv):
         """A path in the work folder."""
         return os.path.join(work, name)
 
-    done = {'marks': 'side-hair.png', 'base': 'base-marks.json', 'profile': 'side-marks.json', 'fit': 'fit.json'}
+    done = {
+        'marks': 'side-hair.png',
+        'look': 'look.json',
+        'base': 'base-marks.json',
+        'profile': 'side-marks.json',
+        'fit': 'fit.json',
+    }
     done.update(build='build/rigged.blend', paint='build/painted.blend', pose='pose.json', tune='tune/best.json')
     start = STEPS.index(argv[argv.index('--from') + 1]) if '--from' in argv else 0
     rounds = argv[argv.index('--rounds') + 1] if '--rounds' in argv else '4'
-    rep = {'bars': {'front': FRONT_BAR, 'side': SIDE_BAR}, 'steps': {}, 'owed': [], 'pass': False}
+    P['bar'] = level_bar(P.get('level', LEVEL))
+    rep = {
+        'level': P.get('level', LEVEL),
+        'bars': {'front': P['bar'], 'side': P['bar']},
+        'steps': {},
+        'owed': [],
+        'pass': False,
+    }
     code = 0
     try:
         for i, s in enumerate(STEPS):
@@ -376,21 +524,25 @@ def main(argv):
                 break
             if i < start or (s in done and os.path.exists(w(done[s])) and '--from' not in argv):
                 rep['steps'][s] = 'kept'
+                if s == 'look' and os.path.exists(w('look.json')):
+                    P['spec'] = w('look.json')
                 continue
             print('facemake: %s' % s, flush=True)
             if s == 'tune':
                 step_tune(P, w, rounds)
             elif s == 'gate':
-                rep['front'], rep['side'] = step_gate(P, w)
+                rep['front'], rep['side'], rep['parts'] = step_gate(P, w)
             else:
                 globals()['step_' + s](P, w)
+            if s == 'look':
+                P['spec'] = w('look.json')
             rep['steps'][s] = 'done'
         if 'front' in rep:
-            rep['pass'] = rep['front'] >= FRONT_BAR and rep['side'] >= SIDE_BAR
+            rep['pass'] = rep['front'] >= P['bar'] and rep['side'] >= P['bar']
             if not rep['pass']:
                 rep['owed'].append(
-                    'front %.3f, side %.3f against bars %.2f and %.2f'
-                    % (rep['front'], rep['side'], FRONT_BAR, SIDE_BAR)
+                    'worst front part %.3f, side %.3f against bars %.2f and %.2f; parts %s'
+                    % (rep['front'], rep['side'], P['bar'], P['bar'], rep['parts'])
                 )
                 code = 3
     except Stop as e:

@@ -95,6 +95,36 @@
         <div class="row"><button type="button" id="fs-next">Show the next try</button><button type="button" class="go" id="fs-keep">Use as the Original</button><button type="button" id="fs-drop">Leave it</button></div>
       </div>
     </fieldset>
+    <fieldset id="pp" hidden>
+      <legend>Make a person from two pictures</legend>
+      <p class="muted">Builds a realistic person on this computer, with no AI service and no graphics card: a face that matches your pictures, talks and blinks, with the Original, PC and Phone versions. The face is tuned until it meets the fit level you pick. It takes hours the first time; the studio stays usable.</p>
+      <p class="muted" id="pp-tools"></p>
+      <div class="row" id="pp-setup-row"><button type="button" id="pp-setup">Set up person tools (about 1 GB)</button></div>
+      <div id="pp-body" hidden>
+        <div class="row">
+          <label>Face from the front <input type="file" id="pp-face" accept=".png,image/png"></label>
+          <label>Head from the side <input type="file" id="pp-side" accept=".png,image/png"></label>
+        </div>
+        <div class="row">
+          <label>In the side picture, the nose points <select id="pp-facing"><option value="">pick one</option><option value="left">to the left</option><option value="right">to the right</option></select></label>
+          <label>A <select id="pp-gender"><option value="">pick one</option><option value="woman">woman</option><option value="man">man</option></select></label>
+          <label>Age <input type="number" id="pp-age" min="18" max="90" step="1" value="28"></label>
+          <label>Fit level <select id="pp-level">
+            <option value="realistic" selected>Realistic: matches at 0.95 or better</option>
+            <option value="normal">Normal: 0.90 or better</option>
+            <option value="lite">Lite: 0.80 or better</option>
+          </select></label>
+        </div>
+        <p class="muted">Two .png close-ups of the same adult: the face looking straight ahead, and the head from the side, each with the whole head in view.</p>
+        <div class="row"><button type="button" class="go" id="pp-make">Make the person</button><button type="button" id="pp-stop" hidden>Stop</button></div>
+      </div>
+      <p class="muted" id="pp-said" role="status"></p>
+      <div id="pp-made" hidden>
+        <p id="pp-score"></p>
+        <img id="pp-compare" alt="Your face picture, the model's face, and where they differ">
+        <div class="row"><button type="button" class="go" id="pp-keep">Use the person</button><button type="button" id="pp-drop">Leave it</button></div>
+      </div>
+    </fieldset>
     <label>Original model (.glb, required) <input type="file" id="m-original" accept=".glb,model/gltf-binary" required></label>
     <fieldset id="m-make">
       <legend>Make the rest from the Original</legend>
@@ -144,6 +174,12 @@
         <label>Back <input type="file" id="mc-back" accept=".png,image/png"></label>
         <label class="check"><input type="checkbox" id="mc-sideright"> The side view shows the character's right side</label>
       </fieldset>
+      <label>Fit level <select id="mc-level">
+        <option value="lite">Lite: matches the art at 0.80 or better</option>
+        <option value="normal">Normal: matches the art at 0.90 or better</option>
+        <option value="realistic">Realistic: matches the art at 0.95 or better (realistic people)</option>
+      </select></label>
+      <p class="muted">The level is the least a match check takes. A check whose own bar is higher keeps it, and every build still aims above the level.</p>
       <div class="row"><button type="button" class="go" id="mc-run">Run checks</button><button type="button" id="mc-done">Mark done</button><button type="button" id="mc-undone" hidden>Not done</button></div>
       <p class="muted" id="mc-when"></p>
       <ol id="mc-list" class="checks"></ol>
@@ -281,5 +317,6 @@
 <script src="/app/shell/ground.js"></script>
 <script src="/app/shell/shell.js"></script>
 <script src="/app/shell/learn.js"></script>
+<script src="/app/shell/person.js"></script>
 </body>
 </html>

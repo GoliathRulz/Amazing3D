@@ -3,7 +3,7 @@ because an outline score cannot see a face (a human character's build passed the
 face still did not read as the art's).
 
     python3 tools/facelike.py <art.png> <render.png> <out_dir> --box x0,y0,x1,y1 [--rbox x0,y0,x1,y1] [--view front]
-        [--bar 0.80] [--eye-move 0.05] [--eye-size 0.30] [--mouth-size 0.25] [--pupil 0.03] [--skin-only] [--size 256] [--json]
+        [--bar 0.80 | --level lite|normal|realistic] [--eye-move 0.05] [--eye-size 0.30] [--mouth-size 0.25] [--pupil 0.03] [--skin-only] [--size 256] [--json]
         [--marks art.json,render.json]
 
 No bpy: it reads two pictures. <art.png> is the character's painting from one view; <render.png> is the model rendered
@@ -48,6 +48,17 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 
+def level_bar(name):
+    """A fit level's bar (tools/fitlevel.py, L1324): --level lite, normal or realistic in place of --bar."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fitlevel import bar
+
+    try:
+        return bar(name)
+    except KeyError:
+        sys.exit('--level is lite, normal or realistic')
+
+
 def args(argv):
     """Reads the command line: three paths, then flags with their values."""
     pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or not argv[i - 1].startswith('--') or argv[i - 1] == '--json')]
@@ -61,7 +72,7 @@ def args(argv):
         return b
     if not flag('--box'): sys.exit('--box is required: the face in the art, as fractions of the picture')
     o = {'art': pos[0], 'render': pos[1], 'out': pos[2], 'box': box(flag('--box')), 'view': flag('--view', 'front'),
-         'bar': float(flag('--bar', 0.80)), 'eye_move': float(flag('--eye-move', 0.05)), 'eye_size': float(flag('--eye-size', 0.30)),
+         'bar': float(flag('--bar', level_bar(flag('--level')) if flag('--level') else 0.80)), 'eye_move': float(flag('--eye-move', 0.05)), 'eye_size': float(flag('--eye-size', 0.30)),
          'mouth_size': float(flag('--mouth-size', 0.25)), 'pupil': float(flag('--pupil', 0.03)), 'size': int(flag('--size', 256)), 'json': '--json' in argv, 'skin_only': '--skin-only' in argv}
     o['rbox'] = box(flag('--rbox')) if flag('--rbox') else o['box']
     o['marks'] = flag('--marks').split(',') if flag('--marks') else None

@@ -32,6 +32,7 @@
         toolsSetup: (python, folder) => tauri.invoke('tools_setup', { python: python || null, folder: folder || null }),
         art: (id, view, bytes) => tauri.invoke('model_art', bytes, { headers: { 'a3d-model': id, 'a3d-view': view } }),
         artSide: (id, sideRight) => tauri.invoke('model_art_side', { id, sideRight }),
+        artLevel: (id, level) => tauri.invoke('model_art_level', { id, level }),
         checks: (id) => tauri.invoke('checks_get', { id }),
         checksRun: (id) => tauri.invoke('checks_run', { id }),
         rig: (bytes) => tauri.invoke('model_rig', bytes),
@@ -1440,14 +1441,6 @@
       }
       ev.target.value = '';
     };
-  $('mc-sideright').onchange = async (ev) => {
-    try {
-      const id = $('mc-model').value;
-      paintResults(await api.artSide(id, ev.target.checked), id);
-    } catch (e) {
-      $('mc-msg').textContent = err(e);
-    }
-  };
   // Runs every check on the chosen model and draws the panel again. Returns what to tell the person.
   async function runChecks() {
     const id = $('mc-model').value;

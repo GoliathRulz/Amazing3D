@@ -1,0 +1,14 @@
+{
+ "faceunits01.zip": {
+  "source": "https://files.makehumancommunity.org/functional/faceunits01.zip",
+  "author": "Mika Suominen",
+  "licence": "CC0",
+  "sha256": "d113107bd7eb59f3af4df6fc0ec29bfcc593f496d0b336aec14f086a80ce7146"
+ },
+ "visemes02.zip": {
+  "source": "https://files.makehumancommunity.org/functional/visemes02.zip",
+  "author": "Mika Suominen",
+  "licence": "CC0",
+  "sha256": "a69ab6fb95ddd5f56f70acc7e859f5f9c6ae613c527d577ea1571eff2183d29e"
+ }
+}

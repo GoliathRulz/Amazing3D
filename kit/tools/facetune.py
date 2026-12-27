@@ -10,8 +10,9 @@ the art's profile by the marked profile points, scores it, keeps the best and ha
 spec.json is the spec the head was built from (its "tune:" keys are the dials); art_side.png is the art's profile, cut out (clear round the figure); side_marks.json is {"pts": {"4": [x, y], ...}}
 (its profile points by MediaPipe number, in that picture's pixels, as for tools/facefit.py); fit.json is
 tools/facefit.py's answer (its "idx" ties each face point to a body vertex); --box is the face on the art (fractions)
-and --facing the way its nose points. --light adds the three light dials of rig/tunerender.py; --python runs Blender's
-Python (a python with the bpy module); --start begins from an earlier answer's dials.
+and --facing the way its nose points. --light adds the three light dials of rig/tunerender.py (and, with --front, the
+front render's own three); --python runs Blender's Python (a python with the bpy module); --start begins from an
+earlier answer's dials.
 Flow: start from --start (or no dials), then round by round. Scoring: tools/facelike.py --view side --skin-only --side-marks (features and profile points) is the score; the
 outline must pass tools/faceshape.py --view side --tol 0.05 and every profile point must sit within POINT_LIMIT of the
 art's, or the set is refused whatever its score; a refused set costs more the farther past the limit it lies, so a
@@ -19,11 +20,17 @@ start just outside is tuned in rather than given up.
 Writes out_dir/tune.json (each round: the dials, the score, the worst point, the seconds) and out_dir/best.json (the
 best dials); prints one line a round. Exit 1 when a file is missing; exit 2 when no set found passes the limits.
 
+Learning (--learn store.jsonl): a finished tune adds a line of numbers to the store (its start and end scores, the
+dials it moved and the gain each move earned, tagged by the art's own bytes, no name or picture). Once the store holds
+LEARN_RUNS tunes, a new one starts from the median of the dials most earlier tunes moved (only when that scores better
+here), and its rounds try the LEARN_TOP dials that earned most, every EXPLORE_EVERY-th round and any round they find
+nothing trying every dial, so a face unlike the others is still found.
 Works with: rig/tunerender.py (the renders), tools/facefit.py (the fit and its face points), tools/facelike.py and
 tools/faceshape.py (the checks), rig/human.py (builds the head with its dials).
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -39,10 +46,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
 POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
+MAX_TILT = 15.0
 GAIN = 0.003
+FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'eyes', 'brows')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
+FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SMALLEST = 0.05
+LEARN_RUNS = 3
+LEARN_TOP = 24
+EXPLORE_EVERY = 3
+SEED_SHARE = 0.5
 
 
 def parse(argv):
@@ -63,7 +77,53 @@ def parse(argv):
     p.add_argument('--samples', type=int, default=16)
     p.add_argument('--light', action='store_true')
     p.add_argument('--python', default=sys.executable)
+    p.add_argument('--learn', help='a .jsonl store of finished tunes: read to steer this one, and this one added to it')
+    p.add_argument(
+        '--front', help='art.png,art_marks.json,seg.npz: also score a front render, the value the lower of both'
+    )
+    p.add_argument('--mp', help='a python with mediapipe, for tools/mpmarks.py on each front render (with --front)')
+    p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpmarks.py (with --front)')
     return p.parse_args(argv)
+
+
+def learned(store, dials):
+    """What earlier tunes in store teach: (runs, each dial's mean gain per run, a seed of the dials most tunes moved)."""
+    lines = []
+    if store and os.path.exists(store):
+        with open(store, encoding='utf-8') as f:
+            lines = [json.loads(line) for line in f if line.strip()]
+    by = {}
+    for r in lines:
+        if r['run'] in by:
+            q = by[r['run']]
+            q['gains'] = {k: q['gains'].get(k, 0.0) + r['gains'].get(k, 0.0) for k in {**q['gains'], **r['gains']}}
+            q['dials'], q['end'] = r['dials'], r['end']
+        else:
+            by[r['run']] = dict(r)
+    rows = list(by.values())
+    gain = {k: sum(r['gains'].get(k, 0.0) for r in rows) / max(1, len(rows)) for k in dials}
+    seed = {}
+    for k in dials:
+        vals = sorted(r['dials'][k] for r in rows if k in r['dials'])
+        if rows and len(vals) >= SEED_SHARE * len(rows) and not k.startswith(('light:', 'front:')):
+            seed[k] = vals[len(vals) // 2]
+    return len(rows), gain, seed
+
+
+def remember(store, a, log):
+    """Adds this tune to store: its start and end scores, the dials it moved and the gain each round's move earned
+    (shared among the dials that moved). Numbers only, and a tag from the art's own bytes: no name, no picture."""
+    gains = {}
+    for b, c in zip(log, log[1:]):
+        moved = [k for k in c['x'] if c['x'][k] != b['x'].get(k, 0)]
+        for k in moved:
+            gains[k] = gains.get(k, 0.0) + (c['score'] - b['score']) / len(moved)
+    with open(a.art, 'rb') as f:
+        tag = hashlib.sha256(f.read()).hexdigest()[:12]
+    row = {'run': tag, 'start': log[0]['score'], 'end': log[-1]['score'], 'dials': {}, 'gains': gains}
+    row['dials'] = {k: v for k, v in log[-1]['x'].items() if not k.startswith(('light:', 'front:')) and v}
+    with open(store, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(row) + '\n')
 
 
 def dials_of(spec):
@@ -72,7 +132,7 @@ def dials_of(spec):
 
 
 def lay(a, rdir, idx, art, pts):
-    """Lays the render in rdir on the art's canvas by the marked profile points (least squares scale and place);
+    """Lays the render in rdir on the art's canvas by the marked profile points (least squares scale, turn and place);
     returns the laid model (RGBA) and the model's points in the art's pixels, or None when the render is missing."""
     pic = os.path.join(rdir, a.tag + '.png')
     if not os.path.exists(pic):
@@ -91,15 +151,27 @@ def lay(a, rdir, idx, art, pts):
     Pm = np.array([proj(V[idx[int(k)]]) for k in ks])
     Pa = np.array([pts[k] for k in ks], float)
     mc, ac = Pm.mean(0), Pa.mean(0)
-    s = float(np.sum((Pm - mc) * (Pa - ac)) / np.sum((Pm - mc) ** 2))
-    ox, oy = int(round(ac[0] - s * mc[0])), int(round(ac[1] - s * mc[1]))
+    zm, za = (Pm - mc) @ (1, 1j), (Pa - ac) @ (1, 1j)
+    g = np.sum(za * np.conj(zm)) / np.sum(np.abs(zm) ** 2)
+    s, t = float(abs(g)), float(np.clip(np.angle(g), -math.radians(MAX_TILT), math.radians(MAX_TILT)))
+    rot = np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]])
+
+    def place(p):
+        """A render pixel's place on the art's canvas."""
+        return rot @ ((np.asarray(p, float) - mc) * s) + ac
+
     im = np.asarray(Image.open(pic).convert('RGB')).astype(np.int16)
     m = np.abs(im - im[5, 5]).sum(2) > 18
     rgba = Image.fromarray(np.dstack([im.astype(np.uint8), (m * 255).astype(np.uint8)]))
-    R = rgba.resize((int(res * s), int(res * s)), Image.LANCZOS)
-    can = Image.new('RGBA', art.size, (0, 0, 0, 0))
-    can.paste(R, (ox, oy), R)
-    return can, {k: [float(v) for v in proj(V[idx[int(k)]]) * s + (ox, oy)] for k in ks}
+    inv = rot.T / s
+    off = mc - inv @ ac
+    can = rgba.transform(
+        art.size,
+        Image.AFFINE,
+        (inv[0, 0], inv[0, 1], off[0], inv[1, 0], inv[1, 1], off[1]),
+        resample=Image.BICUBIC,
+    )
+    return can, {k: [float(v) for v in place(proj(V[idx[int(k)]]))] for k in ks}
 
 
 def score(a, rdir, work, idx, art, pts):
@@ -148,17 +220,44 @@ def refused(r):
     return 1.0 + PAST_WEIGHT * max(0.0, r['worst_point'] - POINT_LIMIT) + (0.0 if r['shape_ok'] else 0.5)
 
 
+def front_score(a, rdir, work):
+    """One front render's likeness to the front art (tools/mpmarks.py, then tools/frontcheck.py); 0 when it fails."""
+    art, marks, seg = a.front.split(',')
+    pic, rm = os.path.join(rdir, 'front.png'), os.path.join(work, 'front-marks.json')
+    if not os.path.exists(pic):
+        return 0.0
+    subprocess.run([a.mp, os.path.join(HERE, 'mpmarks.py'), pic, rm, '--model', a.landmarker], capture_output=True)
+    if not os.path.exists(rm):
+        return 0.0
+    cmd = [sys.executable, os.path.join(HERE, 'frontcheck.py'), art, marks, pic, rm, work + '/fc', '--hairseg', seg]
+    subprocess.run(cmd + ['--despill'], capture_output=True)
+    rj = os.path.join(work, 'fc', 'parts.json')
+    if not os.path.exists(rj):
+        return 0.0
+    r = json.load(open(rj))
+    return min(r[k] for k in FRONT_PARTS)
+
+
 def render(a, sets, work, idx, art, pts):
-    """Renders every set of dials in one Blender run and scores each; a refused set's value is its score less 1."""
+    """Renders every set of dials in one Blender run and scores each; a refused set's value is its score less 1.
+    With --front each set is rendered from the front too, and its score is the lower of the side's and the front's."""
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     json.dump(sets, open(work + '/sets.json', 'w'))
     env = dict(os.environ, SAMPLES=str(a.samples), **({'POSE': a.pose} if a.pose else {}))
     cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, work, str(a.size), a.tag, str(a.yaw)]
     subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True)
+    if a.front:
+        fwork = os.path.join(work, 'front')
+        cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, fwork, str(a.size), 'front', '0']
+        subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True)
     out = []
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
+        if a.front:
+            r['side'] = r['score']
+            r['front'] = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
+            r['score'] = min(r['side'], r['front'])
         r['value'] = r['score'] - refused(r)
         out.append(r)
     return out
@@ -200,27 +299,47 @@ def main(argv):
     idx = json.load(open(a.fit))['idx']
     art = Image.open(a.art).convert('RGBA')
     pts = json.load(open(a.marks))['pts']
-    dials = dials_of(a.spec) + (LIGHTS if a.light else [])
-    x = {**(LIGHT0 if a.light else {}), **(json.load(open(a.start)) if a.start else {})}
+    lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
+    dials = dials_of(a.spec) + lights
+    front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
+    x = {**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})}
     work = os.path.join(a.out, 'work')
-    best = render(a, [x], work, idx, art, pts)[0]
+    runs, gain, seed = learned(a.learn, dials)
+    steer = runs >= LEARN_RUNS
+    if steer and seed and not a.start:
+        starts = [x, {**x, **seed}]
+        res = render(a, starts, work, idx, art, pts)
+        kept = res[1]['value'] > res[0]['value']
+        best, x = res[int(kept)], starts[int(kept)]
+        print('facetune: learned from %d tunes; the learned start %s' % (runs, 'kept' if kept else 'not better, left'))
+    else:
+        best = render(a, [x], work, idx, art, pts)[0]
+    top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
     print('facetune: start %.3f, worst point %.3f' % (best['score'], best['worst_point']), flush=True)
     if best['value'] < 0:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     for rnd in range(a.rounds):
         t0 = time.time()
-        x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
+        wide = not steer or rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1
+        x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
+        if not moved and not wide:
+            x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
         step = step if moved else round(step / 2, 3)
         log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
         json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
+        both = ' (side %.3f, front %.3f)' % (best['side'], best['front']) if a.front else ''
         print(
-            'facetune: round %d score %.3f worst point %.3f step %.2f' % (rnd, best['score'], best['worst_point'], step)
+            'facetune: round %d score %.3f%s worst point %.3f step %.2f'
+            % (rnd, best['score'], both, best['worst_point'], step),
+            flush=True,
         )
         if step < SMALLEST:
             break
     shutil.rmtree(work, ignore_errors=True)
+    if a.learn and best['value'] >= 0 and len(log) > 1:
+        remember(a.learn, a, log)
     if best['value'] < 0:
         print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
         return 2
