@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.4 (2026-12-28)
+
+- Rules from Character Rig Kit commit efabe0a: 1156 rules (from 1155). A four-legged model fails if its thigh swings
+  more than 74 degrees in a walk or run, or its tail holds more than 0.15 of the rump's skin (new `haunchcheck.py`,
+  L1337): the rump moves with the thigh, not as a shell.
+
 ## 1.17.3 (2026-12-27)
 
 - Rules from Character Rig Kit commit 0c0f446: 1155 rules (from 1154). A stance fit that folds the skin longer than
