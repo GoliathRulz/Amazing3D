@@ -145,13 +145,15 @@
     return { cleared: true, why: '', share };
   }
 
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]; // the eight bytes every PNG file starts with
+
   // Returns { bytes, said } for one picture: the bytes to send on, and a line saying what was done to it ('' when it
   // was sent as it came). A picture the window cannot read is sent as it came, for the model tools to judge.
   async function ready(bytes) {
     if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return { bytes, said: '' };
     let image;
     try {
-      image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+      image = await createImageBitmap(new Blob([bytes]), {
         premultiplyAlpha: 'none',
         colorSpaceConversion: 'none',
       });
@@ -166,12 +168,17 @@
     image.close();
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const r = cut(data.data, canvas.width, canvas.height);
-    if (!r.cleared) return { bytes, said: r.why === 'already cut out' ? '' : 'left as it is: ' + r.why + '.' };
-    ctx.putImageData(data, 0, 0);
+    // a JPEG or WebP (even one named .png) is written out again as a PNG, the one kind the model tools take
+    const png = bytes.length > 8 && PNG.every((b, i) => bytes[i] === b);
+    if (!r.cleared && png) return { bytes, said: r.why === 'already cut out' ? '' : 'left as it is: ' + r.why + '.' };
+    if (r.cleared) ctx.putImageData(data, 0, 0);
     const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
     if (!blob) return { bytes, said: '' };
-    const said = 'its flat background was cleared (' + Math.round(100 * r.share) + '% of the picture).';
-    return { bytes: new Uint8Array(await blob.arrayBuffer()), said };
+    const parts = [];
+    if (!png) parts.push('it was turned into a .png picture');
+    if (r.cleared) parts.push('its flat background was cleared (' + Math.round(100 * r.share) + '% of the picture)');
+    else if (r.why !== 'already cut out') parts.push('its background was left as it is: ' + r.why);
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), said: parts.join('; ') + '.' };
   }
 
   // Returns one picked file's bytes ready for the model tools, adding a line to `notes` when it was changed.
