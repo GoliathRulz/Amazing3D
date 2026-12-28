@@ -69,6 +69,15 @@ test('a picture already cut out is left as it came', () => {
   assert.deepEqual(Buffer.from(px), before);
 });
 
+test('a head and shoulders close-up, its shirt filling the bottom edge, is cut', () => {
+  const px = picture();
+  for (let y = 150; y < SIZE; y++) for (let x = 0; x < SIZE; x++) px.set([40, 60, 140, 255], (y * SIZE + x) * 4);
+  const r = load()(px, SIZE, SIZE);
+  assert.equal(r.cleared, true, r.why);
+  assert.equal(alphaAt(px, 5, 5), 0, 'the green above the shoulders is cleared');
+  assert.equal(alphaAt(px, 100, 190), 255, 'the shirt along the bottom stays');
+});
+
 test('a busy background is left as it came', () => {
   const cut = load();
   const px = picture();

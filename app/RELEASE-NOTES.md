@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.2 (2026-12-28)
+
+Make again really goes on from the tune, and head close-ups lose their green ground.
+
+- **Make again**: pressing Make a person again with the same pictures and choices now goes on from where the face's
+  tuning stopped, as it says. Before, the pictures' new save times made it start the face over and lose the tuning.
+- **Head close-ups**: a flat background is now cleared from a head and shoulders picture too, where the shirt fills
+  the bottom edge. Before, it was left in as "not one flat colour".
+
 ## 1.11.1 (2026-12-28)
 
 Make a person now works on Windows, and takes a JPEG.
