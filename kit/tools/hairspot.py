@@ -1,6 +1,6 @@
 """tools/hairspot.py - checks a painted face for stray hair (L1310): thin, long marks darker or redder than the skin
 round them, or broad paint far from the skin's own colour (a lock, a hair cap), anywhere on the painted skin outside
-the brows, eyes and mouth. The owner's ask: no hair paint on the skin.
+the brows, eyes and mouth (and, for strands, the ears, whose folds are thin dark lines). The owner's ask: no hair paint on the skin.
 
     python3 tools/hairspot.py <fit.json> <face.png> <out.jpg> --data <MakeHuman data folder> [--beard]
 
@@ -39,22 +39,42 @@ BEARD_RING += [352, 280, 164, 50, 123]
 BEARD_GROW = 1.25
 FAR_SHARE = 0.004
 PATCH_MIN = 30
+EAR_SIDE = 0.95
+EAR_GROW = 33
 
 
 def uv_of(data):
-    """Each skin vertex's first UV point, and the UV points, from the base mesh."""
-    T, first, g = [], {}, None
+    """Each skin vertex's first UV point, and the UV points, from the base mesh; with them its vertices and the body's
+    faces (vertex and UV point pairs)."""
+    T, first, g, V, F = [], {}, None, [], []
     with open(os.path.join(data, '3dobjs', 'base.obj'), encoding='utf-8') as f:
         for ln in f:
-            if ln.startswith('vt '):
+            if ln.startswith('v '):
+                V.append([float(x) for x in ln.split()[1:4]])
+            elif ln.startswith('vt '):
                 T.append([float(x) for x in ln.split()[1:3]])
             elif ln.startswith('g '):
                 g = ln.split()[1]
             elif ln.startswith('f ') and g == 'body':
-                for w in ln.split()[1:]:
-                    p = w.split('/')
-                    first.setdefault(int(p[0]) - 1, int(p[1]) - 1)
-    return first, np.array(T)
+                F.append([tuple(int(q) - 1 for q in w.split('/')[:2]) for w in ln.split()[1:]])
+                for v, t in F[-1]:
+                    first.setdefault(v, t)
+    return first, np.array(T), np.array(V), F
+
+
+def ear_mask(idx, T, V, F, N):
+    """The ears on the UV map, grown out (L1344): the base mesh's vertices beside and behind the face's side points
+    (MediaPipe's 234 and 454), at their height. An ear's fold is a thin dark line in any lit paint, never a strand."""
+    a, b = V[int(idx[234])], V[int(idx[454])]
+    side, back = EAR_SIDE * min(abs(a[0]), abs(b[0])), max(a[2], b[2])
+    ear = (np.abs(V[:, 0]) > side) & (V[:, 2] < back + 0.05) & (V[:, 2] > back - 0.75)
+    ear &= (V[:, 1] > a[1] - 0.35) & (V[:, 1] < a[1] + 0.45)
+    m = Image.new('L', (N, N), 0)
+    d = ImageDraw.Draw(m)
+    for f in F:
+        if all(ear[v] for v, _ in f):
+            d.polygon([(T[t][0] * N, (1 - T[t][1]) * N) for _, t in f], fill=255)
+    return gaussian_filter((np.asarray(m) > 0).astype(np.float32), EAR_GROW * N / 4096.0) > 0.03
 
 
 def keep_mask(idx, first, T, N, beard=False):
@@ -78,14 +98,15 @@ def check(fitj, texp, outp, data, beard=False):
     tex = np.asarray(Image.open(texp).convert('RGBA')).astype(np.float32)
     N = tex.shape[0]
     s = N / 4096.0
-    first, T = uv_of(data)
+    first, T, V, F = uv_of(data)
     keep = keep_mask(idx, first, T, N, beard)
+    ears = ear_mask(idx, T, V, F, N)
     a, rgb = tex[..., 3] / 255, tex[..., :3]
     L, red = rgb.mean(-1), (rgb[..., 0] - rgb[..., 1]) / np.maximum(rgb[..., 0], 1)
     skin = (gaussian_filter((a > 0.5).astype(np.float32), 8 * s) > 0.98) & ~keep
     dark = (gaussian_filter(L, 6 * s) - gaussian_filter(L, 1.2 * s)) > 7
     redder = (gaussian_filter(red, 1.2 * s) - gaussian_filter(red, 6 * s)) > 0.035
-    lab, _ = label((dark | redder) & skin)
+    lab, _ = label((dark | redder) & skin & ~ears)
     bad = []
     for k, sl in enumerate(find_objects(lab), 1):
         if sl is None:

@@ -17,7 +17,8 @@ ALBEDO but never by more than ALBEDO_GAIN (a dark skin keeps its depth), and a s
 found by the cheek's own colour (SKIN_FOUND); the better lit half of the face is mirrored over the other; each UV
 triangle takes the front picture (weighted by how much it faces the camera) and the profile (by how much it faces
 sideways, only past --side-x eye widths from the middle, a profile pixel under SIDE_DARK of the skin round it takes
-the colour of the skin round it: a brow seen side on ran down the temple); holes take the colour round them; the soft edge carries the
+the colour of the skin round it: a brow seen side on ran down the temple, and so does one a little redder than the skin
+round it in the brow band, as a light red brow is barely darker); holes take the colour round them; the soft edge carries the
 nearest painted colour (no black texels under part alpha); the scalp takes the hair's root colour (only without
 --hairmesh).
 Writes out.png (RGBA, the face paint; clear where the base skin shows) and out.png.json ({"skin": [r, g, b]}, the
@@ -54,6 +55,8 @@ SKIN_FOUND = 0.3
 SEAM_BAND = 1 / 128.0
 MOUTH_KEEP = (0.6, 0.4)
 SIDE_DARK = 0.8
+SIDE_BROW_RED = 0.04
+BROW = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336]
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
@@ -336,6 +339,11 @@ def main(argv):
         near = np.stack([gaussian_filter(sideflat[..., c] * own, r) for c in range(3)], -1) / sw_[..., None]
         near = np.where((sw_ > 0.05)[..., None], near, side_skin)
         side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
+    redder = (
+        sideflat[..., 1] / np.maximum(sideflat[..., 0], 1) < near[..., 1] / np.maximum(near[..., 0], 1) - SIDE_BROW_RED
+    )
+    yb = V[idx[BROW], 1].mean()
+    band = (ey, yb + 0.6 * (yb - ey))
     tex = np.zeros((N, N, 4), np.float32)
     share = np.zeros((N, N), np.float32)
     for v, t in tris:
@@ -351,9 +359,10 @@ def main(argv):
         if wf + wsd < 1e-4:
             continue
         P, z, dx = to_art(V[v]), V[v, 2], np.abs(V[v, 0])
+        inband = band[0] < V[v, 1].mean() < band[1]
         Ps = to_side(V[v]) if SD else None
 
-        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd):
+        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd, inband=inband):
             """Paints one UV triangle's texels from the front and the profile, weighted."""
             k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
             x, y, b = x[k], y[k], b[k]
@@ -371,7 +380,8 @@ def main(argv):
                 sf_ = sideflat[qy, qx]
                 vis = ((b @ dx) >= zs[qy, qx] - 0.02) & skinmask[qy, qx] & faceok[qy, qx]
                 vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
-                sf_ = np.where(side_dark[qy, qx][:, None], near[qy, qx], sf_)
+                feat = side_dark[qy, qx] | (inband & redder[qy, qx])
+                sf_ = np.where(feat[:, None], near[qy, qx], sf_)
                 col += (vis * wsd)[:, None] * sf_
                 wt += vis * wsd
                 share[y, x] = np.where(wt > 0, vis * wsd / np.maximum(wt, 1e-9), 0)

@@ -2,6 +2,21 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.7 (2026-12-28)
+
+- Rules from Character Rig Kit commit bb188ab: 1165 rules (from 1158). Five fixes from the first full person runs:
+  - A light red brow in the profile is no longer painted as a second brow tail (`facebake.py`, L1329).
+  - The chin's foot (152) is marked under the chin, where the model's own sits, so the tuner no longer pulls the
+    chin forward and leaves the jaw short (`profilemarks.py`, L1340). Find a person's side marks again.
+  - A warm, flushed skin is toned, held to 0.7 to 1.4 a pass, and refused only past 0.5 to 2.0 (`skintone.py`,
+    L1341).
+  - The profile's nose and chin are scored by their own outline, and the side score is the lowest of those and the
+    likeness, so a stepped nose no longer passes (`facetune.py`, L1342).
+  - An ear's fold is no longer taken for stray hair, which stopped a run at the paint step (`hairspot.py`, L1344).
+- Two troop fixes: legs at rest are judged by a winding test with fold points confirmed in every frame
+  (`moveclash.py`, L1339), and tail hair hanging free once the dock is taken out is not counted as rump
+  (`haunchcheck.py`, L1343).
+
 ## 1.17.6 (2026-12-28)
 
 - Rules from Character Rig Kit commit 98d8bd7: 1158 rules (from 1157). A face's gate takes the lowest of the scores

@@ -7,7 +7,7 @@ needs no hand marks: MediaPipe finds no face in a pure profile, and the fit (too
 side_cut.png is the art's profile cut out (clear round the head), the face toward --facing. Writes out.json as
 {"pts": {"4": [x, y], "2": ..., "0": ..., "13": ..., "17": ..., "152": ..., "33": ...}, "estimated": ["33"]} in the
 picture's pixels, with MediaPipe's numbers: 4 nose tip, 2 under the nose, 0 the upper lip, 13 the lip line, 17 the
-lower lip's foot, 152 the chin's foot, 33 the eye corner. --sheet draws them on the picture (out.json's name, .png).
+lower lip's foot, 152 the chin's foot (under it), 33 the eye corner. --sheet draws them on the picture (out.json's name, .png).
 Flow: only the largest piece of the cut is kept, and the face ends at the neck (the narrowest row in the lower three
 fifths); the front-most point of each row is the profile; it is smoothed over three rows; the nose tip is the front-
 most row above the neck; from there the profile is walked feature by feature, each turn where it stops going back or
@@ -43,6 +43,7 @@ SHARE = {
 SHARE_OFF = 0.1
 STEP_END = 1.5
 STEP_FINER = (1.0, 0.75, 0.5)
+FOOT_BACK, FOOT_RUN, FOOT_SLOPE = 0.4, 4, 0.34
 EYE_BACK, EYE_UP = 0.62, 0.41
 
 
@@ -56,6 +57,26 @@ def profile(a, facing):
     fs = f.copy()
     fs[rows] = uniform_filter1d(f[rows], 3)
     return f, fs, rows
+
+
+def foot(a, front, ym, y1, facing, D):
+    """The chin's foot, MediaPipe's 152: under the chin where its underside has levelled out, never on its front curve
+    (L1340). From the row where the outline turns back, each column behind the chin's front is read down to the
+    underside; the foot is the first column whose underside falls less than FOOT_SLOPE a column over the next FOOT_RUN
+    columns. The model's 152 sits there, under the chin: marked on the front curve, it drew the chin forward and left
+    the jaw short."""
+    bottom = []
+    for k in range(int(FOOT_BACK * D)):
+        x = int(front - k if facing == 'right' else -(front - k))
+        if not 0 <= x < a.shape[1] or a[ym:y1, x].all():
+            break
+        col = a[ym:y1, x]
+        bottom.append(ym + (int(np.argmin(col)) if col[0] else 0))
+    for k in range(len(bottom) - FOOT_RUN):
+        if bottom[k + FOOT_RUN] - bottom[k] <= FOOT_SLOPE * FOOT_RUN:
+            x = front - k if facing == 'right' else -(front - k)
+            return [float(x), float(bottom[k] - 1)]
+    return [float(front if facing == 'right' else -front), float(ym)]
 
 
 def walk(fs, y, y1, forward, step=STEP_END):
@@ -111,6 +132,7 @@ def find_at(path, facing, step):
     P = {'4': yn, '2': y2, '0': yup, '13': y13, '17': y17, '152': ym}
     pts = {k: [float(f[y] if facing == 'right' else -f[y]), float(y)] for k, y in P.items()}
     D = pts['152'][1] - pts['4'][1]
+    pts['152'] = foot(a, f[ym], ym, y1, facing, D)
     pts['off'] = [k for k, v in SHARE.items() if D <= 0 or abs((P[k] - yn) / D - v) > SHARE_OFF]
     back = EYE_BACK * D * (1 if facing == 'left' else -1)
     pts['33'] = [pts['4'][0] + back, pts['4'][1] - EYE_UP * D]

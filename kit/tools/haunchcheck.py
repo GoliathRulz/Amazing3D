@@ -10,7 +10,8 @@ over the leg. Nothing stretches, so no stretch check sees it, and a check of the
 It reads three things from the file's own joints, moves and weights, for each hind leg:
   swing  the furthest the thigh turns from its standing place, against the hips, in the walk and the run
   blend  how far up the haunch the skin takes to go from the leg's to the body's, as a share of the height (told only)
-  tail   how much of the rump's skin, ahead of the open gap to the hanging tail, is held by the tail's bones
+  tail   how much of the rump's skin, ahead of the open gap to the hanging tail, is held by the tail's bones; hair that
+         comes loose from the body once the dock is taken out is not rump (L1343)
 Exit 0 pass, 1 fail, 2 when the file has no hind legs named leg2_1 or no walk or run to read.
 
 A bird has no front legs (leg1_1) and is not read: its short leg turns far without a rump to leave behind.
@@ -21,12 +22,15 @@ import os
 import sys
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glbio import GLB
 
 MOST = 74
 TAIL = 0.15
+DOCK = 0.11
 FRAMES = 24
 MOVES = ('walk', 'run')
 
@@ -104,6 +108,7 @@ class Animal:
                 if most is None or J['accessors'][p['attributes']['POSITION']]['count'] > len(most[0]):
                     V, who, much = (self.g.acc(p['attributes'][k]) for k in ('POSITION', 'JOINTS_0', 'WEIGHTS_0'))
                     most = V.astype(float), who.astype(int), much.astype(float)
+                    self.faces = self.g.acc(p['indices']).reshape(-1, 3).astype(int)
         V, who, much = most
         W = np.zeros((len(V), len(self.names)))
         np.add.at(W, (np.arange(len(V))[:, None], who), much)
@@ -121,11 +126,28 @@ def blend(animal, V, W, side):
     return float(0.01 * ((share > 0.25) & (share < 0.75)).sum())
 
 
-def tail_hold(animal, V, W):
-    """The share of the rump's skin that hangs on the tail's bones, or None when no open gap parts the two."""
+def hanging(V, faces, root):
+    """Which points are hair hanging from the tail's root: skin that comes loose once the dock is taken out.
+
+    Hair that is joined to a leg or the rump anywhere below the dock does not come loose, and is not named here.
+    """
+    _, one = np.unique(np.round(V / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+    one, away = one.reshape(-1), np.linalg.norm(V - root, axis=1) > DOCK * np.ptp(V[:, 1])
+    n, loose = one.max() + 1, np.zeros(one.max() + 1, bool)
+    loose[one] = away
+    e = one[np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])]
+    e = e[loose[e].all(1)]
+    joined = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n))
+    piece = connected_components(joined, directed=False)[1][one]
+    body = np.bincount(piece[away]).argmax()
+    return away & (piece != body)
+
+
+def tail_hold(animal, V, W, hair):
+    """The share of the rump's skin the tail's bones hold (None without an open gap), and the hair points left out."""
     tails = [k for k, n in enumerate(animal.names) if n.startswith('tail')]
     if not tails:
-        return None
+        return None, 0
     tall, root, hip = np.ptp(V[:, 1]), animal.at[animal.names[tails[0]]], animal.at['leg2_1.L'][2]
     gaps = []
     for y in np.arange(root[1], 0.5 * root[1], -0.015 * tall):
@@ -135,10 +157,12 @@ def tail_hold(animal, V, W):
             if z[k + 1] - z[k] > 0.02 * tall and z[k + 1] < hip - 0.01 * tall:
                 gaps.append((y, (z[k] + z[k + 1]) / 2))
     if len(gaps) < 4:
-        return None
+        return None, 0
     gaps = np.array(gaps)[::-1]
-    rump = (V[:, 1] > gaps[0, 0]) & (V[:, 1] < gaps[-1, 0]) & (V[:, 2] < hip) & (V[:, 2] > np.interp(V[:, 1], *gaps.T))
-    return float(W[rump][:, tails].sum(1).mean()) if rump.sum() > 20 else None
+    ahead = (V[:, 2] < hip) & (V[:, 2] > np.interp(V[:, 1], *gaps.T))
+    span = ahead & (V[:, 1] > gaps[0, 0]) & (V[:, 1] < gaps[-1, 0])
+    rump, left = ~hair & span, int((hair & span).sum())
+    return (float(W[rump][:, tails].sum(1).mean()) if rump.sum() > 20 else None), left
 
 
 def judge(swings, held, most=MOST, tail=TAIL):
@@ -170,17 +194,43 @@ def check(path, most, tail):
         print(f'{name}: not read, it is not four-legged or has no walk or run')
         return 2
     V, W = animal.body()
-    swings, held = {s: animal.swing(s) for s in sides}, tail_hold(animal, V, W)
+    tail_root = next((animal.at[n] for n in animal.names if n.startswith('tail')), None)
+    hair = np.zeros(len(V), bool) if tail_root is None else hanging(V, animal.faces, tail_root)
+    swings, (held, left) = {s: animal.swing(s) for s in sides}, tail_hold(animal, V, W, hair)
     bad = judge(swings, held, most, tail)
     told = ', '.join(f'{s} {d:.0f}' for s, (d, _, _) in swings.items())
     wide = min(blend(animal, V, W, s) for s in sides)
     print(
         f'{name}: {"FAIL" if bad else "pass"}  thigh swing {told} degrees; blend {wide:.2f}; tail on the rump '
-        f'{"no open gap" if held is None else format(held, ".2f")}'
+        f'{"no open gap" if held is None else format(held, ".2f")} ({left} points ahead of the gap left out as hair)'
     )
     for b in bad:
         print('  ' + b)
     return 1 if bad else 0
+
+
+def rump_and_tail(joined):
+    """A sheet of rump with flanks and a sheet of tail hung from its top edge: what reads as hair, and all points.
+
+    joined: the tail is also tied to the rump at its lower end, as a tail carved into the rump is.
+    """
+    rows, cols = 21, 7
+    across, down = np.meshgrid(np.linspace(-0.1, 0.1, cols), np.linspace(1.0, 0.0, rows))
+    rump = np.c_[across.ravel(), down.ravel(), np.full(rows * cols, -0.3)]
+    tail = np.c_[across.ravel(), down.ravel(), np.interp(down.ravel(), [0.9, 1.0], [-0.6, -0.3])]
+    k = np.arange(rows * cols).reshape(rows, cols)
+    a, b, c, d = (q.ravel() for q in (k[:-1, :-1], k[:-1, 1:], k[1:, 1:], k[1:, :-1]))
+    sheet = np.r_[np.c_[a, b, c], np.c_[a, c, d]]
+    faces = np.r_[sheet, sheet + rows * cols]
+    if joined:
+        faces = np.r_[faces, [[k[-1, 0], k[-1, 1], k[-1, 0] + rows * cols]]]
+    more = np.array([[x, y, z] for x in (-0.1, 0.1) for y in np.linspace(0, 1, 40) for z in np.linspace(-0.2, 0.5, 9)])
+    grid = np.arange(len(more)).reshape(2, 40, 9)
+    p, q, r, t = (w.ravel() for w in (grid[:, :-1, :-1], grid[:, 1:, :-1], grid[:, 1:, 1:], grid[:, :-1, 1:]))
+    ties = [[k[5, e], k[6, e], 2 * rows * cols + grid[e, 20, 0]] for e in (0, -1)]
+    faces = np.r_[faces, np.r_[np.c_[p, q, r], np.c_[p, r, t]] + 2 * rows * cols, ties]
+    V = np.r_[rump, tail, more]
+    return hanging(V, faces.astype(int), np.array([0.0, 1.0, -0.3])), V
 
 
 def self_test():
@@ -194,6 +244,10 @@ def self_test():
     assert not judge({'L': (66, 'run', 0.4)}, 0.01)
     assert len(judge({'L': (97, 'run', 0.4), 'R': (66, 'run', 0.1)}, None)) == 1
     assert 'tail' in judge({'L': (50, 'run', 0.4)}, 0.4)[0]
+    hair, V = rump_and_tail(joined=False)
+    assert hair[V[:, 2] < -0.5].any(), 'hair that hangs free is hair'
+    assert not hair[V[:, 2] > -0.4].any(), 'the rump is not hair'
+    assert not rump_and_tail(joined=True)[0].any(), 'hair joined to the rump below the dock still counts as rump'
     print('haunchcheck self-test: ok')
     return 0
 
