@@ -12,6 +12,7 @@
 # Writes person.glb, person.pc.glb, person.phone.glb, compare.png (the art, the model and where they differ) and
 # report.json in out. The last line printed is what the person reads.
 # Exit 0 made, 3 not made: short of the level, a picture it cannot read, or stopped; 1 anything else.
+import hashlib
 import json
 import os
 import shutil
@@ -114,7 +115,9 @@ def main():
     os.makedirs(work, exist_ok=True)
     os.makedirs(out, exist_ok=True)
     pics = [os.path.join(art, n) for n in ('face.png', 'side.png')]
-    pics = [os.path.getmtime(p) for p in pics if os.path.isfile(p)]
+    # the pictures are named by what is in them: the page writes both again on every Make, so a time would always
+    # differ and throw the finished tuning away
+    pics = [hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.isfile(p)]
     asked = json.dumps([gender, age, level, facing] + pics)
     mark = os.path.join(work, 'asked.json')
     if not (os.path.isfile(mark) and open(mark).read() == asked):

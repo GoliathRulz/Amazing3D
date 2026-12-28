@@ -16,6 +16,8 @@
   const RING = 2;
   // The share of the edge pixels that must be near one colour for the ground to count as flat.
   const FLAT = 0.9;
+  // The share of the picture's height, from the top, whose edges are read when the whole ring is not flat.
+  const UPPER = 0.6;
   // Colour distances from the ground (0 to 441): near enough to be ground when joined to the edge, near enough for a
   // closed-in gap, and the end of the soft edge (a pixel this far from the ground stays solid).
   const JOINED = 60;
@@ -32,12 +34,20 @@
   // The most of the picture the ground may cover: past this the figure was taken for ground, and nothing is changed.
   const MOST_GROUND = 0.97;
 
-  // Returns the ground's colour and whether the edges are flat, from the outer RING pixels of the picture.
+  // Returns the ground's colour and whether the edges are flat, from the outer RING pixels of the picture. A picture
+  // cut off at the bottom (a head and shoulders close-up, whose shirt fills the lower edges) is judged by its top and
+  // the upper part of its sides instead, when the whole ring is not flat.
   function edgeColour(px, w, h) {
+    const whole = ringColour(px, w, h, h);
+    return whole.flat ? whole : ringColour(px, w, h, Math.round(h * UPPER));
+  }
+
+  // Returns the colour and flatness of the outer RING pixels in the rows above `below`.
+  function ringColour(px, w, h, below) {
     const rs = [],
       gs = [],
       bs = [];
-    for (let y = 0; y < h; y++)
+    for (let y = 0; y < below; y++)
       for (let x = 0; x < w; x++) {
         if (x >= RING && x < w - RING && y >= RING && y < h - RING) {
           x = w - RING - 1;
