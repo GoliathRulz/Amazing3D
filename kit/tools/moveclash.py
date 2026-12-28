@@ -12,6 +12,122 @@ from scipy.sparse.csgraph import connected_components
 a = sys.argv[1:]
 
 
+def block(centre, half, step=0.02):
+    """A closed box of small faces, as points and triangles, so that a nearest point is never far."""
+    P, F = [], []
+    for ax in range(3):
+        u, v = (ax + 1) % 3, (ax + 2) % 3
+        nu, nv = (max(2, int(2 * half[k] / step)) for k in (u, v))
+        for sign in (-1, 1):
+            base = len(P)
+            for i in range(nu + 1):
+                for j in range(nv + 1):
+                    q = [0.0, 0.0, 0.0]
+                    q[ax], q[u], q[v] = sign * half[ax], half[u] * (2 * i / nu - 1), half[v] * (2 * j / nv - 1)
+                    P.append([q[k] + centre[k] for k in range(3)])
+            for i in range(nu):
+                for j in range(nv):
+                    c = [base + i * (nv + 1) + j, base + (i + 1) * (nv + 1) + j]
+                    quad = [c[0], c[1], c[1] + 1, c[0] + 1][::sign]
+                    F += [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]
+    return np.array(P), np.array(F)
+
+
+def two_legs(path, blocks, moved):
+    """Write a model of one skin on two leg bones, each block following the leg its side names.
+
+    blocks: (centre, half sizes, side), side L, R or both, where both shares the block out down its middle.
+    moved: how far the left leg goes to the right in its one move.
+    """
+    P, F, who = [], [], []
+    for centre, half, side in blocks:
+        p, f = block(centre, half)
+        F.append(f + sum(len(q) for q in P))
+        P.append(p)
+        who.append(p[:, 0] < 0 if side == 'both' else np.full(len(p), side == 'R'))
+    P, F, who = np.concatenate(P), np.concatenate(F), np.concatenate(who)
+    joints, shares = np.zeros((len(P), 4), 'u1'), np.zeros((len(P), 4), 'f4')
+    joints[:, 0], shares[:, 0] = who, 1
+    parts = [
+        (P.astype('f4'), 'VEC3', 5126),
+        (F.astype('u4').ravel(), 'SCALAR', 5125),
+        (joints, 'VEC4', 5121),
+        (shares, 'VEC4', 5126),
+        (np.tile(np.eye(4, dtype='f4').ravel(), (2, 1)), 'MAT4', 5126),
+        (np.array([0, 1], 'f4'), 'SCALAR', 5126),
+        (np.array([[0, 0, 0], [-moved, 0, 0]], 'f4'), 'VEC3', 5126),
+    ]
+    raw, views, accs = b'', [], []
+    for arr, kind, code in parts:
+        views.append({'buffer': 0, 'byteOffset': len(raw), 'byteLength': arr.nbytes})
+        accs.append({'bufferView': len(views) - 1, 'componentType': code, 'count': len(arr), 'type': kind})
+        raw += arr.tobytes() + b'\0' * (-arr.nbytes % 4)
+    accs[5].update(min=[0.0], max=[1.0])
+    accs[0].update(min=P.min(0).tolist(), max=P.max(0).tolist())
+    model = {
+        'asset': {'version': '2.0'},
+        'scenes': [{'nodes': [0, 1, 2]}],
+        'nodes': [{'name': 'body', 'mesh': 0, 'skin': 0}, {'name': 'leg2_1.L'}, {'name': 'leg2_1.R'}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'JOINTS_0': 2, 'WEIGHTS_0': 3}, 'indices': 1}]}],
+        'skins': [{'joints': [1, 2], 'inverseBindMatrices': 4}],
+        'animations': [
+            {
+                'name': 'walk',
+                'samplers': [{'input': 5, 'output': 6}],
+                'channels': [{'sampler': 0, 'target': {'node': 1, 'path': 'translation'}}],
+            }
+        ],
+        'buffers': [{'byteLength': len(raw)}],
+        'bufferViews': views,
+        'accessors': accs,
+    }
+    text = json.dumps(model).encode()
+    text += b' ' * (-len(text) % 4)
+    head = [0x46546C67, 2, 28 + len(text) + len(raw), len(text), 0x4E4F534A]
+    with open(path, 'wb') as out:
+        out.write(np.array(head, '<u4').tobytes() + text + np.array([len(raw), 0x004E4942], '<u4').tobytes() + raw)
+
+
+def self_test():
+    """Legs apart and legs joined by a fold pass; legs crossed at rest or by a move, apart or joined, fail (L1339)."""
+    import os
+    import subprocess
+    import tempfile
+
+    leg = (0.05, 0.3, 0.05)
+    apart = [((0.15, 0.4, 0), leg, 'L'), ((-0.15, 0.4, 0), leg, 'R')]
+    crossed = [((0.03, 0.4, 0), leg, 'L'), ((-0.03, 0.4, 0), leg, 'R')]
+    fold = [((0, 0.5, 0), (0.0105, 0.04, 0.04), 'both')]
+    web = [((0.065, 0.4, 0), leg, 'L'), ((-0.065, 0.4, 0), leg, 'R'), ((0, 0.66, 0), (0.015, 0.03, 0.04), 'both')]
+    top = [((0, 0.5, 0), (0.06, 0.2, 0.1), 'both'), ((0.03, 0.5, 0.08), (0.01, 0.05, 0.01), 'L')]
+    cases = [
+        ('legs apart', apart, 0.0, 0, ''),
+        ('a fold of one skin', fold, 0.0, 0, ''),
+        ('legs crossed at rest', crossed, 0.0, 1, 'at rest  FAIL'),
+        ('legs a move crosses', apart, 0.215, 1, 'walk     FAIL'),
+        ('joined legs that stay apart', web, 0.0, 0, ''),
+        ('joined legs a move crosses at their fold', web, 0.06, 1, 'walk     FAIL'),
+        ('a leg just past the open top of the other', top, 0.06, 1, 'walk     FAIL'),
+    ]
+    bad = []
+    with tempfile.TemporaryDirectory() as folder:
+        for name, blocks, moved, code, words in cases:
+            path = os.path.join(folder, 'legs.glb')
+            two_legs(path, blocks, moved)
+            run = subprocess.run([sys.executable, os.path.abspath(__file__), path], capture_output=True, text=True)
+            if run.returncode != code or words not in run.stdout:
+                said = (run.stdout + run.stderr)[-600:]
+                bad.append('%s: exit %d, wanted %d: %s' % (name, run.returncode, code, said))
+            elif '--show' in sys.argv:
+                print(name + '\n' + run.stdout)
+    print('moveclash: self-test ' + ('FAILS: ' + '; '.join(bad) if bad else 'passes'))
+    return 1 if bad else 0
+
+
+if '--self-test' in a:
+    sys.exit(self_test())
+
+
 def flag(n, d=None):
     return a[a.index(n) + 1] if n in a else d
 
@@ -30,9 +146,11 @@ LIM = {
     'coin-float': 0.010,
     'below-ground': 0.010,
 }
-for k_ in LIM:
-    if flag('--' + k_):
-        LIM[k_] = float(flag('--' + k_))
+AT_REST = {'legs-at-rest': 0.004}
+for table in (LIM, AT_REST):
+    for k_ in table:
+        if flag('--' + k_):
+            table[k_] = float(flag('--' + k_))
 
 
 def q2m(q):
@@ -254,6 +372,7 @@ IB_nh = IB[~HAND[IB].any(1)]
 
 
 def REG_C(q):
+    """Name the body part a coin sits over, and where."""
     return 'coin over %s at %s' % (REG[np.nonzero(~HAND)[0][kd0.query(q)[1]]], np.round(q, 2).tolist())
 
 
@@ -288,9 +407,33 @@ SEAM = np.zeros(len(REG), bool)
 _lL, _lR = np.nonzero(REG == 'legL')[0], np.nonzero(REG == 'legR')[0]
 if len(_lL) and len(_lR):
     SEAM[_lL[cKDTree(PB0[_lR]).query(PB0[_lL])[0] < float(flag('--seam', 0.02))]] = True
+LEG_REACH = 0.02
+
+
+def crossing(A, B, P):
+    """How deep each point of A truly lies inside the leg B, skin at P, in metres, by the winding number (L1339).
+
+    A fold of one skin does not read as inside; a leg through a leg does, however close or deep it lies.
+    """
+    out = np.zeros(len(A))
+    d, _ = cKDTree(P[B]).query(P[A])
+    near = np.nonzero(d < CROSS_REACH)[0]
+    faces = IB[np.isin(IB, B).all(1)]
+    if not len(near) or not len(faces):
+        return out
+    turns = np.concatenate([winding(P[A[near[i : i + 200]]], P, faces) for i in range(0, len(near), 200)])
+    out[near] = np.where(turns > 0.5, d[near], 0)
+    return out
+
+
+CROSS_REACH = 0.08
+fail = False
+if len(_lL) and len(_lR):
+    crossed = float(max(crossing(_lL, _lR, PB0).max(), crossing(_lR, _lL, PB0).max()))
+    fail = crossed > AT_REST['legs-at-rest']
+    print('at rest  %s legs-at-rest %.1fmm' % ('FAIL' if fail else 'pass', crossed * 1000))
 anims = [an for an in J.get('animations', []) if not ONLY or an['name'] in ONLY.split(',')]
 rows = []
-fail = False
 for an in anims:
     tmax = max(float(g.acc(s['input']).max()) for s in an['samplers'])
     worst = {k_: (0.0, 0.0) for k_ in LIM}
@@ -301,11 +444,13 @@ for an in anims:
         NB = vnormals(PB, IB)
 
         def kd_of(sel):
+            """A lookup tree, points and normals for the chosen skin."""
             return (cKDTree(PB[sel]), PB[sel], NB[sel])
 
         nonhand = ~HAND
 
         def note(k_, v, w_=''):
+            """Keep the worst value of each kind, its time and where."""
             if v > worst[k_][0]:
                 worst[k_] = (float(v), float(t))
                 why[k_] = w_
@@ -368,7 +513,10 @@ for an in anims:
         lL, lR = (REG == 'legL') & ~SEAM, REG == 'legR'
         if lL.any() and lR.any():
             k4 = kd_of(lR)
-            dl_ = depth_in(PB[lL], k4[1], k4[2], k4[0], 0.02)
+            dl_ = depth_in(PB[lL], k4[1], k4[2], k4[0], LEG_REACH)
+            asked = dl_ > LIM['leg-in-leg']
+            if asked.any():
+                dl_[asked] = crossing(np.nonzero(lL)[0][asked], _lR, PB)
             note('leg-in-leg', dl_.max(), 'legL in legR at %s' % np.round(PB[lL][dl_.argmax()], 2).tolist())
         if coins:
             kdA = cKDTree(PB[~HAND])
