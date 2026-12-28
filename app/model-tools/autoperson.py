@@ -50,6 +50,9 @@ STEP_WORDS = {
 }
 
 
+SHEET_KIND = 'clear'  # how the sheet is laid: a face made on the older black sheet is made again
+
+
 def sheet(art, work):
     """Lays the face picture and the side picture side by side at one height. Returns the sheet and both boxes."""
     pics = []
@@ -57,10 +60,12 @@ def sheet(art, work):
         p = os.path.join(art, name)
         if not os.path.isfile(p):
             leave('Give the %s picture first.' % ('face' if name == 'face.png' else 'side'))
-        im = Image.open(p).convert('RGB')
+        im = Image.open(p).convert('RGBA')  # cleared ground stays clear: on RGB it was black, read as the figure
         pics.append(im.resize((max(1, round(im.width * SHEET_HEIGHT / im.height)), SHEET_HEIGHT), Image.LANCZOS))
     front, side = pics
-    out = Image.new('RGB', (front.width + side.width, SHEET_HEIGHT))
+    # clear between and round the pictures: the fit reads the profile's edge from where the figure meets the clear
+    # ground, and on a black sheet every row's edge was the picture's own edge, so the side paint sat far back
+    out = Image.new('RGBA', (front.width + side.width, SHEET_HEIGHT), (0, 0, 0, 0))
     out.paste(front, (0, 0))
     out.paste(side, (front.width, 0))
     path = os.path.join(work, 'sheet.png')
@@ -122,7 +127,7 @@ def main():
     # a new rules pack can find other marks and scores, so its tools are part of what was asked
     made = sorted(glob.glob(os.path.join(kit, 'tools', '*.py')))
     rules = hashlib.sha256(b''.join(open(p, 'rb').read() for p in made)).hexdigest()
-    asked = json.dumps([gender, age, level, facing] + pics + [rules])
+    asked = json.dumps([gender, age, level, facing] + pics + [rules, SHEET_KIND])
     mark = os.path.join(work, 'asked.json')
     if not (os.path.isfile(mark) and open(mark).read() == asked):
         # other pictures or choices start a new face; the same ones go on from where the last Make stopped
