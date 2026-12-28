@@ -133,6 +133,9 @@ def tie_points(rest, verts, cam, marks):
     return np.array(out)
 
 
+EDGE_SHARE = 0.5
+
+
 def profile_rows(side):
     """The art's profile, row by row: the furthest figure pixel on the face's side, from alpha or a green screen."""
     im = Image.open(side['art'])
@@ -146,6 +149,11 @@ def profile_rows(side):
         xs = np.where(figure[y, x0:x1])[0]
         if len(xs):
             rows[y] = x0 + (xs.max() if side['facing'] > 0 else xs.min())
+    edge = x1 - 1 if side['facing'] > 0 else x0
+    if rows and sum(v == edge for v in rows.values()) > EDGE_SHARE * len(rows):
+        sys.exit(
+            'facefit: the profile runs to the side box edge on most rows: give a cut-out (clear ground) or green side picture'
+        )
     return rows
 
 
