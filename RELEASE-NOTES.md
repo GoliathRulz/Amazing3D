@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.5 (2026-12-28)
+
+- Rules from Character Rig Kit commit 6c6f3b2: 1157 rules (from 1156). Two animals drawn side by side have their
+  shared visible eye judged once for both: eyes closer than half the smaller radius count together, and touching eyes
+  stay apart (`eyeart.py`, L1338).
+
 ## 1.17.4 (2026-12-28)
 
 - Rules from Character Rig Kit commit efabe0a: 1156 rules (from 1155). A four-legged model fails if its thigh swings
