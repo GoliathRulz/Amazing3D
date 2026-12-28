@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.4 (2026-12-28)
+
+Make a person paints the side of the face in the right place.
+
+- **Side paint**: Make a person now keeps the pictures' cleared background clear when it lays them side by side.
+  Before, the cleared background turned black, the fit read the picture's edge as the profile, and the side of the
+  face was painted too far back: an ear behind the ear and a second eye on each temple. Faces made with 1.11.3 or
+  earlier are made fresh on the next Make.
+
 ## 1.11.3 (2026-12-28)
 
 Make again after an early stop picks up where it stopped, and a new rules pack makes the face fresh.
