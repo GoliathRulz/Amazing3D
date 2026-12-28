@@ -658,6 +658,20 @@ fn shape_progress(app: AppHandle) -> String {
     shape_of(&app.state::<App>()).progress()
 }
 
+/// A Windows verbatim path (\\?\D:\...) as its ordinary form: the tools are handed these folders, and Windows does
+/// not resolve ".." inside a verbatim path, so a kit script joining tools\..\specs could not open its own files.
+/// A verbatim network path (\\?\UNC\server\share) becomes \\server\share; any other path is kept as it is.
+fn plain_path(p: std::path::PathBuf) -> std::path::PathBuf {
+    let s = p.to_string_lossy().into_owned();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => std::path::PathBuf::from(rest),
+        _ => p,
+    }
+}
+
 /// The person tools for this app, under the data folder.
 fn person_of(a: &App) -> person::Person {
     person::Person {
@@ -1107,8 +1121,8 @@ pub fn run() {
         .setup(|app| {
             // a window whose screen is unplugged comes back onto one that is still there
             screens::watch(app.handle().clone());
-            let bundle = app.path().resource_dir()?.join("bundle");
-            let data = app.path().app_data_dir()?;
+            let bundle = plain_path(app.path().resource_dir()?.join("bundle"));
+            let data = plain_path(app.path().app_data_dir()?);
             std::fs::create_dir_all(data.join("project").join("assets").join("models"))?;
             let paths = Paths { bundle, data };
             if let Err(e) = project::Project::new(paths.project()).clean_up(updates::now_ms()) {
@@ -1232,6 +1246,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::popup_allowed;
+
+    #[test]
+    fn verbatim_windows_paths_are_handed_on_plain() {
+        let p = |s: &str| super::plain_path(std::path::PathBuf::from(s));
+        assert_eq!(
+            p(r"\\?\D:\Amazing3D\bundle"),
+            std::path::PathBuf::from(r"D:\Amazing3D\bundle")
+        );
+        assert_eq!(
+            p(r"\\?\UNC\tower\share\bundle"),
+            std::path::PathBuf::from(r"\\tower\share\bundle")
+        );
+        assert_eq!(
+            p(r"\\?\Volume{1234}\bundle"),
+            std::path::PathBuf::from(r"\\?\Volume{1234}\bundle")
+        );
+        assert_eq!(
+            p("/opt/amazing3d/bundle"),
+            std::path::PathBuf::from("/opt/amazing3d/bundle")
+        );
+    }
 
     #[test]
     fn pop_outs_close_with_the_last_app_window() {

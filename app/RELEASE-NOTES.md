@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.1 (2026-12-28)
+
+Make a person now works on Windows, and takes a JPEG.
+
+- **Make a person on Windows**: it stopped within seconds on Windows, as the app handed its tools folder in a form
+  Windows cannot follow back up a level in. The app now hands on ordinary folder names, so the person tools find their
+  own files.
+- **Any common picture**: a face or side picture that is a JPEG or WebP, even one named .png, is turned into a PNG for
+  you, and the note says so. Before, it was refused as "not a .png picture".
+
 ## 1.11.0 (2026-12-27)
 
 Make a person from two pictures, and pick how closely every model must match its art, with rules pack 1.17.0 inside.
