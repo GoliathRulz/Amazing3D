@@ -116,6 +116,16 @@ def check(glb, front, proj=None, max_off=0.15, png=None):
         Image.fromarray(ov.astype(np.uint8)).save(png)
     return {'file': glb, 'eyes': len(out), 'measured': out, 'fails': fails}
 
+def same_place(centres, radii):
+    """For each eye, the eyes that lie over it as seen here, itself included (L1338).
+
+    Two animals side by side show one eye from the side. Their eyes lie closer than half the smaller radius, which two
+    eyes of one head never do, and then what shows belongs to both and is not shared out between them.
+    """
+    return [[j for j, d in enumerate(centres) if i == j or math.dist(c, d) < 0.5 * min(radii[i], radii[j])]
+            for i, c in enumerate(centres)]
+
+
 def seen_check(seen, front, outline, proj=None, max_off=0.15, png=None):
     """Compare the part of each built eye that shows from the front with the eye outlines traced on the art (L1202).
 
@@ -131,8 +141,10 @@ def seen_check(seen, front, outline, proj=None, max_off=0.15, png=None):
     art = [_fill([(n / 2 + (X(u) - v['mid'][0]) / m, n / 2 - (Z(w) - v['mid'][1]) / m) for u, w in e], (n, n)) for e in eyes]
     yy, xx = np.mgrid[0:n, 0:n]; px = [(n / 2 + (e[0] - v['mid'][0]) / m, n / 2 - (e[1] - v['mid'][1]) / m) for e in v['eyes']]
     own = np.argmin([np.hypot(xx - x, yy - y) for x, y in px], axis=0); out, fails, left = [], [], list(range(len(art)))
+    over = same_place(v['eyes'].tolist(), v['r'].tolist())
     for i, name in enumerate(v['names']):
-        built = v['seen'] & (own == i); r = {'eye': str(name)}; out.append(r)
+        built = v['seen'] & np.isin(own, over[i]); r = {'eye': str(name)}; out.append(r)
+        if len(over[i]) > 1: r['shares'] = [str(v['names'][j]) for j in over[i] if j != i]
         if not built.any() or not left: r['spot'] = 0; continue
         size = max(np.ptp(np.nonzero(built)[0]), np.ptp(np.nonzero(built)[1])) + 1; best = (0.0, 0, 0, left[0]); st = max(1, size // 20)
         for q in left:
@@ -154,6 +166,9 @@ def self_test():
     m = e | _fill(np.array([[100, 70], [220, 100], [100, 130]]), (200, 260)[:2] if False else e.shape)
     sh = (m & ~e).sum() / m.sum(); bad = [] if sh > 0.15 else ['a round eye on a teardrop spot must fail (spot showing %.2f)' % sh]
     if (e & ~e).sum(): bad.append('an eye the spot\'s own shape must pass')
+    pair = [[0.30, 0.90], [0.303, 0.90], [0.30, 0.94]]
+    if same_place(pair, [0.02, 0.02, 0.02]) != [[0, 1], [0, 1], [2]]: bad.append('two eyes in one place must be judged together, a third one apart by itself')
+    if same_place(pair[::2], [0.02, 0.02]) != [[0], [1]]: bad.append('eyes that only touch must be judged each by itself')
     print('eyeart: self-test ' + ('passes' if not bad else 'FAILS: ' + '; '.join(bad))); return 0 if not bad else 1
 
 if __name__ == '__main__':
