@@ -200,7 +200,15 @@ def main(argv):
     tones.update(lash_art=round(lash_dark(ai, QA), 4), lash_model=round(lash_dark(ri, QR), 4))
     with open(os.path.join(out, 'parts.json'), 'w', encoding='utf-8') as fo:
         json.dump(
-            {'features': feat, **sc, 'bar': float(bar), 'gaze_art': gaze(QA), 'gaze_model': gaze(QR), **tones},
+            {
+                'features': feat,
+                **sc,
+                'bar': float(bar),
+                'scores': ['features', *sc],
+                'gaze_art': gaze(QA),
+                'gaze_model': gaze(QR),
+                **tones,
+            },
             fo,
             indent=1,
         )

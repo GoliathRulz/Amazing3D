@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.6 (2026-12-28)
+
+- Rules from Character Rig Kit commit 98d8bd7: 1158 rules (from 1157). A face's gate takes the lowest of the scores
+  `frontcheck.py` names in `parts.json`, never the lash and skin readings written beside them: the art's own lash
+  darkness (0.365) had been read as a part, so no face could pass (`facemake.py`, L1328). Make a person needs this.
+
 ## 1.17.5 (2026-12-28)
 
 - Rules from Character Rig Kit commit 6c6f3b2: 1157 rules (from 1156). Two animals drawn side by side have their

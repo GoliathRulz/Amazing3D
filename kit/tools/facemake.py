@@ -477,8 +477,18 @@ def step_gate(P, w):
     rounds = json.load(open(w('tune/tune.json')))
     rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
     side = rows[-1].get('side', rows[-1]['score'])
-    shown = {k: v for k, v in parts.items() if isinstance(v, float) and k != 'bar'}
+    shown = gate_scores(parts)
     return min(shown.values()), side, shown
+
+
+def gate_scores(parts):
+    """The scores in a parts.json that the gate holds to the bar: the ones it names under "scores". An older file
+    names none: then every number but the bar and the readings (skin_art, lash_model and the like), which are colours
+    and darknesses for the tone step and never scores (a lash darkness of 0.37 is not a part at 0.37)."""
+    names = parts.get('scores') or [
+        k for k, v in parts.items() if isinstance(v, float) and k != 'bar' and not k.endswith(('_art', '_model'))
+    ]
+    return {k: float(parts[k]) for k in names}
 
 
 def main(argv):
