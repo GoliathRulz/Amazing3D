@@ -2,6 +2,16 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.8 (2026-12-28)
+
+- Rules from Character Rig Kit commit 1bfb120: 1168 rules (from 1165).
+  - The face fit stops with a plain message when the side picture's profile runs to its box edge on most rows (no
+    clear ground and no green screen), instead of painting the side of the head far back (`facefit.py`, L1345). App
+    1.11.4 keeps Make a person's pictures clear.
+  - A four-legged model fails when a hind leg drags tail hair or pulls a sheet of tail skin in a walk or run
+    (`taildrag.py`, L1350).
+  - A model with wing joints must carry `fly` and `flyattack` moves (`flymoves.py`, L1351).
+
 ## 1.17.7 (2026-12-28)
 
 - Rules from Character Rig Kit commit bb188ab: 1165 rules (from 1158). Five fixes from the first full person runs:
