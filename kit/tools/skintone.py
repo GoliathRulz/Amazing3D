@@ -5,15 +5,15 @@
 painted.blend is tools/facemake.py's painted body; parts.json is tools/frontcheck.py's answer on a front render of it,
 whose "skin_art" and "skin_model" are the cheeks' mean sRGB colours in the art and in the render. Both are read under
 the render's own light, so the gain that turns the render's cheeks into the art's is the gain the skin itself needs:
-each colour channel of the skin is multiplied, in linear light, by art over model (held between GAIN_LIMITS so a
-shadow misread as skin cannot repaint a face). The skin material's flat colour and its painted picture both move, so
+each colour channel of the skin is multiplied, in linear light, by art over model (held between GAIN_LIMITS in one pass, and
+refused past WRONG_LIMITS, so a shadow misread as skin cannot repaint a face). The skin material's flat colour and its painted picture both move, so
 the painted face and the unpainted body stay one tone (12-27: a test person's cheeks read 164, 139, 130 against the art's 177,
 134, 120, skin colour 0.859 at the realistic bar of 0.95). The lashes move too: their colour is drawn toward the skin
 until their line is as dark as the art's (a test person's built lashes read 0.61 dark against the art's 0.37, heavy and black
 where hers are pale and fine).
 Flow: the gain from parts.json, the skin material's mix colour scaled, its painted picture scaled and saved beside the
 new blend, the blend saved. Writes <out_dir>/painted.blend, <out_dir>/<picture>-toned.png, the build's controls.json,
-face.json and joints.json, and <out_dir>/tone.json (the gain). Exit 0 when written, 2 on bad input.
+face.json and joints.json, and <out_dir>/tone.json (the gain). Exit 0 when written, 2 on bad input or a gain past WRONG_LIMITS.
 Works with: tools/frontcheck.py (the measure, before and after), tools/eyegaze.py and tools/headgrow.py (the same
 blend and files), tools/facebake.py (the painted picture).
 """
@@ -28,6 +28,7 @@ import numpy as np
 
 BESIDE = ('controls.json', 'face.json', 'joints.json')
 GAIN_LIMITS = (0.7, 1.4)
+WRONG_LIMITS = (0.5, 2.0)
 LASH_KEEP = (0.2, 1.0)
 
 
@@ -81,9 +82,12 @@ def main(argv):
         print('skintone: %s has no skin_art and skin_model (tools/frontcheck.py writes them)' % parts)
         return 2
     gain = linear(np.array(P['skin_art']) / 255) / np.maximum(linear(np.array(P['skin_model']) / 255), 1e-4)
-    if (gain < GAIN_LIMITS[0]).any() or (gain > GAIN_LIMITS[1]).any():
-        print('skintone: gain %s is outside %s: a wrong measure, not a skin to tone' % (gain.round(3), GAIN_LIMITS))
+    if (gain < WRONG_LIMITS[0]).any() or (gain > WRONG_LIMITS[1]).any():
+        print('skintone: gain %s is outside %s: a wrong measure, not a skin to tone' % (gain.round(3), WRONG_LIMITS))
         return 2
+    if (gain < GAIN_LIMITS[0]).any() or (gain > GAIN_LIMITS[1]).any():
+        print('skintone: gain %s held to %s for this pass' % (gain.round(3), GAIN_LIMITS))
+        gain = np.clip(gain, *GAIN_LIMITS)
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     bpy.ops.file.make_paths_absolute()
     mat = bpy.data.materials.get('skin')

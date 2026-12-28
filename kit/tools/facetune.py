@@ -48,6 +48,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
+PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'eyes', 'brows')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
@@ -174,6 +175,23 @@ def lay(a, rdir, idx, art, pts):
     return can, {k: [float(v) for v in place(proj(V[idx[int(k)]]))] for k in ks}
 
 
+def profile_parts(art, mod, pts, facing):
+    """The nose (eye corner to under the nose) and the chin (lower lip's foot to the chin's foot) scored on their own
+    outline: each row's front-most point in the art and in the laid model, their mean gap over eye to chin height, so
+    a stepped bridge or a chin out of the art's line shows though the whole outline passes (L1342)."""
+    A, M = np.asarray(art)[..., 3] > 128, np.asarray(mod)[..., 3] > 128
+    h = max(1.0, pts['152'][1] - pts['33'][1])
+    out = {}
+    for name, (k0, k1) in (('nose', ('33', '2')), ('chin', ('17', '152'))):
+        gaps = []
+        for y in range(int(pts[k0][1]), int(pts[k1][1]) + 1):
+            xa, xm = np.where(A[y])[0], np.where(M[y])[0]
+            if len(xa) and len(xm):
+                gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
+        out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+    return out
+
+
 def score(a, rdir, work, idx, art, pts):
     """Scores one render: {"score", "worst_point", "shape_ok"} (score 0 and not ok when it could not be laid)."""
     laid = lay(a, rdir, idx, art, pts)
@@ -210,7 +228,9 @@ def score(a, rdir, work, idx, art, pts):
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
     r = json.load(open(rj))
     pp = r.get('points', {})
-    return {'score': r['score'], 'worst_point': max(pp.values()) if pp else 1.0, 'shape_ok': ok}
+    parts = profile_parts(art, mod, pts, a.facing)
+    res = {'score': min(r['score'], *parts.values()), 'worst_point': max(pp.values()) if pp else 1.0, 'shape_ok': ok}
+    return {**res, 'likeness': r['score'], **parts}
 
 
 def refused(r):
@@ -316,7 +336,8 @@ def main(argv):
         best = render(a, [x], work, idx, art, pts)[0]
     top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
-    print('facetune: start %.3f, worst point %.3f' % (best['score'], best['worst_point']), flush=True)
+    parts = ', '.join('%s %.3f' % (k, best[k]) for k in ('likeness', 'nose', 'chin') if k in best)
+    print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
     if best['value'] < 0:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     for rnd in range(a.rounds):
