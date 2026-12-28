@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.3 (2026-12-28)
+
+Make again after an early stop picks up where it stopped, and a new rules pack makes the face fresh.
+
+- **Make again after an early stop**: when a face stopped before it was painted, pressing Make a person again now
+  finishes the steps it had not done. Before, it tried to go on tuning a face that was never built and stopped at once.
+- **New rules, fresh face**: after a rules pack update, Make a person starts the face over with the new rules, so the
+  side view's marks are found again. With the same rules, pictures and choices, Make again still goes on tuning.
+
 ## 1.11.2 (2026-12-28)
 
 Make again really goes on from the tune, and head close-ups lose their green ground.

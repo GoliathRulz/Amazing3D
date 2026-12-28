@@ -12,6 +12,7 @@
 # Writes person.glb, person.pc.glb, person.phone.glb, compare.png (the art, the model and where they differ) and
 # report.json in out. The last line printed is what the person reads.
 # Exit 0 made, 3 not made: short of the level, a picture it cannot read, or stopped; 1 anything else.
+import glob
 import hashlib
 import json
 import os
@@ -118,7 +119,10 @@ def main():
     # the pictures are named by what is in them: the page writes both again on every Make, so a time would always
     # differ and throw the finished tuning away
     pics = [hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.isfile(p)]
-    asked = json.dumps([gender, age, level, facing] + pics)
+    # a new rules pack can find other marks and scores, so its tools are part of what was asked
+    made = sorted(glob.glob(os.path.join(kit, 'tools', '*.py')))
+    rules = hashlib.sha256(b''.join(open(p, 'rb').read() for p in made)).hexdigest()
+    asked = json.dumps([gender, age, level, facing] + pics + [rules])
     mark = os.path.join(work, 'asked.json')
     if not (os.path.isfile(mark) and open(mark).read() == asked):
         # other pictures or choices start a new face; the same ones go on from where the last Make stopped
@@ -127,7 +131,9 @@ def main():
         with open(mark, 'w') as f:
             f.write(asked)
     person = person_file(kit, tools, art, work, gender, age, level, facing)
-    again = ['--from', 'tune'] if os.path.isfile(os.path.join(work, 'face', 'report.json')) else []
+    # only a face that was built and painted goes on from the tune: a run that stopped earlier writes its report too,
+    # and its next Make keeps the steps it finished and does the rest
+    again = ['--from', 'tune'] if os.path.isfile(os.path.join(work, 'face', 'build', 'painted.blend')) else []
     cmd = [sys.executable, os.path.join(kit, 'tools', 'facemake.py'), person, os.path.join(work, 'face')]
     say(tools, STEP_WORDS['marks'])
 
