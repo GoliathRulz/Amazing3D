@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import mhbody
 
 FACE_DIRS = ('head', 'nose', 'mouth', 'eyes', 'chin', 'cheek', 'eyebrows', 'forehead')
+NECK_TARGETS = ('neck/neck-trans-forward', 'neck/neck-trans-backward')
 LEFT_OUT = (
     'head-trans',
     'head-age',
@@ -114,7 +115,7 @@ def face_targets(data):
             n = d + '/' + f[:-7]
             if f.endswith('.target') and not any(k in n for k in LEFT_OUT):
                 names.append(n.replace('/l-', '/{s}-'))
-    return names
+    return names + [n for n in NECK_TARGETS if os.path.exists(os.path.join(root, n + '.target'))]
 
 
 def tie_points(rest, verts, cam, marks):

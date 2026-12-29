@@ -49,7 +49,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
-SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'chin')
+SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height')
@@ -207,6 +207,7 @@ EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
 LAY_SKIP = ('33',)
 LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
 CHIN_UNDER = 0.08
+THROAT = 0.15
 
 
 def eye_window(pts, facing, size):
@@ -251,11 +252,15 @@ def profile_parts(art, mod, pts, facing):
     A, M = np.asarray(art)[..., 3] > 128, np.asarray(mod)[..., 3] > 128
     h = max(1.0, pts['152'][1] - pts['33'][1])
     out = {}
-    for name, (k0, k1) in (('nose', ('33', '2')), ('lips', ('2', '17')), ('chin', ('17', '152'))):
-        if k0 not in pts or k1 not in pts:
+    spans = [('nose', '33', '2', 0), ('lips', '2', '17', 0), ('chin', '17', '152', CHIN_UNDER)]
+    if '17' in pts and '152' in pts:
+        spans.append(('lip fold', '17', None, (pts['152'][1] - pts['17'][1]) / 2 / h))
+        spans.append(('throat', '152', None, THROAT))
+    for name, k0, k1, under in spans:
+        if k0 not in pts or (k1 and k1 not in pts):
             continue
         gaps = []
-        y1 = int(pts[k1][1] + (CHIN_UNDER * h if name == 'chin' else 0))
+        y1 = int(pts[k1 or k0][1] + under * h)
         for y in range(int(pts[k0][1]), min(y1, A.shape[0] - 1) + 1):
             xa, xm = np.where(A[y])[0], np.where(M[y])[0]
             if len(xa) and len(xm):
