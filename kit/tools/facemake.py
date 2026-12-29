@@ -314,6 +314,7 @@ def step_build(P, w):
     keys['tune:fill'] = {'detail': {}}
     keys['tune:lash-lift'] = {'detail': {}}
     keys['tune:eye-front'] = {'detail': {}}
+    keys['tune:nose-wing'] = {'detail': {}}
     S['keys'] = keys
     with open(w('spec-t.json'), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)
@@ -326,6 +327,7 @@ def step_build(P, w):
     )
     must([P['bpy'], os.path.join(KIT, 'rig', 'lashlift.py'), '--', w('build/rigged.blend')], 'lash lift')
     must([P['bpy'], os.path.join(KIT, 'rig', 'eyefront.py'), '--', w('build/rigged.blend')], 'eye front')
+    must([P['bpy'], os.path.join(KIT, 'rig', 'nosewing.py'), '--', w('build/rigged.blend'), w('fit.json')], 'nose wing')
 
 
 def beard(P, w):

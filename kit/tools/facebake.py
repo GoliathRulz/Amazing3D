@@ -3,7 +3,7 @@
 sides of the head, never the nose or the eye sockets; hair, background and the picture's own light stay off.
 
     python3 tools/facebake.py <spec.json> <fit.json> <art.png> <art_marks.json> <out.png>
-        [--size 4096] [--hairseg seg.npz] [--hairmesh] [--side-weight 1] [--side-x 0.85] [--tone 0.4] [--data dir]
+        [--size 4096] [--hairseg seg.npz] [--hairmesh] [--side-weight 1] [--side-x 0.3] [--tone 0.4] [--data dir]
 
 fit.json is tools/facefit.py's answer (its face points tie the body to the art; with a profile, its "side", "s1",
 "side_ty" and "side_off" place the profile); art_marks.json is tools/mpmarks.py's 478 points on the art's front face;
@@ -60,7 +60,8 @@ ALBEDO = 165.0
 ALBEDO_GAIN = 1.22
 SKIN_FOUND = 0.3
 SEAM_BAND = 1 / 128.0
-MOUTH_KEEP = (0.6, 0.4)
+UNDER = 0.3
+MOUTH_KEEP = (0.15, 0.25)
 SIDE_DARK = 0.8
 SIDE_BROW_RED = 0.04
 BROW = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336]
@@ -98,7 +99,7 @@ def parse(argv):
     p.add_argument('--hairseg')
     p.add_argument('--hairmesh', action='store_true')
     p.add_argument('--side-weight', type=float, default=1.0)
-    p.add_argument('--side-x', type=float, default=0.85)
+    p.add_argument('--side-x', type=float, default=0.3)
     p.add_argument('--tone', type=float, default=0.4)
     p.add_argument('--data')
     return p.parse_args(argv)
@@ -426,6 +427,7 @@ def main(argv):
     sideflat = flat.copy()
     sk = sk & ~strand
     flat, sk, strand, faceok, protok = mirror_good_half(A, L, W, [flat, sk, strand, faceok, protok])
+    sideok = faceok & ~strand & ~protok
     pf = np.clip(gaussian_filter(protok.astype(np.float32), FEATURE_SOFT * r) * 2, 0, 1)
     keepf = 1 - pf
     mk = np.maximum(mk, 255 * pf)
@@ -459,9 +461,10 @@ def main(argv):
             continue
         P, z, dx = to_front(V[v]), V[v, 2], np.abs(V[v, 0])
         inband = band[0] < V[v, 1].mean() < band[1]
+        okside = skinmask if n[1] < -UNDER else sideok
         Ps = to_side(V[v]) if SD else None
 
-        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd, inband=inband):
+        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd, inband=inband, okside=okside):
             """Paints one UV triangle's texels from the front and the profile, weighted."""
             k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
             x, y, b = x[k], y[k], b[k]
@@ -479,7 +482,7 @@ def main(argv):
                 qi = np.clip((b @ Ps).astype(int), 0, [W - 1, H - 1])
                 qy, qx = qi[:, 1], qi[:, 0]
                 sf_ = sideflat[qy, qx]
-                vis = ((b @ dx) >= zs[qy, qx] - 0.02) & skinmask[qy, qx] & faceok[qy, qx]
+                vis = ((b @ dx) >= zs[qy, qx] - 0.02) & okside[qy, qx] & faceok[qy, qx]
                 vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
                 feat = side_dark[qy, qx] | (inband & redder[qy, qx])
                 sf_ = np.where(feat[:, None], near[qy, qx], sf_)

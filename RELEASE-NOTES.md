@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.36 (2026-12-29)
+
+- Rules from Character Rig Kit commit 5141878: 1213 rules.
+  - Make a person: the fit no longer shrinks the nose away, and a new tune key rounds the nostril wing with its crease
+    (`facefit.py`, new `rig/nosewing.py`, L1405, L1406).
+  - Make a person: the side picture paints the side of the nose and near the mouth (`facebake.py`, L1404).
+  - Make a person: the mouth can be tuned up and down, and a render says when it is asked for a dial the head does not
+    carry (`face-dials.json`, `facetune.py`, `tunerender.py`, L1407).
+
 ## 1.17.35 (2026-12-29)
 
 - Rules from Character Rig Kit commit 5353fab: 1209 rules.
