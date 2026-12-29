@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.6 (2026-12-29)
+
+Make a person tunes a realistic face until it stops getting better.
+
+- **Longer tuning for realistic faces**: Make a person no longer stops the tune after 4 rounds. The rules pack now
+  sets how many rounds each fit level gets (realistic 12, lite and normal 4), and the tune still ends early once two
+  rounds in a row barely change the face. Most realistic faces were still improving when round 4 ended. A realistic
+  Make can take about 30 minutes longer. With a rules pack older than 1.17.38 the tune keeps 4 rounds.
+
 ## 1.11.5 (2026-12-29)
 
 Rules updates now bring their model tools with them.
