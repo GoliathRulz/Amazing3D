@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "5f93995",
+    "commit": "c216c9c",
     "copied": "2026-12-29"
   },
   "rules": {
-    "kept": 1179,
+    "kept": 1180,
     "leftOut": 68,
     "checklistKept": 23
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "50969fb6a05957d475cf9d79beaae8cbefc9aa33dd7f71109130b2d05a48f21f",
+    "rules": "b963b82041d19918393e91320d05d5648114319a58d20a90d95b89576ad978a6",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "0fc73e671985a33bdcf1a3cf62d3b41b277edd0391829002df2f5066218b4a1e",
+    "rules.json": "17e23584e39a83bd084988b6786fa84d540add8ea82a26c7855c99a32c783b96",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "cff45d877daaf2b4b2de102530e81c6801916ebe50cbfd8a53d0b5e61ab66302",
-    "studio/kit-source.js": "7ee958a8db39f5a85b6c49c48ee0a7c7c4ec058d84458fd80aebe2f4fd2a5ab7"
+    "studio/rules.js": "65a6289c197b2d855c4315ce84b74be3e1cc5a499a456c476cd0e21e301c9685",
+    "studio/kit-source.js": "f9f758412e79b19ee13c82f7c110f8c7bdc848e73ce81fbe1eaa4dcba39edaa0"
   }
 }

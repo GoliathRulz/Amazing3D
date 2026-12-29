@@ -52,7 +52,7 @@ GAIN = 0.003
 SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'chin')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
-FRONT_PARTS += ('brows',)
+FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
@@ -205,7 +205,8 @@ def lay(a, rdir, idx, art, pts):
 EYE_BOX = (0.30, 0.15, 0.12, 0.10)
 EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
 LAY_SKIP = ('33',)
-LIDS, LID_CAP = ('eyefold', 'eye-height'), 0.4
+LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
+CHIN_UNDER = 0.08
 
 
 def eye_window(pts, facing, size):
@@ -254,7 +255,8 @@ def profile_parts(art, mod, pts, facing):
         if k0 not in pts or k1 not in pts:
             continue
         gaps = []
-        for y in range(int(pts[k0][1]), int(pts[k1][1]) + 1):
+        y1 = int(pts[k1][1] + (CHIN_UNDER * h if name == 'chin' else 0))
+        for y in range(int(pts[k0][1]), min(y1, A.shape[0] - 1) + 1):
             xa, xm = np.where(A[y])[0], np.where(M[y])[0]
             if len(xa) and len(xm):
                 gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))

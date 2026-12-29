@@ -47,6 +47,9 @@ LIPS = {
     'lower lip': ((84, 87), (17, 14), (314, 317)),
     'mouth width': ((61, 291),),
     'eye opening': ((159, 145), (386, 374)),
+    'chin width': ((176, 400), (148, 377)),
+    'jaw width': ((172, 397),),
+    'chin height': ((17, 152),),
 }
 LIP_DEV = 0.10
 PART_DEV = 0.02
@@ -135,8 +138,8 @@ def lip_sizes(Q):
 
 
 def lips(QA, QR):
-    """The upper lip's height, the lower lip's, the mouth's width (L1371) and the eyes' opening (L1372), each scored
-    against the art's on its own."""
+    """The upper lip's height, the lower lip's, the mouth's width (L1371), the eyes' opening (L1372) and the chin's
+    and jaw's sizes (L1377), each scored against the art's on its own."""
     a, r = lip_sizes(QA), lip_sizes(QR)
     return {k: 1 - 0.1 * abs(r[k] - a[k]) / max(a[k], 1e-6) / LIP_DEV for k in LIPS}
 
