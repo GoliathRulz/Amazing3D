@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.21 (2026-12-29)
+
+- Rules from Character Rig Kit commit 567c319: 1186 rules.
+  - Make a person: the side scores the nose's bridge by how its outline bends from the art's, so a hump is seen
+    (L1383), and the side render is laid on the art once at the tune's start and held, so a nose dial no longer
+    shifts the throat's score (L1384) (`facetune.py`).
+
 ## 1.17.20 (2026-12-29)
 
 - Rules from Character Rig Kit commit b17e54c: 1185 rules.
