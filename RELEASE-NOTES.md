@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.14 (2026-12-29)
+
+- Rules from Character Rig Kit commit 0ae3a62: 1179 rules (from 1176).
+  - Make a person: a slider's two ends are never on together in the tuner (L1373); the side view's eye (its lids,
+    lashes and iris) is scored against the art as a part of its own and left out of the whole side likeness, which
+    had rewarded a closed eye (L1374); the tuner moves the lid dials at most 0.4, so a lid keeps a human shape
+    (L1375) (`facetune.py`).
+
 ## 1.17.13 (2026-12-29)
 
 - Rules from Character Rig Kit commit ed76f74: 1176 rules (from 1175).

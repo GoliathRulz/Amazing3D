@@ -40,7 +40,8 @@ import sys
 import time
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.ndimage import binary_erosion, label
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
@@ -48,7 +49,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
-SIDE_PARTS = ('likeness', 'nose', 'lips', 'chin')
+SIDE_PARTS = ('likeness', 'eye', 'nose', 'lips', 'chin')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows',)
@@ -130,6 +131,28 @@ def remember(store, a, log):
         f.write(json.dumps(row) + '\n')
 
 
+OPPOSITE = {'incr': 'decr', 'up': 'down', 'in': 'out', 'forward': 'backward', 'convex': 'concave'}
+OPPOSITE.update({v: k for k, v in OPPOSITE.items()})
+
+
+def other_end(k):
+    """The dial at the other end of k's slider (mouth-upperlip-volume-incr's is -decr), or None (L1373)."""
+    head, _, end = k.rpartition('-')
+    return head + '-' + OPPOSITE[end] if head and end in OPPOSITE else None
+
+
+def one_end(x):
+    """The dials with each slider's two ends netted, as MakeHuman's own sliders do: an incr of 0.4 and a decr of 0.4
+    on together cancel out and waste the tries that set them, so only their difference is kept, on its own end (L1373)."""
+    y = dict(x)
+    for k in list(y):
+        o = other_end(k)
+        if o and o in y and y.get(k, 0) > 0 and y[o] > 0:
+            m = min(y[k], y[o])
+            y[k], y[o] = round(y[k] - m, 3), round(y[o] - m, 3)
+    return y
+
+
 def dials_of(spec):
     """The head's dial names: the "tune:" keys of the spec it was built from."""
     return sorted(k for k in json.load(open(spec)).get('keys', {}) if k.startswith('tune:'))
@@ -178,6 +201,38 @@ def lay(a, rdir, idx, art, pts):
     return can, {k: [float(v) for v in place(proj(V[idx[int(k)]]))] for k in ks}
 
 
+EYE_BOX = (0.30, 0.05, 0.12, 0.10)
+EYE_DARK, EYE_EDGE = 45, 6
+LIDS, LID_CAP = ('eyefold', 'eye-height'), 0.4
+
+
+def eye_window(pts, facing, size):
+    """The box (x0, y0, x1, y1, in pixels) round the profile's eye corner that the side eye is looked for in."""
+    x, y = pts['33']
+    h = max(1.0, pts['152'][1] - y)
+    fwd, back, up, down = EYE_BOX
+    x0, x1 = (x - fwd * h, x + back * h) if facing == 'left' else (x - back * h, x + fwd * h)
+    return int(max(0, x0)), int(max(0, y - up * h)), int(min(size[0], x1)), int(min(size[1], y + down * h))
+
+
+def side_eye(im, pts, facing):
+    """The profile's eye as its lids, lashes and iris show it: the largest patch much darker than the skin round the eye
+    corner, as (top, bottom, front, back) in pixels, or None when there is none (L1374)."""
+    a = np.asarray(im).astype(float)
+    x0, y0, x1, y1 = eye_window(pts, facing, im.size)
+    inside = binary_erosion(a[..., 3] > 128, iterations=EYE_EDGE)[y0:y1, x0:x1]
+    L = a[y0:y1, x0:x1, :3].mean(2)
+    if not inside.any():
+        return None
+    dark, n = label(inside & (L < np.median(L[inside]) - EYE_DARK))
+    if not n:
+        return None
+    ys, xs = np.where(dark == np.bincount(dark.ravel())[1:].argmax() + 1)
+    xs = xs + x0
+    front, rear = (xs.min(), xs.max()) if facing == 'left' else (xs.max(), xs.min())
+    return ys.min() + y0, ys.max() + y0, front, rear
+
+
 def profile_parts(art, mod, pts, facing):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
@@ -195,6 +250,9 @@ def profile_parts(art, mod, pts, facing):
             if len(xa) and len(xm):
                 gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+    ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
+    if ea:
+        out['eye'] = round(max(0.0, 1 - PROFILE_K * float(np.mean(np.abs(np.subtract(ea, em)))) / h), 3) if em else 0.0
     return out
 
 
@@ -226,8 +284,10 @@ def score(a, rdir, work, idx, art, pts):
     ok = bool(lines) and 'PASS' in lines[-1]
     fl = [sys.executable, os.path.join(HERE, 'facelike.py'), files['grey-art'], files['grey-mod'], work + '/fl']
     fl += ['--view', 'side', '--box', a.box, '--skin-only', '--side-marks', am + ',' + mm]
-    if a.hair:
-        fl += ['--ignore', a.hair]
+    ig = Image.open(a.hair).convert('L') if a.hair else Image.new('L', art.size, 0)
+    ImageDraw.Draw(ig).rectangle(eye_window(pts, a.facing, art.size), fill=255)
+    ig.save(os.path.join(work, 'ignore.png'))
+    fl += ['--ignore', os.path.join(work, 'ignore.png')]
     subprocess.run(fl, capture_output=True, text=True)
     rj = os.path.join(work, 'fl', 'facelike-side.json')
     if not os.path.exists(rj):
@@ -307,8 +367,17 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
     for k in dials:
         for s in (step, -step):
             v = round(x.get(k, 0) + s, 3)
-            if 0 <= v <= 1 and v != x.get(k, 0):
-                sets.append({**x, k: v})
+            o = other_end(k)
+            if s > 0 and any(w in k for w in LIDS) and x.get(k, 0) + s > LID_CAP + 1e-6:
+                continue
+            if s > 0 and o and x.get(o, 0) > 0:
+                c = one_end({**x, k: v})
+            elif 0 <= v <= 1 and v != x.get(k, 0):
+                c = {**x, k: v}
+            else:
+                continue
+            if c != x and c not in sets:
+                sets.append(c)
     res = render(a, sets, work, idx, art, pts)
     top = [q for q in sorted(zip(res, sets), key=lambda q: -q[0]['value']) if q[0]['value'] > best['value'] + GAIN]
     if not top:
@@ -319,7 +388,7 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
             if x.get(k) != v and k not in moved:
                 moved[k] = v
     if len(moved) > 1:
-        both = {**x, **moved}
+        both = one_end({**x, **moved})
         rb = render(a, [both], work, idx, art, pts)[0]
         if rb['value'] > top[0][0]['value']:
             return both, rb, True
@@ -340,7 +409,7 @@ def main(argv):
     lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
     dials = dials_of(a.spec) + lights
     front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
-    x = {**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})}
+    x = one_end({**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})})
     work = os.path.join(a.out, 'work')
     runs, gain, seed = learned(a.learn, dials)
     steer = runs >= LEARN_RUNS
