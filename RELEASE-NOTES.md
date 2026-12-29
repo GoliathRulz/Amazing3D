@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.23 (2026-12-29)
+
+- Rules from Character Rig Kit commit 9d60fa0: 1192 rules.
+  - Make a person: the gate scores the side on the finished head, laid by the tune's saved fit, instead of the
+    tuner's last reading (`facemake.py`, L1386); the side render turns the eyes up to 10 degrees toward the camera,
+    as a profile's art often looks a little toward the viewer, in side renders only (`tunerender.py`,
+    `facetune.py`, L1390).
+
 ## 1.17.22 (2026-12-29)
 
 - Rules from Character Rig Kit commit 055c6e2: 1190 rules.

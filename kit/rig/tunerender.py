@@ -27,6 +27,7 @@ from mathutils import Vector
 ORTHO = 0.30
 KEY_E, RIM_E = 1.6, 0.8
 LIGHT0 = {'light:yaw': 1 / 3, 'light:tilt': 5 / 7, 'light:fill': 0.2}
+SIDE_GAZE = 10.0
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, out, res, tag, yaw, sets = a[0], a[1], int(a[2]), a[3], float(a[4]), a[5]
@@ -65,6 +66,22 @@ def light(d):
     BG.inputs[1].default_value = 0.3 + 1.5 * v['light:fill']
 
 
+ARM = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
+
+
+def gaze(v):
+    """Turns both eyeballs toward the camera by v times SIDE_GAZE degrees, round the world's
+    up axis: each eye bone points forward (-y) with its z up, so a turn round its own z is a turn round the world's."""
+    if ARM is None:
+        return
+    toward = 1.0 if math.sin(math.radians(yaw)) >= 0 else -1.0
+    for n in ('eyeball.L', 'eyeball.R'):
+        pb = ARM.pose.bones.get(n)
+        if pb is not None:
+            pb.rotation_mode = 'XYZ'
+            pb.rotation_euler = (0.0, 0.0, math.radians(SIDE_GAZE * v) * toward)
+
+
 cd = bpy.data.cameras.new('c')
 cd.type, cd.ortho_scale = 'ORTHO', ORTHO
 cam = bpy.data.objects.new('c', cd)
@@ -82,6 +99,7 @@ basis = np.array([v.co[:] for v in KB['Basis'].data])
 for i, d in enumerate(json.load(open(sets))):
     vals = {**PZ, **d}
     light({**d, **{'light:' + k[6:]: v for k, v in d.items() if k.startswith('front:')}} if tag == 'front' else d)
+    gaze(0.0 if tag == 'front' else d.get('side:gaze-in', 0.0))
     for o in sc.objects:
         if o.type == 'MESH' and o.data.shape_keys:
             for k in o.data.shape_keys.key_blocks:

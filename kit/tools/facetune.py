@@ -58,6 +58,7 @@ FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
+SIDE_GAZE = ['side:gaze-in']
 SMALLEST = 0.05
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
@@ -116,7 +117,7 @@ def learned(store, dials):
     seed = {}
     for k in dials:
         vals = sorted(r['dials'][k] for r in rows if k in r['dials'])
-        if rows and len(vals) >= SEED_SHARE * len(rows) and not k.startswith(('light:', 'front:')):
+        if rows and len(vals) >= SEED_SHARE * len(rows) and not k.startswith(('light:', 'front:', 'side:')):
             seed[k] = vals[len(vals) // 2]
     return len(rows), gain, seed
 
@@ -132,7 +133,7 @@ def remember(store, a, log):
     with open(a.art, 'rb') as f:
         tag = hashlib.sha256(f.read()).hexdigest()[:12]
     row = {'run': tag, 'start': log[0]['score'], 'end': log[-1]['score'], 'dials': {}, 'gains': gains}
-    row['dials'] = {k: v for k, v in log[-1]['x'].items() if not k.startswith(('light:', 'front:')) and v}
+    row['dials'] = {k: v for k, v in log[-1]['x'].items() if not k.startswith(('light:', 'front:', 'side:')) and v}
     with open(store, 'a', encoding='utf-8') as f:
         f.write(json.dumps(row) + '\n')
 
@@ -489,7 +490,7 @@ def render(a, sets, work, idx, art, pts):
 
 def light_text(x):
     """The light dials' values, for the log line."""
-    return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith(('light:', 'front:')))
+    return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith(('light:', 'front:', 'side:')))
 
 
 def step_round(a, x, best, step, dials, work, idx, art, pts):
@@ -542,7 +543,7 @@ def main(argv):
     art = Image.open(a.art).convert('RGBA')
     pts = json.load(open(a.marks))['pts']
     lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
-    dials = dials_of(a.spec) + lights
+    dials = dials_of(a.spec) + lights + SIDE_GAZE
     front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
     x = one_end({**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})})
     work = os.path.join(a.out, 'work')
@@ -579,6 +580,8 @@ def main(argv):
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
     if best['refused']:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
+    if not a.rounds:
+        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
     for rnd in range(a.rounds):
         t0 = time.time()
         wide = not steer or rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1
