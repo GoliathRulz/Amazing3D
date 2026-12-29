@@ -27,8 +27,6 @@ from shapesteps import leave, run, say
 SHEET_HEIGHT = 1536
 # The longest one Make may take, in seconds: a first run builds and tunes the face, which takes hours on a laptop.
 MOST_SECONDS = 10 * 60 * 60
-# The tuner's rounds in one Make.
-ROUNDS = 4
 # The fit levels a person can be held to (the rules pack's specs/fit-levels.json).
 LEVELS = ('lite', 'normal', 'realistic')
 # The youngest and oldest age the base bodies take: an adult only.
@@ -148,7 +146,7 @@ def main():
         if now:
             say(tools, now)
 
-    code, said = run(tools, cmd + again + ['--rounds', str(ROUNDS)], MOST_SECONDS, each=tell)
+    code, said = run(tools, cmd + again, MOST_SECONDS, each=tell)
     face = os.path.join(work, 'face')
     rep = {}
     if os.path.isfile(os.path.join(face, 'report.json')):
