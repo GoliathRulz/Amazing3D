@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "22c9040",
+    "commit": "a0faee0",
     "copied": "2026-12-29"
   },
   "rules": {
-    "kept": 1199,
+    "kept": 1205,
     "leftOut": 70,
     "checklistKept": 23
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "57e93a4fef908250f60ca41f2e70f61f76929b66d0268cdbbc6fa7d0e3e7676e",
+    "rules": "9cf172ca0000014ded33a7ebcf00a573c1ff3b3cea33b3d5bd334a7559a484ce",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "828be66e005ef57a2461fdffe3ffc4c042bd3acb9884dc01df31a50aa15a96ab",
+    "rules.json": "ecb48735ae9b7b5be7738e5cac92553303e0eaf996d447a8c6ff298acf75178a",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "f438f666fb64ef622b5c5da650dae66d56e130bf31fc228761dae4cf9717d7e3",
-    "studio/kit-source.js": "f3363366577ea66efcf0ec7ab476951867338eb8558142494541c2c07b8ea7e8"
+    "studio/rules.js": "2bde0ad9295a44bcd1e04569a053a036f5d725275d471ed2023894d76daf8c3d",
+    "studio/kit-source.js": "8bce09b427dd393d68c3f7cd54a06aebd157029597d7a7a0935fb1b17b7241e3"
   }
 }

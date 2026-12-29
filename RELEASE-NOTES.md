@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.31 (2026-12-29)
+
+- Rules from Character Rig Kit commit a0faee0: 1205 rules.
+  - Make a person: a new tune dial brings each eye, its lashes and the lids round it forward together, 4.8 mm at
+    most, so the side view's lids can reach the art's (`eyefront.py`, L1399).
+- Ships `checks/hornseat.mjs`, which `checks/glbcheck.mjs` now imports (a horn's seat on the head, from the rig kit).
+
 ## 1.17.30 (2026-12-29)
 
 - Rules from Character Rig Kit commit 22c9040: 1199 rules.
