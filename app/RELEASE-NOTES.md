@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.5 (2026-12-29)
+
+Rules updates now bring their model tools with them.
+
+- **Rules updates carry the kit**: installing a rules pack now also installs its model checks and the kit tools that
+  Make a person and Rig it run. Before, those always came from the app itself, so a fix sent in a rules pack (such as
+  1.17.8's stop for a side picture with no clear background) did not reach Make a person until the next app update.
+  Every file is still checked against the pack's signed list before anything is installed. A rules pack installed
+  by an older app keeps using the app's own tools until you install a rules pack again.
+
 ## 1.11.4 (2026-12-28)
 
 Make a person paints the side of the face in the right place.

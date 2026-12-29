@@ -336,7 +336,7 @@ fn tools_of(a: &App) -> tools::Tools {
     tools::Tools {
         dir: chosen.unwrap_or_else(|| a.paths.data.join("model-tools")),
         kit: a.paths.bundle.join("model-tools"),
-        rules: a.paths.bundle.clone(),
+        rules: a.paths.rules_root(),
     }
 }
 
