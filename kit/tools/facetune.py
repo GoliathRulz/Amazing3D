@@ -61,6 +61,7 @@ FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SIDE_GAZE = ['side:gaze-in']
 SMALLEST = 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
+FINE_DIALS = {'tune:neck/neck-trans-backward': 0.25, 'tune:fill': 0.5}
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
 TONE_GRID, TONE_CELL = 4, 200
@@ -498,7 +499,8 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
     """One round: every one-dial step either way, then the best three together; returns the new dials and best."""
     sets = []
     for k in dials:
-        for s in (step, -step):
+        f = FINE_DIALS.get(k, 1.0)
+        for s in (step * f, -step * f):
             v = round(x.get(k, 0) + s, 3)
             o = other_end(k)
             if s > 0 and any(w in k for w in LIDS) and x.get(k, 0) + s > LID_CAP + 1e-6:
@@ -583,12 +585,16 @@ def main(argv):
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     if not a.rounds:
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
-    flat = 0
+    flat, last_wide = (
+        0,
+        False,
+    )
     for rnd in range(a.rounds):
         t0, before = time.time(), best['value']
         wide = not steer or rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1
         x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
-        if not moved and not wide:
+        was_wide, last_wide = last_wide, wide
+        if not moved and not wide and not was_wide:
             x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
         step = step if moved else round(step / 2, 3)
         a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
