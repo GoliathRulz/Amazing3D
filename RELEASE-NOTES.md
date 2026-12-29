@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.11 (2026-12-29)
+
+- Rules from Character Rig Kit commit b5db1d8: 1174 rules (from 1173).
+  - Make a person: the face renders that are scored show the paint's own colours (Standard view, not a film look
+    that greyed the skin and sent the tone step chasing red) (`tunerender.py`, L1349); the tuner values each set of
+    dials by how far all its parts fall short of the fit level, so it no longer trades one part away for another or
+    stalls on the worst part (`facetune.py --bar`, L1370).
+
 ## 1.17.10 (2026-12-29)
 
 - Rules from Character Rig Kit commit 062aed3: 1173 rules (from 1169).
