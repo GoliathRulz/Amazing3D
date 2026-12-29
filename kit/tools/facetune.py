@@ -50,7 +50,7 @@ PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
 KEEP_WEIGHT = 3.0
-SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'lip fold', 'chin', 'throat')
+SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'bridge', 'lips', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height')
@@ -182,10 +182,13 @@ def lay(a, rdir, idx, art, pts):
     held = [k for k in ks if k not in LAY_SKIP] or ks
     Pm = np.array([proj(V[idx[int(k)]]) for k in held])
     Pa = np.array([pts[k] for k in held], float)
-    mc, ac = Pm.mean(0), Pa.mean(0)
-    zm, za = (Pm - mc) @ (1, 1j), (Pa - ac) @ (1, 1j)
-    g = np.sum(za * np.conj(zm)) / np.sum(np.abs(zm) ** 2)
-    s, t = float(abs(g)), float(np.clip(np.angle(g), -math.radians(MAX_TILT), math.radians(MAX_TILT)))
+    if getattr(a, 'laid', None) is None:
+        mc, ac = Pm.mean(0), Pa.mean(0)
+        zm, za = (Pm - mc) @ (1, 1j), (Pa - ac) @ (1, 1j)
+        g = np.sum(za * np.conj(zm)) / np.sum(np.abs(zm) ** 2)
+        t = float(np.clip(np.angle(g), -math.radians(MAX_TILT), math.radians(MAX_TILT)))
+        a.laid = (float(abs(g)), t, mc, ac)
+    s, t, mc, ac = a.laid
     rot = np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]])
 
     def place(p):
@@ -211,6 +214,7 @@ EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
 LAY_SKIP = ('33',)
 LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
 CHIN_UNDER = 0.08
+BRIDGE_CUT, BRIDGE_K = 90, 6.0
 THROAT = 0.15
 
 
@@ -248,6 +252,22 @@ def side_eye(im, pts, facing):
     return ys.min() + y0, ys.max() + y0, front, rear
 
 
+def bridge_bend(A, M, pts, facing, h):
+    """The bridge, eye corner to the nose's tip, scored by its bend against the art's (L1383): each row's signed gap
+    between the two outlines, less a straight line fitted through them (a bridge set back or tipped, which the nose
+    part scores, is taken out), and the BRIDGE_CUT percentile of what is left, so a hump or a dip shows."""
+    ys, gaps = [], []
+    for y in range(int(pts['33'][1]), min(int(pts['4'][1]), A.shape[0] - 1) + 1):
+        xa, xm = np.where(A[y])[0], np.where(M[y])[0]
+        if len(xa) and len(xm):
+            ys.append(y)
+            gaps.append(float(xa.min() - xm.min()) if facing == 'left' else float(xa.max() - xm.max()))
+    if len(ys) < 3:
+        return 0.0
+    left = np.array(gaps) - np.polyval(np.polyfit(ys, gaps, 1), ys)
+    return round(max(0.0, 1 - BRIDGE_K * float(np.percentile(np.abs(left), BRIDGE_CUT)) / h), 3)
+
+
 def profile_parts(art, mod, pts, facing):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
@@ -270,6 +290,8 @@ def profile_parts(art, mod, pts, facing):
             if len(xa) and len(xm):
                 gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+    if '4' in pts:
+        out['bridge'] = bridge_bend(A, M, pts, facing, h)
     ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
     if ea:
         ha, la = ea[1] - ea[0] + 1, abs(ea[3] - ea[2]) + 1
@@ -470,7 +492,7 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
 def main(argv):
     """Runs the search and writes its answers."""
     a = parse(argv)
-    a.tone, a.kept = False, ()
+    a.tone, a.kept, a.laid = False, (), None
     for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()):
         if not os.path.exists(f):
             print('facetune: no file %s' % f)
