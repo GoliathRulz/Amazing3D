@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.25 (2026-12-29)
+
+- Rules from Character Rig Kit commit 9a442a4: 1194 rules.
+  - Make a person: a tune stops once two rounds in a row each gain almost nothing, instead of running on until its
+    step is smallest (`facetune.py`, L1392). A recent run spent 20 minutes on a round that gained 0.001.
+
 ## 1.17.24 (2026-12-29)
 
 - Rules from Character Rig Kit commit c90cc4d: 1193 rules.
