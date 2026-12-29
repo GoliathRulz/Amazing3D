@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const PRESS = 12;
 const OF_HIP = 0.5;
 const OF_TOP = 0.545;
+const OF_ELBOW = 0.66;
 const ELBOW_STANDS = 12;
 
 function open(buf) {
@@ -55,16 +56,19 @@ export function kneeWay(buf) {
   };
   const high = (name) => place(name)[1];
   if (!['leg1_1L', 'leg1_2L', 'leg1_3L', 'leg2_1L'].every((n) => id.has(n))) return { joint: 'none', wrong: [] };
-  const [top, mid, low] = ['leg1_1L', 'leg1_2L', 'leg1_3L'].map(place);
+  const whole = id.has('leg1_4L') && place('leg1_4L')[1] < place('leg1_3L')[1],
+    first = whole ? 2 : 1,
+    folds = new RegExp(`^leg1_${first + 1}\\.?[LR]$`);
+  const [top, mid, low] = [0, 1, 2].map((k) => place(`leg1_${first + k}L`));
   const stands =
     ((Math.atan2(low[2] - mid[2], mid[1] - low[1]) - Math.atan2(mid[2] - top[2], top[1] - mid[1])) * 180) / Math.PI;
-  if (mid[1] >= OF_HIP * high('leg2_1L') || mid[1] >= OF_TOP * top[1] || stands > ELBOW_STANDS)
+  if (mid[1] >= OF_HIP * high('leg2_1L') || mid[1] >= (whole ? OF_ELBOW : OF_TOP) * top[1] || stands > ELBOW_STANDS)
     return { joint: 'elbow', wrong: [] };
   const wrong = [];
   for (const clip of g.animations || []) {
     let least = 0;
     for (const c of clip.channels) {
-      if (c.target.path !== 'rotation' || !/^leg1_2\.?[LR]$/.test(g.nodes[c.target.node]?.name || '')) continue;
+      if (c.target.path !== 'rotation' || !folds.test(g.nodes[c.target.node]?.name || '')) continue;
       for (const q of turns(g, bin, clip.samplers[c.sampler].output)) least = Math.min(least, foldOf(q));
     }
     if (least < -PRESS) wrong.push([clip.name, Math.round(-least)]);
@@ -72,7 +76,7 @@ export function kneeWay(buf) {
   return { joint: 'knee', wrong };
 }
 
-function sample(mid, back, deg, top = 1) {
+function sample(mid, back, deg, top = 1, shoulder = 0) {
   const half = (deg * Math.PI) / 360;
   const bin = Buffer.alloc(40);
   [0, 1, 0, 0, 0, 1, Math.sin(half), 0, 0, Math.cos(half)].forEach((v, i) => bin.writeFloatLE(v, i * 4));
@@ -82,6 +86,11 @@ function sample(mid, back, deg, top = 1) {
     { name: 'leg1_3L', translation: [0, 0.2 - mid, -back] },
     { name: 'leg2_1L', translation: [0, 1, -1] },
   ];
+  if (shoulder) {
+    joints.slice(0, 3).forEach((j, i) => (j.name = `leg1_${i + 2}L`));
+    joints.push({ name: 'leg1_1L', translation: [0, shoulder, 0], children: [0] });
+    joints[0].translation = [0, top - shoulder, 0];
+  }
   const g = {
     nodes: joints,
     accessors: [
@@ -148,6 +157,9 @@ function selfTest() {
     ['a planted knee pressed back a little', sample(0.45, 0, -8), 'knee', 0],
     ['an elbow under the belly', sample(0.6, 0, -80), 'elbow', 0],
     ["a hare's low elbow, standing folded back", sample(0.48, -0.08, -80), 'elbow', 0],
+    ['a leg with a shoulder that folds at the knee', sample(0.38, 0, 80, 0.65, 0.95), 'knee', 0],
+    ['a leg with a shoulder that folds forward', sample(0.38, 0, -80, 0.65, 0.95), 'knee', 1],
+    ['a leg with a shoulder whose knee sits too high', sample(0.48, 0, 80, 0.65, 0.95), 'elbow', 0],
   ];
   let bad = 0;
   for (const [name, bytes, joint, wrong] of cases) {

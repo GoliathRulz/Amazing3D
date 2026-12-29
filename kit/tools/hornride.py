@@ -9,7 +9,8 @@ stretches far, so no other check sees it.
 
 It poses the skin at moments of every move and compares each point with where the head bone alone would put it:
   horn   the slim end of what stands highest between the ears; a round brow or a flat forelock is not judged
-  worn   every loose piece held by the head and its ears, unless one ear alone holds all of it, as it does an ear ring;
+  worn   every loose piece held by the head and its ears, unless one ear alone holds most of it wholly, as it does an ear ring or
+         an ear built as a shell of its own, whose root blends into the head;
          the edge of an eyelid goes with the skin around the eye and is not judged
 A model with no head bone or no ear bones passes: its horn has no ear to follow.
 Exit 0 pass, 1 when a horn or a worn piece moves more than --most millimetres, 2 when the file has no skin.
@@ -76,6 +77,11 @@ def horn(V, at, tall):
     return np.where((along > -0.01 * tall) & (along < LONG * tall) & (wide < SLIM * tall))[0]
 
 
+def ears_own(share):
+    """True when a loose piece is an ear, or hangs from one: most of its points are held wholly by a single ear."""
+    return bool(np.median(share, 0).max() > 0.98)
+
+
 def slide(animal, V, W):
     """The furthest any of these points moves against the head bone: (millimetres, move)."""
     head, best = animal.names.index('head'), (0.0, '')
@@ -110,7 +116,7 @@ def parts_on_head(animal):
             on = np.where(piece == p)[0]
             centre, wide = (V[on].min(0) + V[on].max(0)) / 2, np.ptp(V[on], 0).max()
             lid = wide < 0.1 * tall and any(np.linalg.norm(centre - e) < EYE * tall for e in eyes)
-            if p == main or lid or W[on][:, ears].min(0).max() > 0.98:
+            if p == main or lid or ears_own(W[on][:, ears]):
                 continue
             firm = on[W[on][:, held].sum(1) > 0.98]
             if len(firm) > WORN * len(on):
@@ -147,6 +153,10 @@ def self_test():
     assert not len(horn(brow, at, 1.4)), 'a round brow is no horn'
     two = pieces(np.zeros((6, 3)), np.array([[0, 1, 2], [3, 4, 5]]))
     assert two[0] == two[2] != two[3], 'two loose pieces are told apart'
+    root = np.linspace(0, 1, 5)
+    ear = np.r_[np.c_[root, 0 * root], np.tile([1.0, 0.0], (20, 1))]
+    assert ears_own(ear), 'an ear whose root blends into the head is an ear'
+    assert not ears_own(np.tile([0.6, 0.0], (20, 1))), 'a horn that leans on an ear is no ear'
     print('hornride self-test: ok')
     return 0
 

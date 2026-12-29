@@ -2,6 +2,7 @@ import { track, versionOf, lightsFor } from './tracker.mjs';
 import { armsFile, auditFile, eyesFile, faceFile, fitFile, hindFile } from './artaudit.mjs';
 import { checkFile as legsInBreath } from './forecheck.mjs';
 import { kneeWay, failsKnee } from './kneeway.mjs';
+import { hornSeat, hornFault } from './hornseat.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -721,6 +722,8 @@ function main(argv) {
     const knees = kneeWay(fs.readFileSync(file));
     if (failsKnee(knees, argv.includes('--paw'))) r.fails.push('L1352 the front legs ' + (knees.wrong.length ? 'fold forward' : 'bend at the elbow, not at the knee it shows (--paw for an animal with paws)'));
   }
+  const seat = /\.glb$/i.test(file) ? hornSeat(fs.readFileSync(file)) : { horn: false };
+  if (seat.horn && hornFault(seat)) r.fails.push('L1360 ' + hornFault(seat));
   if (argv.includes('--deliver')) { const au = auditFile(file); r.fails.push(...au.fails); r.info.audit = au.ok ? au.rows + ' rows' : 'fail';
     if (!opts.kind || opts.kind === 'character' || opts.kind === 'creature') r.fails.push(...eyesFile(file), ...faceFile(file), ...fitFile(file));
     if (!opts.kind || opts.kind === 'character') r.fails.push(...armsFile(file));
