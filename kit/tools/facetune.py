@@ -51,7 +51,7 @@ PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
 KEEP_WEIGHT = 3.0
-SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'bridge', 'lips', 'lip fold', 'chin', 'throat')
+SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'bridge', 'lips', 'mouth corner', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
@@ -212,7 +212,12 @@ def lay(a, rdir, idx, art, pts):
         (inv[0, 0], inv[0, 1], off[0], inv[1, 0], inv[1, 1], off[1]),
         resample=Image.BICUBIC,
     )
-    return can, {k: [float(v) for v in place(proj(V[idx[int(k)]]))] for k in ks}
+
+    def at(k):
+        """The body point a mark stands for: most are one face point, a few the middle of two (MODEL_MID)."""
+        return V[[idx[i] for i in MODEL_MID.get(k, (int(k),))]].mean(0)
+
+    return can, {k: [float(v) for v in place(proj(at(k)))] for k in ks}
 
 
 EYE_BOX = (0.30, 0.15, 0.12, 0.10)
@@ -220,7 +225,8 @@ EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
 EYE_DARK_HUE, EYE_DARK_TINT, EYE_BLUE = 0.25, 0.15, 0.85
 EYE_WALK_ROWS, EYE_WALK_CAP, EYE_SKIN_LIGHT, EYE_MIN_PATCH = (0.45, 0.85), 1.1, 0.60, 12
 EYE_DARK_BLUE = 1.1
-LAY_SKIP = ('33',)
+MODEL_MID = {'61': (61, 57)}
+LAY_SKIP = ('33', '61')
 LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
 CHIN_UNDER = 0.08
 BRIDGE_CUT, BRIDGE_K = 90, 6.0
@@ -309,7 +315,7 @@ def bridge_bend(A, M, pts, facing, h):
     return round(max(0.0, 1 - BRIDGE_K * float(np.percentile(np.abs(left), BRIDGE_CUT)) / h), 3)
 
 
-def profile_parts(art, mod, pts, facing):
+def profile_parts(art, mod, pts, facing, mpts=None):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
     outline: each row's front-most point in the art and in the laid model, their mean gap over eye to chin height, so
@@ -331,6 +337,11 @@ def profile_parts(art, mod, pts, facing):
             if len(xa) and len(xm):
                 gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+    if (
+        mpts and '61' in pts and '61' in mpts
+    ):
+        gap = np.hypot(*(np.array(mpts['61']) - pts['61']))
+        out['mouth corner'] = round(max(0.0, 1 - PROFILE_K * float(gap) / h), 3)
     if '4' in pts:
         out['bridge'] = bridge_bend(A, M, pts, facing, h)
     ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
@@ -384,7 +395,7 @@ def score(a, rdir, work, idx, art, pts):
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
     r = json.load(open(rj))
     pp = r.get('points', {})
-    parts = profile_parts(art, mod, pts, a.facing)
+    parts = profile_parts(art, mod, pts, a.facing, mpts)
     tone = tone_gap(art, mod, np.asarray(ig) > 128, a.box)
     res = {
         'tone': tone,
@@ -545,7 +556,8 @@ def main(argv):
     os.makedirs(a.out, exist_ok=True)
     idx = json.load(open(a.fit))['idx']
     art = Image.open(a.art).convert('RGBA')
-    pts = json.load(open(a.marks))['pts']
+    mk = json.load(open(a.marks))
+    pts = {**mk['pts'], **mk.get('extra', {})}
     lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
     dials = dials_of(a.spec) + lights + SIDE_GAZE + EYE_DIALS
     front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}

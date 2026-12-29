@@ -33,7 +33,7 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import label, uniform_filter1d
+from scipy.ndimage import gaussian_filter, label, uniform_filter1d
 
 SHARE = {
     '2': 0.15,
@@ -45,6 +45,7 @@ SHARE_OFF = 0.1
 STEP_END = 1.5
 STEP_FINER = (1.0, 0.75, 0.5)
 FOOT_BACK, FOOT_RUN, FOOT_SLOPE = 0.4, 4, 0.34
+MOUTH_BAND, MOUTH_DARK, MOUTH_REACH = 0.03, 0.82, 0.45
 EYE_BACK, EYE_UP = 0.62, 0.41
 
 
@@ -156,6 +157,40 @@ def eye_corner(path, pts, facing):
     return []
 
 
+def mouth_corner(path, pts, facing):
+    """The mouth's corner in profile (L1401): from the lip line (13) the dark line between the lips is followed back
+    into the face, row by row, its darkest pixel within MOUTH_BAND of the nose tip to chin height kept while it is
+    under MOUTH_DARK of the skin round the mouth; the corner is where it fades (more than a few columns with none), at
+    most MOUTH_REACH back. Returns [x, y], or None when the outline has no lip line."""
+    if not all(k in pts for k in ('13', '4', '152')):
+        return None
+    a = np.asarray(Image.open(path).convert('RGBA')).astype(float)
+    inside = a[..., 3] > 128
+    L = gaussian_filter(a[..., :3].mean(-1), 0.8)
+    (x13, y13), D = pts['13'], pts['152'][1] - pts['4'][1]
+    back = 1 if facing == 'left' else -1
+    y0, y1 = int(y13 - 0.25 * D), int(y13 + 0.25 * D)
+    xs = sorted((int(x13), int(x13 + back * 0.5 * D)))
+    box = (slice(max(y0, 0), y1), slice(max(xs[0], 0), xs[1]))
+    if not inside[box].any():
+        return None
+    skin = float(np.median(L[box][inside[box]]))
+    band = int(MOUTH_BAND * D) + 1
+    x, y, miss, last = x13 + back * 3, float(y13), 0, None
+    while abs(x - x13) < MOUTH_REACH * D and band <= int(y) < a.shape[0] - band and 0 <= int(x) < a.shape[1]:
+        col = L[int(y) - band : int(y) + band + 1, int(x)]
+        j = int(np.argmin(col))
+        if col[j] < MOUTH_DARK * skin and inside[int(y) - band + j, int(x)]:
+            y, miss = 0.7 * y + 0.3 * (int(y) - band + j), 0
+            last = [float(x), float(y)]
+        else:
+            miss += 1
+            if miss > max(2, int(0.01 * D)):
+                break
+        x += back
+    return last
+
+
 def main(argv):
     """Reads the arguments, finds the points and writes them."""
     pos = [x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] != '--facing')]
@@ -172,8 +207,12 @@ def main(argv):
         return 1
     off = pts.pop('off')
     est = eye_corner(pos[0], pts, facing)
+    out = {'pts': pts, 'estimated': est, 'off': off}
+    mc = mouth_corner(pos[0], pts, facing)
+    if mc:
+        out['extra'] = {'61': mc}
     with open(pos[1], 'w', encoding='utf-8') as fo:
-        json.dump({'pts': pts, 'estimated': est, 'off': off}, fo, indent=1)
+        json.dump(out, fo, indent=1)
     if '--sheet' in argv:
         im = Image.open(pos[0]).convert('RGBA')
         d = ImageDraw.Draw(im)

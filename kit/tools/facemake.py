@@ -308,6 +308,9 @@ def step_build(P, w):
     keys = dict(S.get('keys', {}))
     for t in json.load(open(os.path.join(KIT, 'specs', 'face-dials.json')))['targets']:
         keys['tune:' + t] = {'detail': {t: S['detail'].get(t, 0.0) + 1}}
+    dials_spec = json.load(open(os.path.join(KIT, 'specs', 'face-dials.json')))
+    for name, step in dials_spec.get('pairs', {}).items():
+        keys['tune:' + name] = {'detail': {t: S['detail'].get(t, 0.0) + v for t, v in step.items()}}
     keys['tune:fill'] = {'detail': {}}
     keys['tune:lash-lift'] = {'detail': {}}
     keys['tune:eye-front'] = {'detail': {}}
