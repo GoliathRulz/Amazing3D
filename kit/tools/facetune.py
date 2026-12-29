@@ -48,9 +48,9 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
-SIDE_PARTS = ('likeness', 'nose', 'chin')
+SIDE_PARTS = ('likeness', 'nose', 'lips', 'chin')
 PROFILE_K = 4.0
-FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'eyes', 'brows')
+FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'brows')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
@@ -178,13 +178,16 @@ def lay(a, rdir, idx, art, pts):
 
 
 def profile_parts(art, mod, pts, facing):
-    """The nose (eye corner to under the nose) and the chin (lower lip's foot to the chin's foot) scored on their own
+    """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
+    (lower lip's foot to the chin's foot) scored on their own
     outline: each row's front-most point in the art and in the laid model, their mean gap over eye to chin height, so
     a stepped bridge or a chin out of the art's line shows though the whole outline passes (L1342)."""
     A, M = np.asarray(art)[..., 3] > 128, np.asarray(mod)[..., 3] > 128
     h = max(1.0, pts['152'][1] - pts['33'][1])
     out = {}
-    for name, (k0, k1) in (('nose', ('33', '2')), ('chin', ('17', '152'))):
+    for name, (k0, k1) in (('nose', ('33', '2')), ('lips', ('2', '17')), ('chin', ('17', '152'))):
+        if k0 not in pts or k1 not in pts:
+            continue
         gaps = []
         for y in range(int(pts[k0][1]), int(pts[k1][1]) + 1):
             xa, xm = np.where(A[y])[0], np.where(M[y])[0]
@@ -350,7 +353,7 @@ def main(argv):
         best = render(a, [x], work, idx, art, pts)[0]
     top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
-    parts = ', '.join('%s %.3f' % (k, best[k]) for k in ('likeness', 'nose', 'chin') if k in best)
+    parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
     if best['refused']:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)

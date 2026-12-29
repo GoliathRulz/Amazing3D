@@ -42,6 +42,12 @@ PARTS = {
     'eyes': [7, 33, 133, 144, 145, 153, 154, 155, 157, 158, 159, 160, 161, 163, 173, 246, 249, 263, 362, 373, 374, 380],
     'brows': [46, 52, 53, 55, 63, 65, 66, 70, 105, 107, 276, 282, 283, 285, 293, 295, 296, 300, 334, 336],
 }
+LIPS = {
+    'upper lip': ((37, 82), (0, 13), (267, 312)),
+    'lower lip': ((84, 87), (17, 14), (314, 317)),
+    'mouth width': ((61, 291),),
+}
+LIP_DEV = 0.10
 PART_DEV = 0.02
 GAZE_DEV = 0.05
 SKIN_DE = 6.0
@@ -121,6 +127,18 @@ def skin(im, Q):
     return lab(cheeks(im, Q))
 
 
+def lip_sizes(Q):
+    """Each lip measure's mean length, over the face's height from the eye line's middle to the chin's foot."""
+    h = np.linalg.norm((Q[33, :2] + Q[263, :2]) / 2 - Q[CHIN, :2])
+    return {k: float(np.mean([np.linalg.norm(Q[a, :2] - Q[b, :2]) for a, b in pairs])) / h for k, pairs in LIPS.items()}
+
+
+def lips(QA, QR):
+    """The upper lip's height, the lower lip's and the mouth's width, each scored against the art's on its own (L1371)."""
+    a, r = lip_sizes(QA), lip_sizes(QR)
+    return {k: 1 - 0.1 * abs(r[k] - a[k]) / max(a[k], 1e-6) / LIP_DEV for k in LIPS}
+
+
 def parts(QA, QR, ai, ri):
     """Each part's own score, 1 for a perfect match and 0.90 at its limit: the points of each part, the gaze, the
     skin's colour. Shown one by one, never averaged, so a good mouth cannot hide a bad eye."""
@@ -129,6 +147,7 @@ def parts(QA, QR, ai, ri):
     for name, ids in PARTS.items():
         d = np.linalg.norm(QA[ids, :2] - QR[ids, :2], axis=1).mean() / width
         out[name] = 1 - 0.1 * d / PART_DEV
+    out.update(lips(QA, QR))
     g = max(abs(x - y) for x, y in zip(gaze(QA), gaze(QR)))
     out['gaze'] = 1 - 0.1 * g / GAZE_DEV
     out['skin colour'] = 1 - 0.1 * float(np.linalg.norm((skin(ai, QA) - skin(ri, QR)) * (0.5, 1, 1))) / SKIN_DE
