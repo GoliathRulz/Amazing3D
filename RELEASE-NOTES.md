@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.28 (2026-12-29)
+
+- Rules from Character Rig Kit commit 6d3d33e: 1197 rules.
+  - Make a person: the upper lashes lift 0.5 mm at most, so no bare lid shows between lashes and eye from the front
+    (`lashlift.py`, L1396).
+
 ## 1.17.27 (2026-12-29)
 
 - Rules from Character Rig Kit commit cefae36: 1197 rules.
