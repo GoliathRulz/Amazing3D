@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.32 (2026-12-29)
+
+- Rules from Character Rig Kit commit d756483: 1206 rules.
+  - Make a person: the inside of each eye socket is painted the eye white and given a plain material, so a small gap
+    between lid and eye at the outer corner reads as a soft shadow instead of red skin (`facebake.py`,
+    `applyface.py`, L1400).
+
 ## 1.17.31 (2026-12-29)
 
 - Rules from Character Rig Kit commit a0faee0: 1205 rules.
