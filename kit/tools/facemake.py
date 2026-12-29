@@ -301,7 +301,7 @@ def step_fit(P, w):
 
 def step_build(P, w):
     """The fitted spec, with a tune:<target> shape key one step past each dial's fitted weight, built, and tune:fill
-    (L1393) under the chin."""
+    (L1393) under the chin and tune:lash-lift (L1396) on the upper lashes."""
     S = json.load(open(P['spec']))
     F = json.load(open(w('fit.json')))['detail']
     S['detail'] = {**S.get('detail', {}), **F}
@@ -309,6 +309,7 @@ def step_build(P, w):
     for t in json.load(open(os.path.join(KIT, 'specs', 'face-dials.json')))['targets']:
         keys['tune:' + t] = {'detail': {t: S['detail'].get(t, 0.0) + 1}}
     keys['tune:fill'] = {'detail': {}}
+    keys['tune:lash-lift'] = {'detail': {}}
     S['keys'] = keys
     with open(w('spec-t.json'), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)
@@ -319,6 +320,7 @@ def step_build(P, w):
         [P['bpy'], os.path.join(KIT, 'rig', 'throatfill.py'), '--', w('build/rigged.blend'), w('fit.json')],
         'throat fill',
     )
+    must([P['bpy'], os.path.join(KIT, 'rig', 'lashlift.py'), '--', w('build/rigged.blend')], 'lash lift')
 
 
 def beard(P, w):

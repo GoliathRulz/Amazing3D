@@ -1,12 +1,12 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "60b2b5e",
+    "commit": "cefae36",
     "copied": "2026-12-29"
   },
   "rules": {
-    "kept": 1195,
-    "leftOut": 69,
+    "kept": 1197,
+    "leftOut": 70,
     "checklistKept": 23
   },
   "engine": {
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "8acc72d928431f15451e1051c6d67d08ab1cd9e2cf632118161812c85b0c5326",
+    "rules": "1f81fac2c8ab5d3237a51c1657b0556c7a84d06d88bb0f5126eabc56e0a3beff",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "7efac86c4ce2348953000d3ba18921ec1bbb66e1c1f0a95d9b756206b6c9626a",
+    "rules.json": "c857a765f07b866ed438f36389d60fd81719f862cdf698754e940334f51111dc",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "12c6b683a26a5a27bbbb2e8ec10ad5c9ad67cb9b579d664f37e987a7cf538402",
-    "studio/kit-source.js": "c06ba34f73bd20dc01c2295c0f39d7b11a4e48c32c8f7675e7425d56860f765f"
+    "studio/rules.js": "149f57e3ba32c0f8bdefcfd580201d1aa6f9fba15e7ed5a2c30133f9f6795888",
+    "studio/kit-source.js": "c01acde75917bf9d7a07b2ee4adaf16db247df6f91e6d11ba0899d5f9e856e6a"
   }
 }
