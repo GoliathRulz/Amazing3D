@@ -35,7 +35,14 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_closing, binary_fill_holes, distance_transform_edt, gaussian_filter
+from scipy.ndimage import (
+    binary_closing,
+    binary_dilation,
+    binary_fill_holes,
+    binary_opening,
+    distance_transform_edt,
+    gaussian_filter,
+)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
 import mhbody
@@ -57,6 +64,15 @@ MOUTH_KEEP = (0.6, 0.4)
 SIDE_DARK = 0.8
 SIDE_BROW_RED = 0.04
 BROW = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336]
+FEATURE_SOFT = (
+    0.25
+)
+EYE_RIMS = (
+    [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+    [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466],
+)
+LASH_BAND, LASH_STRAND = 0.3, 8.0
+LASH_THICK = 2
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
@@ -198,6 +214,32 @@ def masks(a, art, A, W, H, r):
     return mk, fore, strand, faceok, prot & ~hseg
 
 
+def lash_strands(flat, A):
+    """The art with its lash strands round each eye's opening taken out (the skin round them put in): the build has
+    lashes of its own, and painted ones on the lids doubled them into a dark ring (L1348). A solid eyeliner is kept:
+    only thin strands, much darker than their close surround, are lashes. Returns the art and how many pixels."""
+    H, W = flat.shape[:2]
+    L = flat.mean(-1)
+    band = Image.new('L', (W, H), 0)
+    hole = Image.new('L', (W, H), 0)
+    for rim in EYE_RIMS:
+        P = A[rim]
+        c, wide = P.mean(0), np.linalg.norm(P[0] - P[8])
+        out = [tuple(c + (p - c) * (1 + LASH_BAND * wide / max(np.linalg.norm(p - c), 1e-3))) for p in P]
+        ImageDraw.Draw(band).polygon(out, fill=255)
+        ImageDraw.Draw(hole).polygon([tuple(p) for p in P], fill=255)
+    zone = (np.asarray(band) > 0) & (np.asarray(hole) == 0)
+    dark = zone & (L - gaussian_filter(L, 6) < -LASH_STRAND)
+    solid = binary_dilation(binary_opening(dark, iterations=LASH_THICK), iterations=LASH_THICK + 1)
+    strand = zone & (gaussian_filter((dark & ~solid).astype(np.float32), 0.7) > 0.15) & ~solid
+    keep = (~(dark | strand)).astype(np.float32)
+    wk = gaussian_filter(keep, 3) + 1e-3
+    fill = np.stack([gaussian_filter(flat[..., c] * keep, 3) for c in range(3)], -1) / wk[..., None]
+    out = flat.copy()
+    out[strand] = fill[strand]
+    return out, int(strand.sum())
+
+
 def mirror_good_half(A, L, W, arrays):
     """Mirrors the better lit half of the front face over the other; returns the arrays so mirrored."""
     mx = float((A[168, 0] + A[6, 0] + A[1, 0]) / 3)
@@ -311,6 +353,8 @@ def main(argv):
     zb = depth(tris, V, to_art, lambda p: p[:, 2], W, H)
     r = float(0.12 * abs(A[454, 0] - A[234, 0]))
     flat, sk, L = even_light(art, A, r)
+    flat, nl = lash_strands(flat, A)
+    print('facebake: %d art pixels of lash strands round the eyes taken off the lids' % nl)
     SD, off, s1 = fit.get('side'), fit.get('side_off'), fit.get('s1')
 
     sty = fit.get('side_ty')
@@ -330,6 +374,9 @@ def main(argv):
     sideflat = flat.copy()
     sk = sk & ~strand
     flat, sk, strand, faceok, protok = mirror_good_half(A, L, W, [flat, sk, strand, faceok, protok])
+    pf = np.clip(gaussian_filter(protok.astype(np.float32), FEATURE_SOFT * r) * 2, 0, 1)
+    keepf = 1 - pf
+    mk = np.maximum(mk, 255 * pf)
     skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
     side_skin = np.median(sideflat[skinmask & faceok], 0)
     side_dark = np.zeros(skinmask.shape, bool)
@@ -367,6 +414,7 @@ def main(argv):
             k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
             x, y, b = x[k], y[k], b[k]
             col, wt = np.zeros((len(x), 3)), np.zeros(len(x))
+            ws = np.full(len(x), wsd)
             if wf > 0:
                 qi = np.clip((b @ P).astype(int), 0, [W - 1, H - 1])
                 qy, qx = qi[:, 1], qi[:, 0]
@@ -374,6 +422,7 @@ def main(argv):
                 mw = mk[qy, qx] / 255 * vis * (~strand[qy, qx] | fore[qy, qx]) * (faceok[qy, qx] | protok[qy, qx])
                 col += (mw * wf)[:, None] * flat[qy, qx]
                 wt += mw * wf
+                ws = ws * np.where(vis, keepf[qy, qx], 1)
             if wsd > 0:
                 qi = np.clip((b @ Ps).astype(int), 0, [W - 1, H - 1])
                 qy, qx = qi[:, 1], qi[:, 0]
@@ -382,9 +431,9 @@ def main(argv):
                 vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
                 feat = side_dark[qy, qx] | (inband & redder[qy, qx])
                 sf_ = np.where(feat[:, None], near[qy, qx], sf_)
-                col += (vis * wsd)[:, None] * sf_
-                wt += vis * wsd
-                share[y, x] = np.where(wt > 0, vis * wsd / np.maximum(wt, 1e-9), 0)
+                col += (vis * ws)[:, None] * sf_
+                wt += vis * ws
+                share[y, x] = np.where(wt > 0, vis * ws / np.maximum(wt, 1e-9), 0)
             ok = wt > 0
             tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
             tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / 0.2, 0, 1)

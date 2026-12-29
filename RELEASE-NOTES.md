@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.10 (2026-12-29)
+
+- Rules from Character Rig Kit commit 062aed3: 1173 rules (from 1169).
+  - Make a person: the side picture no longer paints over the front's brows, eyes and mouth, so brow tails and the
+    outer eyeliner are kept (`facebake.py`, L1346); the lash set is picked to match the art's own lashes
+    (`facemake.py`, `specs/lash-styles.json`, L1347); the art's lash strands are not painted on the lids, where they
+    doubled the built lashes into a dark ring (`facebake.py`, L1348).
+  - A horn, crest or helmet must not move against the head bone in any move (`hornride.py`, L1353).
+
 ## 1.17.9 (2026-12-29)
 
 - Rules from Character Rig Kit commit d45014d: 1169 rules (from 1168).
