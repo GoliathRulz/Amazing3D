@@ -1,0 +1,10 @@
+{
+ "about": "Each CC0 lash set's upper lash line darkness against the cheeks (tools/frontcheck.py lash_dark), measured on one built face with the same paint, lash colour #3A2418, light and pose; only the order and spacing matter. tools/facemake.py picks the set nearest the art's own reading (L1347).",
+ "styles": {
+  "mindfront_eyelashes_03": 0.420,
+  "mindfront_eyelashes_01": 0.446,
+  "mindfront_eyelashes_02": 0.470,
+  "mindfront_eyelashes_04": 0.514,
+  "mindfront_eyelashes_05": 0.599
+ }
+}

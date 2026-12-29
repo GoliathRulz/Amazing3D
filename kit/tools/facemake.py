@@ -27,8 +27,9 @@ Writes work_dir/report.json: {"front", "side", "bars", "pass", "owed", "steps"} 
 the gate passes (every front part and the side at the person's fit level, "level" in person.json, LEVEL when
 none), 1 when a step fails, 3 when the face misses a bar or the profile points need hand marks.
 
-A spec with no lashes gets LASHES in the look step, darker than the hair: every real face has them, and a bare lid
-lost the side score's eye line (the first close-up test person).
+A spec with no lashes gets a CC0 lash set in the look step, darker than the hair: every real face has them, and a bare
+lid lost the side score's eye line (the first close-up test person). The set is the one whose lash line reads nearest the
+art's (specs/lash-styles.json, L1347); LASHES when the art's eyes cannot be read.
 Works with: tools/mpmarks.py, tools/hairseg.py, tools/profilemarks.py, tools/facefit.py, rig/human.py,
 rig/tunerender.py, tools/facebake.py, tools/hairspot.py, tools/irispaint.py, rig/applyface.py, tools/facetune.py,
 tools/frontcheck.py.
@@ -146,6 +147,21 @@ def step_marks(P, w):
     Image.fromarray(np.dstack([im, keep])).save(w('side.png'))
 
 
+def lash_style(art, marks):
+    """The CC0 lash set whose lash line reads nearest the art's own (specs/lash-styles.json), and the art's reading;
+    LASHES when the art's points have no eyes to read. Fine light lashes had the heaviest set, a dark fringe the
+    art lacks (L1347)."""
+    import frontcheck as F
+
+    table = json.load(open(os.path.join(KIT, 'specs', 'lash-styles.json')))['styles']
+    pl = F.place(marks)
+    if not pl:
+        return LASHES, None
+    s, corner, pts = pl
+    seen = F.lash_dark(F.cut(Image.open(art).convert('RGB'), s, corner), F.moved(pts, s, corner))
+    return min(table, key=lambda k: abs(table[k] - seen)), round(seen, 3)
+
+
 def step_look(P, w):
     """What the spec leaves to the art ("auto"): the hair's style and colour from the hair masks, the skin tone from the
     cheek; the person's README (P["readme"]) gives gender and age. Writes look.json, the spec every later step uses."""
@@ -202,8 +218,9 @@ def step_look(P, w):
             hst['colour'] = hair_hex
     if not S.get('lashes'):
         dark = '#%02X%02X%02X' % tuple(int(hair_hex[i : i + 2], 16) * 2 // 5 for i in (1, 3, 5)) if hair_hex else None
-        S['lashes'] = {'style': LASHES, 'colour': dark or '#1E1410'}
-        print('facemake: look: lashes %s, %s' % (LASHES, S['lashes']['colour']))
+        style, seen = lash_style(P['front']['art'], w('art-marks.json'))
+        S['lashes'] = {'style': style, 'colour': dark or '#1E1410'}
+        print('facemake: look: lashes %s (the art reads %s), %s' % (style, seen, S['lashes']['colour']))
     if S.get('skin_tone') == 'auto' and S.get('skin_tones'):
         q = 0.25 * (A[1, 0] - A[234, 0])
         cheek = np.median(
