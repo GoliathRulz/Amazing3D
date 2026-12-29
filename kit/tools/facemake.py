@@ -2,7 +2,7 @@
 face gate (L1315): every step of the face route in order, each step's answer kept so a rerun starts where the last
 stopped, and a report that says what passed and what is owed.
 
-    python3 tools/facemake.py <person.json> <work_dir> [--from step] [--rounds 4] [--no-tune]
+    python3 tools/facemake.py <person.json> <work_dir> [--from step] [--rounds n, the level's most] [--no-tune]
 
 person.json: {"spec": the base spec (rig/human.py: gender, age, skin, hair, lashes; "auto" for the hair's style or
 colour, or the skin tone, reads them from the art), or {"female": spec, "male": spec} picked by "readme" (the
@@ -47,7 +47,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fitlevel import bar as level_bar
+from fitlevel import bar as level_bar, rounds as level_rounds
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS = [
@@ -553,7 +553,7 @@ def main(argv):
         if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--from', '--rounds'))
     ]
     if len(pos) != 2:
-        print('usage: facemake.py <person.json> <work_dir> [--from step] [--rounds 4] [--no-tune]')
+        print('usage: facemake.py <person.json> <work_dir> [--from step] [--rounds n] [--no-tune]')
         return 1
     P = json.load(open(pos[0]))
     work = os.path.abspath(pos[1])
@@ -572,7 +572,9 @@ def main(argv):
     }
     done.update(build='build/rigged.blend', paint='build/painted.blend', pose='pose.json', tune='tune/best.json')
     start = STEPS.index(argv[argv.index('--from') + 1]) if '--from' in argv else 0
-    rounds = argv[argv.index('--rounds') + 1] if '--rounds' in argv else '4'
+    rounds = (
+        argv[argv.index('--rounds') + 1] if '--rounds' in argv else str(level_rounds(P.get('level', LEVEL)))
+    )
     P['bar'] = level_bar(P.get('level', LEVEL))
     rep = {
         'level': P.get('level', LEVEL),

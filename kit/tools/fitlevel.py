@@ -4,7 +4,7 @@ to go above it while a round still gains.
 
     python3 tools/fitlevel.py [level]      prints the level's bar (the default level's with no name); exit 2 on a bad name
 
-Flow: bar() reads the file and returns the named level's number; main() prints it.
+Flow: bar() reads the file and returns the named level's number, rounds() its most tuning rounds; main() prints the bar.
 Works with: tools/facemake.py (a person's "level", realistic when not given), tools/frontcheck.py and tools/facelike.py
 (--level in place of --bar).
 """
@@ -22,6 +22,12 @@ def bar(level=None):
     """The bar of a level by name (the file's default with None); raises KeyError for a name it does not know."""
     d = json.load(open(LEVELS))
     return float(d['levels'][level or d['default']])
+
+
+def rounds(level=None):
+    """The most tuning rounds a face gets at a level (L1410), 4 for a level the file gives none."""
+    d = json.load(open(LEVELS))
+    return int(d.get('rounds', {}).get(level or d['default'], 4))
 
 
 def main(argv):
