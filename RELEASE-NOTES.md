@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.20 (2026-12-29)
+
+- Rules from Character Rig Kit commit b17e54c: 1185 rules.
+  - Make a person: a part that passes is kept, so the tune no longer gives it away for the others (`facetune.py`,
+    L1381), and a saved head carries its own face, iris and hair pictures, so the next person's run never changes
+    it (`applyface.py`, `skintone.py`, `eyegaze.py`, L1382).
+
 ## 1.17.19 (2026-12-29)
 
 - Rules from Character Rig Kit commit e9fe9bc: 1183 rules.

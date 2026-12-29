@@ -120,6 +120,9 @@ def main(argv):
         src = os.path.join(os.path.dirname(blend), f)
         if os.path.exists(src):
             shutil.copy(src, os.path.join(out, f))
+    for im_ in bpy.data.images:
+        if im_.source == 'FILE' and not im_.packed_file and os.path.exists(bpy.path.abspath(im_.filepath)):
+            im_.pack()
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.path.join(out, 'painted.blend')), relative_remap=False)
     with open(os.path.join(out, 'tone.json'), 'w', encoding='utf-8') as fo:
         json.dump({'gain': gain.round(4).tolist(), 'lashes': lashes}, fo, indent=1)
