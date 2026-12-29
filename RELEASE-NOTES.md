@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.24 (2026-12-29)
+
+- Rules from Character Rig Kit commit c90cc4d: 1193 rules.
+  - Make a person: a painted eye has no shine, so its pupil renders black and the iris shows its own colour
+    (`applyface.py`, L1391).
+
 ## 1.17.23 (2026-12-29)
 
 - Rules from Character Rig Kit commit 9d60fa0: 1192 rules.

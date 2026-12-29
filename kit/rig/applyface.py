@@ -8,7 +8,7 @@ face.png is tools/facebake.py's paint with face.png.json ({"skin": [r, g, b]}) b
 tools/irispaint.py's texture.
 Flow: open the blend; on every material named skin*, the paint's colour and alpha mix over the base skin colour into
 the principled shader's base colour (any old link there removed); on every material named eyes*, each image node takes
-the new iris picture; save as out.blend.
+the new iris picture and loses its shine (L1391); save as out.blend.
 
 Works with: tools/facebake.py, tools/irispaint.py, rig/human.py (builds the blend), rig/tunerender.py (renders it).
 """
@@ -18,6 +18,8 @@ import os
 import sys
 
 import bpy
+
+EYE_SHINE = 0.0
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, tex, out = a[:3]
@@ -59,6 +61,9 @@ for m in bpy.data.materials:
             if n.type == 'TEX_IMAGE':
                 n.image = bpy.data.images.load(eye)
                 print('applyface: iris picture on', m.name)
+        for n in nt.nodes:
+            if n.type == 'BSDF_PRINCIPLED':
+                n.inputs['Specular IOR Level'].default_value = EYE_SHINE
 for im_ in bpy.data.images:
     if im_.source == 'FILE' and not im_.packed_file and os.path.exists(bpy.path.abspath(im_.filepath)):
         im_.pack()
