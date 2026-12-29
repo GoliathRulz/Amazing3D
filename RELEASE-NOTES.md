@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.37 (2026-12-29)
+
+- Rules from Character Rig Kit commit 94e32d2: 1214 rules.
+  - Make a person: the side light is chosen by its tone and likeness, never by the side eye's reading, and a lower
+    light is tried too; its first looks render only the side, so the search is no slower (`facetune.py`, L1408,
+    L1409).
+
 ## 1.17.36 (2026-12-29)
 
 - Rules from Character Rig Kit commit 5141878: 1213 rules.

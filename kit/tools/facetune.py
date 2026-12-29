@@ -70,6 +70,8 @@ FINE_DIALS = {
 }
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
+LIGHT_TILTS = (0.714, 0.4)
+LIGHT_BLIND = ('eye', 'eye place')
 TONE_GRID, TONE_CELL = 4, 200
 LEARN_RUNS = 3
 LEARN_TOP = 24
@@ -489,6 +491,8 @@ def render(a, sets, work, idx, art, pts):
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
         held = {k: r[k] for k in SIDE_PARTS if k in r} or {'side': r['score']}
+        if a.tone:
+            held = {k: v for k, v in held.items() if k not in LIGHT_BLIND} or {'side': r['score']}
         skin = 0.0
         if a.front:
             r['side'] = r['score']
@@ -581,10 +585,17 @@ def main(argv):
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
     if lights:
         a.tone = True
-        looks = [x] + [{**x, 'light:yaw': yw, 'light:fill': fl} for yw in LIGHT_YAWS for fl in LIGHT_FILLS]
+        looks = [x] + [
+            {**x, 'light:yaw': yw, 'light:fill': fl, 'light:tilt': tl}
+            for tl in LIGHT_TILTS
+            for yw in LIGHT_YAWS
+            for fl in LIGHT_FILLS
+        ]
+        front, a.front = a.front, False
         res = render(a, looks, work, idx, art, pts)
-        i = max(range(len(looks)), key=lambda j: res[j]['value'])
-        x, best = looks[i], res[i]
+        a.front = front
+        x = looks[max(range(len(looks)), key=lambda j: res[j]['value'])]
+        best = render(a, [x], work, idx, art, pts)[0]
         for rnd in range(LIGHT_ROUNDS):
             x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
             step = step if moved else round(step / 2, 3)
