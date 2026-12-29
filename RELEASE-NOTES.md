@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.27 (2026-12-29)
+
+- Rules from Character Rig Kit commit cefae36: 1197 rules.
+  - Make a person: the light is picked by the face's own scores as well as its lightness, so it no longer costs the
+    face (`facetune.py`, L1394); the eyeballs can come forward up to 0.5 mm (`tunerender.py`, `facetune.py`, L1395)
+    and the upper lashes can lift up to 1 mm (`lashlift.py`, `facemake.py`, L1396), so a side eye opens like the
+    art's.
+
 ## 1.17.26 (2026-12-29)
 
 - Rules from Character Rig Kit commit 60b2b5e: 1195 rules.

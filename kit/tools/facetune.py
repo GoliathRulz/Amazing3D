@@ -59,6 +59,7 @@ LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SIDE_GAZE = ['side:gaze-in']
+EYE_DIALS = ['eye:forward']
 SMALLEST = 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
 FINE_DIALS = {'tune:neck/neck-trans-backward': 0.25, 'tune:fill': 0.5}
@@ -485,7 +486,7 @@ def render(a, sets, work, idx, art, pts):
         r['refused'] = refused(r)
         r['value'] = -r['short'] - r['refused']
         if a.tone:
-            r['value'] = -r.get('tone', 1.0) - (max(0.0, a.bar - skin) if a.front else 0.0)
+            r['value'] += -r.get('tone', 1.0) - (max(0.0, a.bar - skin) if a.front else 0.0)
         out.append(r)
     return out
 
@@ -546,7 +547,7 @@ def main(argv):
     art = Image.open(a.art).convert('RGBA')
     pts = json.load(open(a.marks))['pts']
     lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
-    dials = dials_of(a.spec) + lights + SIDE_GAZE
+    dials = dials_of(a.spec) + lights + SIDE_GAZE + EYE_DIALS
     front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
     x = one_end({**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})})
     work = os.path.join(a.out, 'work')
