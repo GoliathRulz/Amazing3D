@@ -71,8 +71,13 @@ EYE_RIMS = (
     [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
     [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466],
 )
-LASH_BAND, LASH_STRAND = 0.3, 8.0
+LASH_BAND, LASH_STRAND = 0.45, 8.0
 LASH_THICK = 2
+LINER_BAND = (
+    0.15
+)
+EYE_GUARD = 0.45
+FAINT_WEIGHT = 0.01
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
@@ -195,12 +200,19 @@ def masks(a, art, A, W, H, r):
     for grp in KEEP_RINGS:
         c_ = A[grp].mean(0)
         dp.polygon([tuple(c_ + (p_ - c_) * 1.6) for p_ in A[grp]], fill=255)
+    for rim in EYE_RIMS:
+        P = A[rim]
+        c_, wide = P.mean(0), np.linalg.norm(P[0] - P[8])
+        dp.polygon(
+            [tuple(c_ + (p_ - c_) * (1 + EYE_GUARD * wide / max(np.linalg.norm(p_ - c_), 1e-3))) for p_ in P], fill=255
+        )
     prot = np.asarray(prot) > 0
     if a.hairseg:
         z = np.load(a.hairseg)
         gw = max(2.0, 0.012 * fh)
         hseg = gaussian_filter((np.squeeze(z['hair']).astype(np.float32) > 0.25).astype(np.float32), gw) > 0.08
         print('facebake: %d art pixels of hair kept off the skin (grown %.1f px)' % (int(hseg.sum()), gw))
+        strand &= gaussian_filter(hseg.astype(np.float32), NEAR_HAIR * fh) > 0.02
         strand |= hseg
         faceok = (np.squeeze(z['face']).astype(np.float32) > 0.5) & ~hseg
         faceok = gaussian_filter(faceok.astype(np.float32), max(2.0, 0.03 * fh)) > 0.9
@@ -222,15 +234,19 @@ def lash_strands(flat, A):
     L = flat.mean(-1)
     band = Image.new('L', (W, H), 0)
     hole = Image.new('L', (W, H), 0)
+    liner = Image.new('L', (W, H), 0)
     for rim in EYE_RIMS:
         P = A[rim]
         c, wide = P.mean(0), np.linalg.norm(P[0] - P[8])
         out = [tuple(c + (p - c) * (1 + LASH_BAND * wide / max(np.linalg.norm(p - c), 1e-3))) for p in P]
         ImageDraw.Draw(band).polygon(out, fill=255)
+        near_ = [tuple(c + (p - c) * (1 + LINER_BAND * wide / max(np.linalg.norm(p - c), 1e-3))) for p in P]
+        ImageDraw.Draw(liner).polygon(near_, fill=255)
         ImageDraw.Draw(hole).polygon([tuple(p) for p in P], fill=255)
     zone = (np.asarray(band) > 0) & (np.asarray(hole) == 0)
     dark = zone & (L - gaussian_filter(L, 6) < -LASH_STRAND)
     solid = binary_dilation(binary_opening(dark, iterations=LASH_THICK), iterations=LASH_THICK + 1)
+    solid &= np.asarray(liner) > 0
     strand = zone & (gaussian_filter((dark & ~solid).astype(np.float32), 0.7) > 0.15) & ~solid
     keep = (~(dark | strand)).astype(np.float32)
     wk = gaussian_filter(keep, 3) + 1e-3
@@ -436,7 +452,7 @@ def main(argv):
                 share[y, x] = np.where(wt > 0, vis * ws / np.maximum(wt, 1e-9), 0)
             ok = wt > 0
             tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
-            tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / 0.2, 0, 1)
+            tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / FAINT_WEIGHT, 0, 1)
 
         raster(U, put)
     if SD:

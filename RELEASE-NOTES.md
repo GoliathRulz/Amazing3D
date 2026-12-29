@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.29 (2026-12-29)
+
+- Rules from Character Rig Kit commit 69d20eb: 1198 rules.
+  - Make a person: faint front art (brow tails, lids at a glancing angle) is painted instead of blurred over, the
+    red-strand rule works only near the hair, each eye's opening is guarded, and only an eyeliner on the rim is kept
+    (`facebake.py`, L1397).
+
 ## 1.17.28 (2026-12-29)
 
 - Rules from Character Rig Kit commit 6d3d33e: 1197 rules.
