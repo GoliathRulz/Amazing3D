@@ -106,7 +106,11 @@ for i, d in enumerate(json.load(open(sets))):
         if o.type == 'MESH' and o.data.shape_keys:
             for k in o.data.shape_keys.key_blocks:
                 if k.name.startswith('tune:') or k.name in PZ:
+                    k.slider_max = max(1.0, vals.get(k.name, 0.0))
                     k.value = vals.get(k.name, 0.0)
+    missing = sorted(n for n in d if n.startswith('tune:') and n not in KB)
+    if missing:
+        print('tunerender: set %d asks for dials the head does not carry: %s' % (i, ', '.join(missing)))
     dd = os.path.join(out, str(i))
     os.makedirs(dd, exist_ok=True)
     sc.render.filepath = os.path.join(dd, tag + '.png')

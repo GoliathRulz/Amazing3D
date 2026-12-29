@@ -43,6 +43,8 @@
   "mouth/mouth-scale-depth-incr",
   "mouth/mouth-trans-backward",
   "mouth/mouth-trans-forward",
+  "mouth/mouth-trans-down",
+  "mouth/mouth-trans-up",
   "mouth/mouth-upperlip-height-decr",
   "mouth/mouth-upperlip-height-incr",
   "mouth/mouth-upperlip-volume-decr",

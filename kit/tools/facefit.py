@@ -53,6 +53,7 @@ LEFT_OUT = (
     'r-eye',
     'r-cheek',
 )
+FIT_CAPS = {'nose/nose-volume-decr': 0.5}
 OVAL = [
     10,
     338,
@@ -266,7 +267,7 @@ def fit(a):
     pairs = pair_rows(names, n)
     if pairs and a.pair:
         reg = np.r_[reg, np.c_[np.array(pairs) * a.pair, np.zeros((len(pairs), 3))]]
-    lo, hi = np.r_[np.zeros(n), [-np.inf] * 3], np.r_[np.ones(n), [np.inf] * 3]
+    lo, hi = np.r_[np.zeros(n), [-np.inf] * 3], np.r_[[FIT_CAPS.get(nm, 1.0) for nm in names], [np.inf] * 3]
     base = lsq_linear(A[:, n:], b, method='bvls')
     base_err = np.sqrt(np.mean((A[:, n:] @ base.x - b) ** 2))
     side = None
@@ -286,6 +287,13 @@ def fit(a):
             W, reg = np.r_[W0, nw], reg0
             first = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls').x
     r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
+    for nm in FIT_CAPS:
+        j, k = (names.index(x) if x in names else None for x in (nm, nm.replace('-decr', '-incr')))
+        if j is not None and k is not None and min(r.x[j], r.x[k]) > SMALL:
+            net = r.x[j] - r.x[k]
+            lo[j], lo[k] = min(max(net, 0.0), FIT_CAPS[nm]), max(-net, 0.0)
+            hi[j], hi[k] = lo[j] + 1e-9, lo[k] + 1e-9
+            r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
     err = np.sqrt(np.mean(((A @ r.x - b) / W) ** 2))
     ipd = np.linalg.norm(Vb[body.group('helper-l-eye')].mean(0) - Vb[body.group('helper-r-eye')].mean(0))
     detail = {k: round(float(v), 3) for k, v in zip(names, r.x[:n]) if v > SMALL and not k.startswith('expr:')}

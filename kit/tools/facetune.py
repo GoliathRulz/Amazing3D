@@ -62,7 +62,12 @@ SIDE_GAZE = ['side:gaze-in']
 EYE_DIALS = ['eye:forward']
 SMALLEST = 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
-FINE_DIALS = {'tune:neck/neck-trans-backward': 0.25, 'tune:fill': 0.5}
+FINE_DIALS = {
+    'tune:neck/neck-trans-backward': 0.25,
+    'tune:fill': 0.5,
+    'tune:mouth/mouth-trans-down': 0.15,
+    'tune:mouth/mouth-trans-up': 0.15,
+}
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
 TONE_GRID, TONE_CELL = 4, 200
