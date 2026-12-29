@@ -486,15 +486,36 @@ def step_tone(P, w):
         os.rename(tmp, w('toned'))
 
 
+def side_check(P, w):
+    """The finished head scored from the side (L1386): tools/facetune.py with no rounds on the toned and gazed head,
+    at the tune's best dials and light and laid by the tune's own fit, so what the gaze and tone steps changed in
+    profile is seen. Returns its score, or None for a tune with no saved fit (an older one)."""
+    if not os.path.exists(w('tune/laid.json')):
+        return None
+    pts = json.load(open(w('side-marks.json')))['pts']
+    box, _ = side_box(pts, Image.open(w('side.png')).size, P['side']['facing'])
+    cmd = [sys.executable, tool('facetune.py'), w('spec-t.json'), blend_of(w), w('side.png'), w('side-marks.json')]
+    cmd += [w('fit.json'), w('gate-side'), '--box', ','.join('%.3f' % v for v in box), '--facing', P['side']['facing']]
+    cmd += ['--hair', w('side-hair.png'), '--pose', w('pose.json'), '--rounds', '0', '--python', P['bpy']]
+    cmd += ['--bar', str(P['bar']), '--start', w('tune/best.json'), '--laid', w('tune/laid.json')]
+    if P['side']['facing'] == 'right':
+        cmd += ['--tag', 'left', '--yaw', '270']
+    shutil.rmtree(w('gate-side'), ignore_errors=True)
+    must(cmd, 'side check', ok=(0, 2))
+    return json.load(open(w('gate-side/tune.json')))[-1]['score']
+
+
 def step_gate(P, w):
-    """The gate: every front part (tools/frontcheck.py) and the side from the tuner. Returns the worst front part, the
-    side score and the parts."""
+    """The gate: every front part (tools/frontcheck.py) on the finished head, and its side (side_check, L1386; the
+    tuner's last row for an older tune). Returns the worst front part, the side score and the parts."""
     parts = front_check(P, w, blend_of(w), w('gate'))
     shutil.rmtree(w('front'), ignore_errors=True)
     shutil.copytree(w('gate/check'), w('front'))
-    rounds = json.load(open(w('tune/tune.json')))
-    rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
-    side = rows[-1].get('side', rows[-1]['score'])
+    side = side_check(P, w)
+    if side is None:
+        rounds = json.load(open(w('tune/tune.json')))
+        rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
+        side = rows[-1].get('side', rows[-1]['score'])
     shown = gate_scores(parts)
     return min(shown.values()), side, shown
 
