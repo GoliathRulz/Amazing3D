@@ -300,18 +300,24 @@ def step_fit(P, w):
 
 
 def step_build(P, w):
-    """The fitted spec, with a tune:<target> shape key one step past each dial's fitted weight, built."""
+    """The fitted spec, with a tune:<target> shape key one step past each dial's fitted weight, built, and tune:fill
+    (L1393) under the chin."""
     S = json.load(open(P['spec']))
     F = json.load(open(w('fit.json')))['detail']
     S['detail'] = {**S.get('detail', {}), **F}
     keys = dict(S.get('keys', {}))
     for t in json.load(open(os.path.join(KIT, 'specs', 'face-dials.json')))['targets']:
         keys['tune:' + t] = {'detail': {t: S['detail'].get(t, 0.0) + 1}}
+    keys['tune:fill'] = {'detail': {}}
     S['keys'] = keys
     with open(w('spec-t.json'), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)
     must(
         [P['bpy'], 'human.py', '--', w('spec-t.json'), w('build'), '--views', ''], 'build', cwd=os.path.join(KIT, 'rig')
+    )
+    must(
+        [P['bpy'], os.path.join(KIT, 'rig', 'throatfill.py'), '--', w('build/rigged.blend'), w('fit.json')],
+        'throat fill',
     )
 
 

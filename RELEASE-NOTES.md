@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.26 (2026-12-29)
+
+- Rules from Character Rig Kit commit 60b2b5e: 1195 rules.
+  - Make a person: the tune can fill the throat under the chin without widening the jaw (`throatfill.py`,
+    `facemake.py`, `facetune.py`, L1393), and a round no longer retries every dial right after one that tried them
+    all, which cost one run 16 minutes.
+
 ## 1.17.25 (2026-12-29)
 
 - Rules from Character Rig Kit commit 9a442a4: 1194 rules.
