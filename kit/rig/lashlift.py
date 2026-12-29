@@ -17,7 +17,7 @@ import sys
 import bpy
 import numpy as np
 
-LIFT = 0.001
+LIFT = 0.0005
 
 
 def strands(me):
