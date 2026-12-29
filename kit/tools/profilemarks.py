@@ -16,8 +16,9 @@ point off is walked again with each STEP_FINER step and the first with no point 
 lip, the lip line, the lower lip, the fold under it, the chin. 152 is the first row past the chin where the outline
 turns back faster than 45 degrees, searched 0.85 to 1.2 of the chin height that the lip line gives (SHARE). 2 is where
 the nose's underside has gone 70% of the way back; 17 where the lower lip has gone a quarter of the way back to the
-fold. 33 lies inside the outline, so it is placed by the face's own proportions (EYE_BACK and EYE_UP of the nose tip to
-chin height) and listed as estimated: give it a low weight. Measured on three hand-marked profiles (12-26): the outline
+fold. 33 lies inside the outline: it is the back of the art's eye opening at mid height, found round a first guess from
+the face's own proportions (EYE_BACK and EYE_UP of the nose tip to chin height, L1398); when no opening is found the
+guess is kept and listed as estimated: give it a low weight. Measured on three hand-marked profiles (12-26): the outline
 points within 6% of the nose-to-chin distance on two of them; on the third, small and with thin lips, the lips were off
 by up to 11%. Each point is then held to the proportions of a face (SHARE): one further than SHARE_OFF from its share is
 listed under "off" and the tool exits 3, so a beard or hair that misleads the outline asks for hand marks instead of
@@ -139,6 +140,22 @@ def find_at(path, facing, step):
     return pts
 
 
+def eye_corner(path, pts, facing):
+    """Moves 33 onto the art's own eye (L1398): the proportions' guess sat 1.5 to 8.8 mm low on three ladies and the
+    fit, weighting it, set the model's side eye and brow low by as much. The side eye's opening (tools/facetune.py
+    side_eye), looked for round the guess, gives its back edge at mid height. Returns the marks still estimated: none
+    when the opening is found, ['33'] (the guess kept) when it is not."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import facetune
+
+    box = facetune.side_eye(Image.open(path).convert('RGBA'), pts, facing)
+    if box is None:
+        return ['33']
+    top, foot, _front, rear = box
+    pts['33'] = [float(rear), float(0.5 * (top + foot))]
+    return []
+
+
 def main(argv):
     """Reads the arguments, finds the points and writes them."""
     pos = [x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] != '--facing')]
@@ -154,8 +171,9 @@ def main(argv):
         print('profilemarks: %s has no figure (no clear ground round a profile)' % pos[0])
         return 1
     off = pts.pop('off')
+    est = eye_corner(pos[0], pts, facing)
     with open(pos[1], 'w', encoding='utf-8') as fo:
-        json.dump({'pts': pts, 'estimated': ['33'], 'off': off}, fo, indent=1)
+        json.dump({'pts': pts, 'estimated': est, 'off': off}, fo, indent=1)
     if '--sheet' in argv:
         im = Image.open(pos[0]).convert('RGBA')
         d = ImageDraw.Draw(im)
