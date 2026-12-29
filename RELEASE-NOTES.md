@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.33 (2026-12-29)
+
+- Rules from Character Rig Kit commit 88b5200: 1207 rules.
+  - Make a person: the side view's mouth corner is found on the art and scored against the model's, and a new tune
+    dial moves the corner back without pushing the lips out (`profilemarks.py`, `facetune.py`, `face-dials.json`,
+    L1401).
+
 ## 1.17.32 (2026-12-29)
 
 - Rules from Character Rig Kit commit d756483: 1206 rules.

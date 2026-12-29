@@ -1,5 +1,7 @@
 {
  "about": "The face tuner's dials (tools/facemake.py): MakeHuman face targets that change a profile, each built as a shape key tune:<target> one full step past the fitted weight (L1315). The front dials (cheeks, head shape, jaw, the widths of mouth and nose) came with the front tune (L1324): the side dials alone cannot move a face's front. The neck's place came with the chin fix (L1378): a throat set back makes a chin jut. The fullness under the chin is not a target: rig/throatfill.py's tune:fill keeps head fat's offsets under the chin only (L1393).",
+ "pairs_about": "The dials that move targets together, built as tune:<name> one step of each past its fitted weight (L1401): the side mouth corner sat 5 to 7% of eye to chin height too far forward on two ladies; mouth-scale-depth-incr moves it back but pushes the lips out, and with a third of mouth-trans-backward the lips hold.",
+ "pairs": {"mouth-depth": {"mouth/mouth-scale-depth-incr": 1.0, "mouth/mouth-trans-backward": 0.3}},
  "targets": [
   "chin/chin-height-decr",
   "chin/chin-height-incr",
