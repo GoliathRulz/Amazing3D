@@ -78,6 +78,8 @@ LINER_BAND = (
 )
 EYE_GUARD = 0.45
 FAINT_WEIGHT = 0.01
+SOCKET_SEED = (0.129, 0.590)
+SOCKET = np.array([205, 196, 190.0])
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
@@ -462,10 +464,66 @@ def main(argv):
     SKIN = fill_and_ease(tex, N, a.tone)
     if not a.hairmesh:
         scalp(tex, art, flat, sk, A, V, le, alltris, T, N)
+    paint_socket(tex, skin_tris(spec['data'])[0], T, V, N)
     Image.fromarray(tex.astype(np.uint8), 'RGBA').save(a.out)
     json.dump({'skin': [round(float(x)) for x in SKIN]}, open(a.out + '.json', 'w'))
     print('facebake: wrote %s, base skin %s' % (a.out, SKIN.round()))
     return 0
+
+
+def socket_tris(tris, T, V):
+    """The triangles of both eye sockets' inside walls: the UV island holding SOCKET_SEED, flooded through shared UV
+    points, and the island of the triangles made of the mirror (x to -x) of its points."""
+    by_uv = {}
+    for i, (_v, t) in enumerate(tris):
+        for q in t:
+            by_uv.setdefault(q, []).append(i)
+
+    def flood(start):
+        """Every triangle reached from start through shared UV points."""
+        seen, todo = set(start), list(start)
+        while todo:
+            for q in tris[todo.pop()][1]:
+                for j in by_uv[q]:
+                    if j not in seen:
+                        seen.add(j)
+                        todo.append(j)
+        return seen
+
+    p = np.array(SOCKET_SEED)
+    seed = []
+    for i, (_v, t) in enumerate(tris):
+        a_, b_, c_ = T[t]
+        m = np.array([b_ - a_, c_ - a_]).T
+        if abs(np.linalg.det(m)) > 1e-15:
+            u, w = np.linalg.solve(m, p - a_)
+            if u >= 0 and w >= 0 and u + w <= 1:
+                seed = [i]
+                break
+    if not seed:
+        return set()
+    one = flood(seed)
+    pts = {x for i in one for x in tris[i][0]}
+    mirror = {int(np.argmin(((V - V[x] * [-1, 1, 1]) ** 2).sum(1))) for x in pts}
+    other = [i for i, (v, _t) in enumerate(tris) if i not in one and all(x in mirror for x in v)]
+    return one | (flood(other[:1]) if other else set())
+
+
+def paint_socket(tex, tris, T, V, N):
+    """Paints both sockets' inside walls SOCKET, fully (L1400)."""
+    hit = socket_tris(tris, T, V)
+    for i in hit:
+        U = T[tris[i][1]] * [N, N]
+        U[:, 1] = N - U[:, 1]
+
+        def put(x, y, b):
+            """Sets the socket wall to SOCKET, fully opaque."""
+            k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
+            tex[y[k], x[k], :3] = SOCKET
+            tex[y[k], x[k], 3] = 255
+
+        raster(U, put)
+    print('facebake: %d socket triangles painted' % len(hit))
 
 
 def scalp(tex, art, flat, sk, A, V, le, alltris, T, N):

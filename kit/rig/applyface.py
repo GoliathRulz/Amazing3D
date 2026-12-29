@@ -18,8 +18,11 @@ import os
 import sys
 
 import bpy
+import numpy as np
 
 EYE_SHINE = 0.0
+SOCKET_SEED = (0.129, 0.590)
+SOCKET = (205, 196, 190)
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, tex, out = a[:3]
@@ -64,6 +67,62 @@ for m in bpy.data.materials:
         for n in nt.nodes:
             if n.type == 'BSDF_PRINCIPLED':
                 n.inputs['Specular IOR Level'].default_value = EYE_SHINE
+
+
+def socket_faces(me):
+    """The body's polygons of both eye sockets' inside walls: the UV island holding SOCKET_SEED (flooded through
+    shared UV points) and the polygons made of the x-mirror of its points."""
+    uv = me.uv_layers.active.data
+    by_key, corner = {}, []
+    for p in me.polygons:
+        ks = [tuple(np.round(uv[li].uv, 5)) for li in p.loop_indices]
+        corner.append(ks)
+        for k in ks:
+            by_key.setdefault(k, []).append(p.index)
+    seed = None
+    for p in me.polygons:
+        q = np.array([uv[li].uv for li in p.loop_indices])
+        if (q.min(0) <= SOCKET_SEED).all() and (q.max(0) >= SOCKET_SEED).all():
+            seed = p.index
+            break
+    if seed is None:
+        return set()
+
+    def flood(start):
+        """Every polygon reached from start through shared UV points."""
+        seen, todo = {start}, [start]
+        while todo:
+            for k in corner[todo.pop()]:
+                for j in by_key[k]:
+                    if j not in seen:
+                        seen.add(j)
+                        todo.append(j)
+        return seen
+
+    one = flood(seed)
+    co = np.array([v.co[:] for v in me.vertices])
+    pts = {v for i in one for v in me.polygons[i].vertices}
+    mirror = {int(np.argmin(((co - co[v] * [-1, 1, 1]) ** 2).sum(1))) for v in pts}
+    other = [p.index for p in me.polygons if p.index not in one and all(v in mirror for v in p.vertices)]
+    return one | (flood(other[0]) if other else set())
+
+
+body = bpy.data.objects.get('body')
+if body is not None and body.data.uv_layers.active:
+    hit = socket_faces(body.data)
+    if hit:
+        sm = bpy.data.materials.new('socket')
+        sm.use_nodes = True
+        bs = [n for n in sm.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
+        bs.inputs['Base Color'].default_value = [lin(c) for c in SOCKET] + [1]
+        bs.inputs['Roughness'].default_value = 1.0
+        bs.inputs['Specular IOR Level'].default_value = 0.0
+        bs.inputs['Subsurface Weight'].default_value = 0.0
+        body.data.materials.append(sm)
+        k = len(body.data.materials) - 1
+        for i in hit:
+            body.data.polygons[i].material_index = k
+    print('applyface: %d socket faces given their own plain material' % len(hit))
 for im_ in bpy.data.images:
     if im_.source == 'FILE' and not im_.packed_file and os.path.exists(bpy.path.abspath(im_.filepath)):
         im_.pack()
