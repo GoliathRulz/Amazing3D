@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.34 (2026-12-29)
+
+- Rules from Character Rig Kit commit 98d71f6: 1208 rules.
+  - Make a person: the face paint reads the art near each mouth corner where the art's own drawn corner is, so a
+    smiling art's corner is no longer painted a second time above the lip line (`facebake.py`, L1402).
+
 ## 1.17.33 (2026-12-29)
 
 - Rules from Character Rig Kit commit 88b5200: 1207 rules.

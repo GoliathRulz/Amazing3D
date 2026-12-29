@@ -81,6 +81,9 @@ FAINT_WEIGHT = 0.01
 SOCKET_SEED = (0.129, 0.590)
 SOCKET = np.array([205, 196, 190.0])
 NEAR_HAIR, HAIR_DARK = 0.08, 0.7
+MOUTH_REACH = 0.25
+ART_CORNER = (0.05, 0.03, 0.6)
+MOUTH_SHIFT_MAX = 0.15
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
 
@@ -366,9 +369,21 @@ def main(argv):
     print(
         'facebake: face points %.1f px rms off after alignment' % np.sqrt(np.mean(np.sum((to_art(V[idx]) - A) ** 2, 1)))
     )
+    mw = float(np.linalg.norm(A[61] - A[291]))
+    ends = to_art((V[idx[[61, 291]]] + V[idx[[57, 287]]]) / 2)
     art = np.asarray(Image.open(a.art).convert('RGB')).astype(np.float32)
+    art_light = gaussian_filter(art.mean(-1), 0.8)
+    moves = np.array([art_corner(art_light, A, i, mw) for i in (61, 291)]) - ends
+    moves *= np.minimum(1, MOUTH_SHIFT_MAX * mw / np.maximum(np.linalg.norm(moves, axis=1), 1e-9))[:, None]
+    print('facebake: mouth corners read %s px off the straight fit' % np.round(moves, 1).tolist())
+
+    def to_front(p):
+        """A body point in the art's pixels, front view, with the mouth corners met."""
+        q = to_art(p)
+        return q + corner_shift(q, ends, moves, MOUTH_REACH * mw)
+
     H, W = art.shape[:2]
-    zb = depth(tris, V, to_art, lambda p: p[:, 2], W, H)
+    zb = depth(tris, V, to_front, lambda p: p[:, 2], W, H)
     r = float(0.12 * abs(A[454, 0] - A[234, 0]))
     flat, sk, L = even_light(art, A, r)
     flat, nl = lash_strands(flat, A)
@@ -423,7 +438,7 @@ def main(argv):
         wsd *= float(np.clip((far - MOUTH_KEEP[0] * XE) / (MOUTH_KEEP[1] * XE), 0, 1))
         if wf + wsd < 1e-4:
             continue
-        P, z, dx = to_art(V[v]), V[v, 2], np.abs(V[v, 0])
+        P, z, dx = to_front(V[v]), V[v, 2], np.abs(V[v, 0])
         inband = band[0] < V[v, 1].mean() < band[1]
         Ps = to_side(V[v]) if SD else None
 
@@ -469,6 +484,41 @@ def main(argv):
     json.dump({'skin': [round(float(x)) for x in SKIN]}, open(a.out + '.json', 'w'))
     print('facebake: wrote %s, base skin %s' % (a.out, SKIN.round()))
     return 0
+
+
+def art_corner(L, A, i, mw):
+    """The art's drawn mouth corner (L1402): from mark i the dark line between the lips is followed outward, row by
+    row, until it fades or ART_CORNER's reach; the mark itself when nothing dark is found."""
+    out = 1 if A[i, 0] > A[[61, 291], 0].mean() else -1
+    h = int(0.25 * mw)
+    x0, y0 = int(A[i, 0]), int(A[i, 1])
+    box = L[max(y0 - h, 0) : y0 + h, max(x0 - 2 * h, 0) : x0 + 2 * h]
+    skin = float(np.median(box))
+    band = max(2, int(ART_CORNER[1] * mw))
+    x, y, last, miss = x0, float(y0), A[i].astype(float), 0
+    while abs(x - x0) < ART_CORNER[0] * mw:
+        x += out
+        if not (band <= int(y) < L.shape[0] - band and 0 <= x < L.shape[1]):
+            break
+        col = L[int(y) - band : int(y) + band + 1, x]
+        j = int(np.argmin(col))
+        if col[j] < ART_CORNER[2] * skin:
+            y, miss = 0.7 * y + 0.3 * (int(y) - band + j), 0
+            last = np.array([float(x), y])
+        else:
+            miss += 1
+            if miss > 2:
+                break
+    return last
+
+
+def corner_shift(P, anchors, moves, reach):
+    """Each art point's local move (L1402): every anchor's move, eased from full at the anchor to nothing at reach."""
+    out = np.zeros(P.shape[:-1] + (2,))
+    for c, d in zip(anchors, moves):
+        t = np.clip(1 - np.linalg.norm(P - c, axis=-1) / reach, 0, 1)
+        out += (t * t * (3 - 2 * t))[..., None] * d
+    return out
 
 
 def socket_tris(tris, T, V):
