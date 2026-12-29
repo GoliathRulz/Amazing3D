@@ -58,6 +58,7 @@ LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SMALLEST = 0.05
 LIGHT_ROUNDS = 4
+LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
 TONE_GRID, TONE_CELL = 4, 200
 LEARN_RUNS = 3
 LEARN_TOP = 24
@@ -492,7 +493,11 @@ def main(argv):
         best = render(a, [x], work, idx, art, pts)[0]
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
     if lights:
-        a.tone, best = True, render(a, [x], work, idx, art, pts)[0]
+        a.tone = True
+        looks = [x] + [{**x, 'light:yaw': yw, 'light:fill': fl} for yw in LIGHT_YAWS for fl in LIGHT_FILLS]
+        res = render(a, looks, work, idx, art, pts)
+        i = max(range(len(looks)), key=lambda j: res[j]['value'])
+        x, best = looks[i], res[i]
         for rnd in range(LIGHT_ROUNDS):
             x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
             step = step if moved else round(step / 2, 3)

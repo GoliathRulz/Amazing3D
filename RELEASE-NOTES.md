@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.19 (2026-12-29)
+
+- Rules from Character Rig Kit commit e9fe9bc: 1183 rules.
+  - Make a person: the light's search starts from a look at five turns by three fills of the side light, and steps
+    from the best, so it no longer stops near a better light (`facetune.py`, L1380).
+
 ## 1.17.18 (2026-12-29)
 
 - Rules from Character Rig Kit commit 9e522f0: 1182 rules.
