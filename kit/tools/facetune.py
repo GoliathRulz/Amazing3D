@@ -17,7 +17,8 @@ Flow: start from --start (or no dials), then round by round. Scoring: tools/face
 outline must pass tools/faceshape.py --view side --tol 0.05 and every profile point must sit within POINT_LIMIT of the
 art's, or the set is refused whatever its score; a refused set costs more the farther past the limit it lies, so a
 start just outside is tuned in rather than given up.
-Writes out_dir/tune.json (each round: the dials, the score, the worst point, the seconds) and out_dir/best.json (the
+Writes out_dir/laid.json (the fit on the art every set was laid by; --laid holds an earlier one, L1385),
+out_dir/tune.json (each round: the dials, the score, the worst point, the seconds) and out_dir/best.json (the
 best dials); prints one line a round. Exit 1 when a file is missing; exit 2 when no set found passes the limits.
 
 Learning (--learn store.jsonl): a finished tune adds a line of numbers to the store (its start and end scores, the
@@ -53,7 +54,7 @@ KEEP_WEIGHT = 3.0
 SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'bridge', 'lips', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
-FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height')
+FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
@@ -92,6 +93,7 @@ def parse(argv):
     p.add_argument('--mp', help='a python with mediapipe, for tools/mpmarks.py on each front render (with --front)')
     p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpmarks.py (with --front)')
     p.add_argument('--bar', type=float, default=0.95, help='the fit level every part is tuned toward (L1370)')
+    p.add_argument('--laid', help="an earlier tune's laid.json: its fit on the art is held, so scores compare (L1385)")
     return p.parse_args(argv)
 
 
@@ -211,6 +213,9 @@ def lay(a, rdir, idx, art, pts):
 
 EYE_BOX = (0.30, 0.15, 0.12, 0.10)
 EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
+EYE_DARK_HUE, EYE_DARK_TINT, EYE_BLUE = 0.25, 0.15, 0.85
+EYE_WALK_ROWS, EYE_WALK_CAP, EYE_SKIN_LIGHT, EYE_MIN_PATCH = (0.45, 0.85), 1.1, 0.60, 12
+EYE_DARK_BLUE = 1.1
 LAY_SKIP = ('33',)
 LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
 CHIN_UNDER = 0.08
@@ -241,15 +246,47 @@ def side_eye(im, pts, facing):
         return None
     skin_rg = np.median((R - G)[inside])
     L = w.mean(2)
-    seen = inside & (((R - G) < EYE_HUE * skin_rg) | (B > 0.95 * R)) & (L > EYE_LIGHT * np.median(L[inside]))
-    seen = binary_opening(seen, iterations=EYE_OPEN)
+    blue = B > EYE_BLUE * R
+    dark_ok = (blue & (B > EYE_DARK_BLUE * G)) | (
+        ((R - G) < EYE_DARK_HUE * np.maximum(R, 1)) & ((R - B) > EYE_DARK_TINT * np.maximum(R, 1))
+    )
+    seen = inside & (((R - G) < EYE_HUE * skin_rg) | blue) & ((L > EYE_LIGHT * np.median(L[inside])) | dark_ok)
+    seen = binary_opening(binary_fill_holes(seen), iterations=EYE_OPEN)
     near, n = label(binary_dilation(seen, iterations=2))
     if not n:
         return None
-    ys, xs = np.where(seen & (near == np.bincount((near * seen).ravel())[1:].argmax() + 1))
-    xs = xs + x0
+    groups = [g for g in range(1, n + 1) if (seen & (near == g)).sum() >= EYE_MIN_PATCH] or [1]
+    pick = max(groups, key=lambda g: float((L[seen & (near == g)] ** 2).sum()))
+    ys, xs = np.where(seen & (near == pick))
+    top, foot = ys.min(), ys.max()
     front, rear = (xs.min(), xs.max()) if facing == 'left' else (xs.max(), xs.min())
-    return ys.min() + y0, ys.max() + y0, front, rear
+    front = iris_front(w, L, inside, skin_rg, top, foot, front, facing, (R, G, B))
+    return top + y0, foot + y0, front + x0, rear + x0
+
+
+def iris_front(w, L, inside, skin_rg, top, foot, front, facing, rgb):
+    """The opening's front (L1389): a brown iris is as red as the lashes, so no colour test keeps it; from the white's
+    front edge, in the rows between EYE_WALK_ROWS of its height (under the upper lashes), the walk goes forward until
+    two pixels in a row are lit skin, and the front is the middle of those rows' ends, at most EYE_WALK_CAP of the
+    white's height from where it began."""
+    R, G, B = rgb
+    lit = inside & (L > EYE_SKIN_LIGHT * np.median(L[inside])) & ((R - G) > EYE_HUE * skin_rg) & (B <= EYE_BLUE * R)
+    step = -1 if facing == 'left' else 1
+    span = max(1, foot - top + 1)
+    cap = int(EYE_WALK_CAP * span)
+    ends = []
+    for y in range(top + int(EYE_WALK_ROWS[0] * span), top + int(EYE_WALK_ROWS[1] * span) + 1):
+        x, run = front, 0
+        for _ in range(cap):
+            x += step
+            if not 0 <= x < w.shape[1]:
+                break
+            run = run + 1 if lit[y, x] else 0
+            if run == 2:
+                x -= step
+                break
+        ends.append(x - step)
+    return int(np.median(ends)) if ends else front
 
 
 def bridge_bend(A, M, pts, facing, h):
@@ -492,7 +529,10 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
 def main(argv):
     """Runs the search and writes its answers."""
     a = parse(argv)
+    held_fit = json.load(open(a.laid)) if a.laid else None
     a.tone, a.kept, a.laid = False, (), None
+    if held_fit:
+        a.laid = (held_fit['scale'], held_fit['turn'], np.array(held_fit['model']), np.array(held_fit['art']))
     for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()):
         if not os.path.exists(f):
             print('facetune: no file %s' % f)
@@ -550,6 +590,10 @@ def main(argv):
         log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
         json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
+        if a.laid:
+            s, t, mc, ac = a.laid
+            fit = {'scale': s, 'turn': t, 'model': [float(v) for v in mc], 'art': [float(v) for v in ac]}
+            json.dump(fit, open(os.path.join(a.out, 'laid.json'), 'w'), indent=1)
         both = ' (side %.3f, front %.3f)' % (best['side'], best['front']) if a.front else ''
         both += ', short of the bar by %.3f in all' % best['short']
         print(

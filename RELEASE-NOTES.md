@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.22 (2026-12-29)
+
+- Rules from Character Rig Kit commit 055c6e2: 1190 rules.
+  - Make a person: a tune saves its fit on the art and can hold an earlier one, so scores compare (`facetune.py`,
+    L1385); the front scores the jaw's width at four heights, so a square jaw shows (`frontcheck.py`, L1387); the
+    side eye counts a dark, brown or purple iris in its opening, finding its front by walking from the white to the
+    skin (`facetune.py`, L1388, L1389). Side eye scores drop where the iris was read short before.
+
 ## 1.17.21 (2026-12-29)
 
 - Rules from Character Rig Kit commit 567c319: 1186 rules.
