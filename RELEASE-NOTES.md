@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.13 (2026-12-29)
+
+- Rules from Character Rig Kit commit ed76f74: 1176 rules (from 1175).
+  - Make a person: each eye's opening, lid to lid, is scored against the art as a part of its own, and the tuner
+    works toward it, so a half shut eye no longer passes (`frontcheck.py`, `facetune.py`, L1372).
+
 ## 1.17.12 (2026-12-29)
 
 - Rules from Character Rig Kit commit c247b3e: 1175 rules (from 1174).
