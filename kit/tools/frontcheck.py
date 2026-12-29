@@ -51,6 +51,7 @@ LIPS = {
     'jaw width': ((172, 397),),
     'chin height': ((17, 152),),
 }
+JAW_LINE = ((172, 397), (136, 365), (150, 379), (149, 378))
 LIP_DEV = 0.10
 PART_DEV = 0.02
 GAZE_DEV = 0.05
@@ -139,9 +140,18 @@ def lip_sizes(Q):
 
 def lips(QA, QR):
     """The upper lip's height, the lower lip's, the mouth's width (L1371), the eyes' opening (L1372) and the chin's
-    and jaw's sizes (L1377), each scored against the art's on its own."""
+    and jaw's sizes (L1377), and the jaw's line (L1387), each scored against the art's on its own."""
     a, r = lip_sizes(QA), lip_sizes(QR)
-    return {k: 1 - 0.1 * abs(r[k] - a[k]) / max(a[k], 1e-6) / LIP_DEV for k in LIPS}
+    out = {k: 1 - 0.1 * abs(r[k] - a[k]) / max(a[k], 1e-6) / LIP_DEV for k in LIPS}
+    err = np.mean([abs(x - y) / max(y, 1e-6) for x, y in zip(jaw_line(QR), jaw_line(QA))])
+    out['jaw line'] = 1 - 0.1 * float(err) / LIP_DEV
+    return out
+
+
+def jaw_line(Q):
+    """The jaw's width at each of JAW_LINE's heights, over the face's height from the eye line's middle to the chin."""
+    h = np.linalg.norm((Q[33, :2] + Q[263, :2]) / 2 - Q[CHIN, :2])
+    return [float(np.linalg.norm(Q[a, :2] - Q[b, :2])) / h for a, b in JAW_LINE]
 
 
 def parts(QA, QR, ai, ri):
