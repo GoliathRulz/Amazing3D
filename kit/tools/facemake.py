@@ -408,6 +408,7 @@ def step_tune(P, w, rounds):
     ]
     cmd += ['--box', ','.join('%.3f' % v for v in box), '--facing', P['side']['facing'], '--hair', w('side-hair.png')]
     cmd += ['--pose', w('pose.json'), '--light', '--rounds', rounds, '--python', P['bpy']]
+    cmd += ['--bar', str(P['bar'])]
     cmd += ['--front', ','.join((P['front']['art'], w('art-marks.json'), w('seg.npz')))]
     cmd += ['--mp', P['mp'], '--landmarker', P['landmarker']]
     if P.get('learn'):

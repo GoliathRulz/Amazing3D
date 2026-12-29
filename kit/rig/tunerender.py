@@ -40,6 +40,8 @@ c = h + (t - h) * 0.3
 sc.render.engine = 'CYCLES'
 sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
 sc.cycles.device = 'CPU'
+sc.view_settings.view_transform = 'Standard'
+sc.view_settings.look = 'None'
 sc.render.resolution_x = sc.render.resolution_y = res
 w = bpy.data.worlds.new('w')
 sc.world = w

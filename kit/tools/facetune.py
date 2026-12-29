@@ -48,6 +48,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
+SIDE_PARTS = ('likeness', 'nose', 'chin')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'eyes', 'brows')
 LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
@@ -84,6 +85,7 @@ def parse(argv):
     )
     p.add_argument('--mp', help='a python with mediapipe, for tools/mpmarks.py on each front render (with --front)')
     p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpmarks.py (with --front)')
+    p.add_argument('--bar', type=float, default=0.95, help='the fit level every part is tuned toward (L1370)')
     return p.parse_args(argv)
 
 
@@ -118,7 +120,7 @@ def remember(store, a, log):
     for b, c in zip(log, log[1:]):
         moved = [k for k in c['x'] if c['x'][k] != b['x'].get(k, 0)]
         for k in moved:
-            gains[k] = gains.get(k, 0.0) + (c['score'] - b['score']) / len(moved)
+            gains[k] = gains.get(k, 0.0) + (c.get('value', c['score']) - b.get('value', b['score'])) / len(moved)
     with open(a.art, 'rb') as f:
         tag = hashlib.sha256(f.read()).hexdigest()[:12]
     row = {'run': tag, 'start': log[0]['score'], 'end': log[-1]['score'], 'dials': {}, 'gains': gains}
@@ -241,26 +243,33 @@ def refused(r):
 
 
 def front_score(a, rdir, work):
-    """One front render's likeness to the front art (tools/mpmarks.py, then tools/frontcheck.py); 0 when it fails."""
+    """One front render's parts that the dials move (tools/mpmarks.py, then tools/frontcheck.py); {} when it fails."""
     art, marks, seg = a.front.split(',')
     pic, rm = os.path.join(rdir, 'front.png'), os.path.join(work, 'front-marks.json')
     if not os.path.exists(pic):
-        return 0.0
+        return {}
     subprocess.run([a.mp, os.path.join(HERE, 'mpmarks.py'), pic, rm, '--model', a.landmarker], capture_output=True)
     if not os.path.exists(rm):
-        return 0.0
+        return {}
     cmd = [sys.executable, os.path.join(HERE, 'frontcheck.py'), art, marks, pic, rm, work + '/fc', '--hairseg', seg]
     subprocess.run(cmd + ['--despill'], capture_output=True)
     rj = os.path.join(work, 'fc', 'parts.json')
     if not os.path.exists(rj):
-        return 0.0
+        return {}
     r = json.load(open(rj))
-    return min(r[k] for k in FRONT_PARTS)
+    return {k: float(r[k]) for k in FRONT_PARTS}
+
+
+def shortfall(parts, bar):
+    """How far, all told, the parts fall short of the bar (L1370): a set is better when the sum is smaller, so a step
+    that lifts one part by losing more on another is refused, and parts above the worst still count."""
+    return sum(max(0.0, bar - v) for v in parts.values())
 
 
 def render(a, sets, work, idx, art, pts):
-    """Renders every set of dials in one Blender run and scores each; a refused set's value is its score less 1.
-    With --front each set is rendered from the front too, and its score is the lower of the side's and the front's."""
+    """Renders every set of dials in one Blender run and scores each. A set's value is less the more its parts fall
+    short of the bar, all told (L1370), and a refused set's is lower still. With --front each set is rendered from the
+    front too: its score is the lower of the side's and the front's, and the front's parts count in its value."""
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     json.dump(sets, open(work + '/sets.json', 'w'))
@@ -274,11 +283,16 @@ def render(a, sets, work, idx, art, pts):
     out = []
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
+        held = {k: r[k] for k in SIDE_PARTS if k in r} or {'side': r['score']}
         if a.front:
             r['side'] = r['score']
-            r['front'] = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
+            fp = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
+            r['front'] = min(fp.values()) if fp else 0.0
             r['score'] = min(r['side'], r['front'])
-        r['value'] = r['score'] - refused(r)
+            held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
+        r['short'] = round(shortfall(held, a.bar), 4)
+        r['refused'] = refused(r)
+        r['value'] = -r['short'] - r['refused']
         out.append(r)
     return out
 
@@ -338,7 +352,7 @@ def main(argv):
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
     parts = ', '.join('%s %.3f' % (k, best[k]) for k in ('likeness', 'nose', 'chin') if k in best)
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
-    if best['value'] < 0:
+    if best['refused']:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     for rnd in range(a.rounds):
         t0 = time.time()
@@ -351,6 +365,7 @@ def main(argv):
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
         json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
         both = ' (side %.3f, front %.3f)' % (best['side'], best['front']) if a.front else ''
+        both += ', short of the bar by %.3f in all' % best['short']
         print(
             'facetune: round %d score %.3f%s worst point %.3f step %.2f'
             % (rnd, best['score'], both, best['worst_point'], step),
@@ -359,9 +374,9 @@ def main(argv):
         if step < SMALLEST:
             break
     shutil.rmtree(work, ignore_errors=True)
-    if a.learn and best['value'] >= 0 and len(log) > 1:
+    if a.learn and not best['refused'] and len(log) > 1:
         remember(a.learn, a, log)
-    if best['value'] < 0:
+    if best['refused']:
         print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
         return 2
     return 0
