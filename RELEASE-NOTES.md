@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.9 (2026-12-29)
+
+- Rules from Character Rig Kit commit d45014d: 1169 rules (from 1168).
+  - A four-legged hoofed model must bend its front leg at the knee, never fold it at the elbow; `glbcheck.mjs` runs
+    the knee check on every four-legged model, and animals with paws are named with `--paw` (`kneeway.mjs`, L1352).
+    Older hoofed models with this fault now fail.
+- App 1.11.5 installs a rules pack's `kit/` and `checks/` with it, so these fixes reach Make a person and Rig it.
+
 ## 1.17.8 (2026-12-28)
 
 - Rules from Character Rig Kit commit 1bfb120: 1168 rules (from 1165).
