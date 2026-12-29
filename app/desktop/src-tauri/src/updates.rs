@@ -183,8 +183,17 @@ pub fn parse_sums(text: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(out)
 }
 
-/// The files of a GitHub tag archive (.tar.gz) under `<top>/amazing3d/`, as amazing3d/... paths. Only plain files and
-/// folders; links or unsafe paths refuse the whole archive.
+/// The parts of a rules pack the app installs: the rules, the model checks and the kit tools Make a person and Rig it
+/// run. A kit fix sent as a rules pack only reaches the person's runs when kit/ comes with it.
+pub const PACK_PARTS: [&str; 3] = ["amazing3d/", "checks/", "kit/"];
+
+/// Whether a pack path is in one of the parts the app installs.
+fn in_pack(rel: &str) -> bool {
+    PACK_PARTS.iter().any(|p| rel.starts_with(p))
+}
+
+/// The files of a GitHub tag archive (.tar.gz) under `<top>/amazing3d/`, `<top>/checks/` and `<top>/kit/`, as paths
+/// from the top. Only plain files and folders; links or unsafe paths refuse the whole archive.
 pub fn archive_rules(gz: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(gz));
     let mut out = Vec::new();
@@ -209,7 +218,7 @@ pub fn archive_rules(gz: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             Some((_, r)) => r.to_string(),
             None => continue,
         };
-        if !rel.starts_with("amazing3d/") {
+        if !in_pack(&rel) {
             continue;
         }
         let mut data = Vec::new();
@@ -299,6 +308,22 @@ impl Paths {
             }
         }
         (bundled, self.bundle.join("amazing3d"))
+    }
+
+    /// The folder the model checks, Rig it and Make a person run the pack's checks/ and kit/ from: the installed pack
+    /// in use when it came with its kit (rules installed by app 1.11.5 or later), else the one the app carries.
+    pub fn rules_root(&self) -> PathBuf {
+        let (v, dir) = self.active_rules();
+        match dir.parent() {
+            Some(root)
+                if v != self.bundled_rules()
+                    && root.join("kit").join("tools").is_dir()
+                    && root.join("checks").is_dir() =>
+            {
+                root.to_path_buf()
+            }
+            _ => self.bundle.clone(),
+        }
     }
 
     /// Reads one of the built-in public keys (app or rules) from the bundle.
@@ -497,9 +522,9 @@ pub async fn install_rules(paths: &Paths, version: &str, ua: &str) -> Result<(),
     )
     .await?;
     let files = archive_rules(&gz)?;
-    let want = sums.keys().filter(|p| p.starts_with("amazing3d/")).count();
-    if want == 0 || files.len() != want {
-        return Err("the rules archive does not hold exactly the amazing3d/ files its signed SHA256SUMS lists: nothing was installed".into());
+    let want = sums.keys().filter(|p| in_pack(p)).count();
+    if !sums.keys().any(|p| p.starts_with("amazing3d/")) || files.len() != want {
+        return Err("the rules archive does not hold exactly the amazing3d/, checks/ and kit/ files its signed SHA256SUMS lists: nothing was installed".into());
     }
     for (p, d) in &files {
         if sums.get(p) != Some(&sha256(d)) {
@@ -796,6 +821,65 @@ mod tests {
         assert_eq!(left, vec!["v1.2.0", "v1.3.0"]);
         assert_eq!(p.active_rules().0, "1.3.0");
         assert_eq!(rules_rollback_target(&p).as_deref(), Some("1.2.0"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_rules_archive_brings_its_kit_and_checks_and_nothing_else() {
+        let mut t = tar::Builder::new(Vec::new());
+        for (p, d) in [
+            ("Amazing3D-1.0.0/amazing3d/rules.json", "{}"),
+            ("Amazing3D-1.0.0/kit/tools/facefit.py", "EDGE_SHARE = 0.5\n"),
+            ("Amazing3D-1.0.0/checks/glbcheck.mjs", "x"),
+            ("Amazing3D-1.0.0/app/version.json", "{}"),
+            ("Amazing3D-1.0.0/README.md", "x"),
+        ] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(d.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            t.append_data(&mut h, p, d.as_bytes()).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, &t.into_inner().unwrap()).unwrap();
+        let mut got: Vec<String> = archive_rules(&gz.finish().unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            vec!["amazing3d/rules.json", "checks/glbcheck.mjs", "kit/tools/facefit.py"]
+        );
+    }
+
+    #[test]
+    fn the_kit_runs_from_the_installed_pack_only_when_it_came_with_one() {
+        let d = std::env::temp_dir().join(format!("a3d-rules-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let bundle = d.join("bundle");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join("VERSION.json"), r#"{"rules":"1.0.0"}"#).unwrap();
+        let p = Paths {
+            bundle: bundle.clone(),
+            data: d.join("data"),
+        };
+        assert_eq!(p.rules_root(), bundle, "no pack installed");
+        let root = p.data.join("rules").join("v1.1.0");
+        std::fs::create_dir_all(root.join("amazing3d")).unwrap();
+        std::fs::write(root.join("amazing3d").join("rules.json"), "{}").unwrap();
+        p.write("settings.json", &json!({ "rules": "1.1.0" })).unwrap();
+        assert_eq!(
+            p.rules_root(),
+            bundle,
+            "a pack installed without its kit (app 1.11.4 or older)"
+        );
+        std::fs::create_dir_all(root.join("kit").join("tools")).unwrap();
+        std::fs::create_dir_all(root.join("checks")).unwrap();
+        assert_eq!(p.rules_root(), root);
+        p.write("settings.json", &json!({ "rules": "1.0.0" })).unwrap();
+        assert_eq!(p.rules_root(), bundle, "rolled back to the pack the app carries");
         let _ = std::fs::remove_dir_all(&d);
     }
 
