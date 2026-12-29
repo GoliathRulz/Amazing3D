@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.30 (2026-12-29)
+
+- Rules from Character Rig Kit commit 22c9040: 1199 rules.
+  - Make a person: the profile's eye corner mark is read from the art's own side eye opening instead of guessed from
+    the face's proportions, so the side eye and brow are fitted at the art's height (`profilemarks.py`, L1398).
+
 ## 1.17.29 (2026-12-29)
 
 - Rules from Character Rig Kit commit 69d20eb: 1198 rules.
