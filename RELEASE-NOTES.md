@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.15 (2026-12-29)
+
+- Rules from Character Rig Kit commit 5f93995: 1179 rules (from 1179).
+  - Make a person: the side render is laid on the art without the estimated eye corner, so moving the eye no longer
+    shifts the whole face; the side eye is its opening (white and iris between the lids), scored on its size and its
+    place, so a shut eye fails and a longer, more open eye scores best (`facetune.py`, L1376).
+
 ## 1.17.14 (2026-12-29)
 
 - Rules from Character Rig Kit commit 0ae3a62: 1179 rules (from 1176).

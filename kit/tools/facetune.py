@@ -41,7 +41,7 @@ import time
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_erosion, label
+from scipy.ndimage import binary_dilation, binary_erosion, binary_fill_holes, binary_opening, label
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
@@ -49,7 +49,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
-SIDE_PARTS = ('likeness', 'eye', 'nose', 'lips', 'chin')
+SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'chin')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows',)
@@ -175,8 +175,9 @@ def lay(a, rdir, idx, art, pts):
         return np.array([(p - c) @ xa * px + res / 2, (c[2] - p[2]) * px + res / 2])
 
     ks = sorted(pts)
-    Pm = np.array([proj(V[idx[int(k)]]) for k in ks])
-    Pa = np.array([pts[k] for k in ks], float)
+    held = [k for k in ks if k not in LAY_SKIP] or ks
+    Pm = np.array([proj(V[idx[int(k)]]) for k in held])
+    Pa = np.array([pts[k] for k in held], float)
     mc, ac = Pm.mean(0), Pa.mean(0)
     zm, za = (Pm - mc) @ (1, 1j), (Pa - ac) @ (1, 1j)
     g = np.sum(za * np.conj(zm)) / np.sum(np.abs(zm) ** 2)
@@ -201,8 +202,9 @@ def lay(a, rdir, idx, art, pts):
     return can, {k: [float(v) for v in place(proj(V[idx[int(k)]]))] for k in ks}
 
 
-EYE_BOX = (0.30, 0.05, 0.12, 0.10)
-EYE_DARK, EYE_EDGE = 45, 6
+EYE_BOX = (0.30, 0.15, 0.12, 0.10)
+EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
+LAY_SKIP = ('33',)
 LIDS, LID_CAP = ('eyefold', 'eye-height'), 0.4
 
 
@@ -216,18 +218,25 @@ def eye_window(pts, facing, size):
 
 
 def side_eye(im, pts, facing):
-    """The profile's eye as its lids, lashes and iris show it: the largest patch much darker than the skin round the eye
-    corner, as (top, bottom, front, back) in pixels, or None when there is none (L1374)."""
+    """The profile's eye opening, its white and iris between the lids: the largest patch round the eye corner far less
+    red than the skin and not as dark as the lashes, as (top, bottom, front, back) in pixels, or None when the eye is
+    shut (L1374; the opening, not the lashes, since L1376: a shut, bulging eye kept its lashes and scored 0.98). A
+    white and an iris split by the lashes' shadow count as one."""
     a = np.asarray(im).astype(float)
     x0, y0, x1, y1 = eye_window(pts, facing, im.size)
-    inside = binary_erosion(a[..., 3] > 128, iterations=EYE_EDGE)[y0:y1, x0:x1]
-    L = a[y0:y1, x0:x1, :3].mean(2)
+    inside = binary_erosion(binary_fill_holes(a[..., 3] > 128), iterations=EYE_EDGE)[y0:y1, x0:x1]
+    w = a[y0:y1, x0:x1, :3]
+    R, G, B = w[..., 0], w[..., 1], w[..., 2]
     if not inside.any():
         return None
-    dark, n = label(inside & (L < np.median(L[inside]) - EYE_DARK))
+    skin_rg = np.median((R - G)[inside])
+    L = w.mean(2)
+    seen = inside & (((R - G) < EYE_HUE * skin_rg) | (B > 0.95 * R)) & (L > EYE_LIGHT * np.median(L[inside]))
+    seen = binary_opening(seen, iterations=EYE_OPEN)
+    near, n = label(binary_dilation(seen, iterations=2))
     if not n:
         return None
-    ys, xs = np.where(dark == np.bincount(dark.ravel())[1:].argmax() + 1)
+    ys, xs = np.where(seen & (near == np.bincount((near * seen).ravel())[1:].argmax() + 1))
     xs = xs + x0
     front, rear = (xs.min(), xs.max()) if facing == 'left' else (xs.max(), xs.min())
     return ys.min() + y0, ys.max() + y0, front, rear
@@ -252,7 +261,14 @@ def profile_parts(art, mod, pts, facing):
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
     ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
     if ea:
-        out['eye'] = round(max(0.0, 1 - PROFILE_K * float(np.mean(np.abs(np.subtract(ea, em)))) / h), 3) if em else 0.0
+        ha, la = ea[1] - ea[0] + 1, abs(ea[3] - ea[2]) + 1
+        if em:
+            hm, lm = em[1] - em[0] + 1, abs(em[3] - em[2]) + 1
+            out['eye'] = round(max(0.0, 1 - (abs(hm - ha) / ha + abs(lm - la) / la) / 2), 3)
+            off = np.mean([abs((em[0] + em[1]) - (ea[0] + ea[1])) / 2, abs((em[2] + em[3]) - (ea[2] + ea[3])) / 2])
+            out['eye place'] = round(max(0.0, 1 - PROFILE_K * float(off) / h), 3)
+        else:
+            out['eye'] = out['eye place'] = 0.0
     return out
 
 
