@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.18 (2026-12-29)
+
+- Rules from Character Rig Kit commit 9e522f0: 1182 rules.
+  - Make a person: the light is set to the art's light and shade first, in rounds of its own, and then held while
+    the shape is tuned, so a darker side can no longer buy likeness (`facetune.py`, L1379).
+
 ## 1.17.17 (2026-12-29)
 
 - Rules from Character Rig Kit commit d5759a6: 1181 rules.
