@@ -49,6 +49,7 @@ POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
+KEEP_WEIGHT = 3.0
 SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'lips', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
@@ -384,10 +385,11 @@ def front_score(a, rdir, work):
     }
 
 
-def shortfall(parts, bar):
+def shortfall(parts, bar, kept=()):
     """How far, all told, the parts fall short of the bar (L1370): a set is better when the sum is smaller, so a step
-    that lifts one part by losing more on another is refused, and parts above the worst still count."""
-    return sum(max(0.0, bar - v) for v in parts.values())
+    that lifts one part by losing more on another is refused, and parts above the worst still count. A part in kept,
+    one that has passed during the tune, costs KEEP_WEIGHT times as much below the bar (L1381)."""
+    return sum((KEEP_WEIGHT if k in kept else 1.0) * max(0.0, bar - v) for k, v in parts.items())
 
 
 def render(a, sets, work, idx, art, pts):
@@ -416,7 +418,8 @@ def render(a, sets, work, idx, art, pts):
             r['front'] = min(fp.values()) if fp else 0.0
             r['score'] = min(r['side'], r['front'])
             held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
-        r['short'] = round(shortfall(held, a.bar), 4)
+        r['short'] = round(shortfall(held, a.bar, a.kept), 4)
+        r['passing'] = sorted(k for k, v in held.items() if v >= a.bar)
         r['refused'] = refused(r)
         r['value'] = -r['short'] - r['refused']
         if a.tone:
@@ -467,7 +470,7 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
 def main(argv):
     """Runs the search and writes its answers."""
     a = parse(argv)
-    a.tone = False
+    a.tone, a.kept = False, ()
     for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()):
         if not os.path.exists(f):
             print('facetune: no file %s' % f)
@@ -509,6 +512,7 @@ def main(argv):
         print('facetune: light set (%s), lightness gap %.3f' % (light_text(x), best['tone']), flush=True)
         dials = [k for k in dials if k not in lights]
     top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
+    a.kept = tuple(best.get('passing', ()))
     parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
     if best['refused']:
@@ -520,6 +524,7 @@ def main(argv):
         if not moved and not wide:
             x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
         step = step if moved else round(step / 2, 3)
+        a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
         log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
         json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)

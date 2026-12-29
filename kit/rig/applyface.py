@@ -14,6 +14,7 @@ Works with: tools/facebake.py, tools/irispaint.py, rig/human.py (builds the blen
 """
 
 import json
+import os
 import sys
 
 import bpy
@@ -58,4 +59,7 @@ for m in bpy.data.materials:
             if n.type == 'TEX_IMAGE':
                 n.image = bpy.data.images.load(eye)
                 print('applyface: iris picture on', m.name)
+for im_ in bpy.data.images:
+    if im_.source == 'FILE' and not im_.packed_file and os.path.exists(bpy.path.abspath(im_.filepath)):
+        im_.pack()
 bpy.ops.wm.save_as_mainfile(filepath=out)
