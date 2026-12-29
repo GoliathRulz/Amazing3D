@@ -1,5 +1,7 @@
 {
  "about": "The three fit levels a build can be held to (L1324): each is the lowest score every likeness check of the build must reach, and a run keeps trying to go above it while a round still gains. The level changes only the match scores: the checks for holes, loose parts, legs, eyes and moves are the same at every level. A lifelike person is held to realistic.",
  "levels": {"lite": 0.8, "normal": 0.9, "realistic": 0.95},
+ "rounds_about": "The most tuning rounds a face gets at each level (L1410): the tune still stops on its own when two rounds in a row gain under 0.002 or the step falls below its smallest, so a long limit costs nothing on a face that has levelled off. Four rounds cut nine of ten realistic tunes off while they still gained.",
+ "rounds": {"lite": 4, "normal": 4, "realistic": 12},
  "default": "normal"
 }

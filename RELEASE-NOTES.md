@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.38 (2026-12-29)
+
+- Rules from Character Rig Kit commit 2879dfa: 1215 rules.
+  - Make a person: each fit level sets the most tuning rounds (`specs/fit-levels.json`: realistic 12, lite and
+    normal 4), and `facemake.py` takes the level's when no round count is given; the tune still stops after two flat
+    rounds (L1410). App 1.11.6 stops asking for 4 rounds.
+
 ## 1.17.37 (2026-12-29)
 
 - Rules from Character Rig Kit commit 94e32d2: 1214 rules.
