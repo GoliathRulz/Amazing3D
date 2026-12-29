@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.35 (2026-12-29)
+
+- Rules from Character Rig Kit commit 5353fab: 1209 rules.
+  - Make a person: the face paint mirrors only the light of the better lit half, so freckles and moles are no longer
+    copied in pairs onto both cheeks (`facebake.py`, L1403).
+
 ## 1.17.34 (2026-12-29)
 
 - Rules from Character Rig Kit commit 98d71f6: 1208 rules.

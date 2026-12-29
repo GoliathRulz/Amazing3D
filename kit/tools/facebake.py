@@ -84,6 +84,8 @@ NEAR_HAIR, HAIR_DARK = 0.08, 0.7
 MOUTH_REACH = 0.25
 ART_CORNER = (0.05, 0.03, 0.6)
 MOUTH_SHIFT_MAX = 0.15
+MIRROR_DETAIL = 0.012
+NOSE_WING = ([48, 64, 98, 278, 294, 327], 0.07)
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
 
@@ -262,7 +264,8 @@ def lash_strands(flat, A):
 
 
 def mirror_good_half(A, L, W, arrays):
-    """Mirrors the better lit half of the front face over the other; returns the arrays so mirrored."""
+    """Mirrors the better lit half of the front face over the other; returns the arrays so mirrored. The picture's
+    fine detail on the mirrored side stays its own (L1403), so the good half's freckles are not copied across."""
     mx = float((A[168, 0] + A[6, 0] + A[1, 0]) / 3)
 
     def lit(i):
@@ -277,8 +280,24 @@ def mirror_good_half(A, L, W, arrays):
     bw[int(A[:468, 0].max() + 40) :] = 0
     wm = np.clip(bw, 0, 1)[None, :]
     print('facebake: mirrored the %s half of the picture over the other' % good)
-    out = [arrays[0] * (1 - wm[..., None]) + arrays[0][:, src] * wm[..., None]]
+    flat, sk, strand, faceok, protok = arrays
+    fw = float(abs(A[454, 0] - A[234, 0]))
+    own = (faceok & ~strand & ~protok).astype(np.float32)
+    yy, xx = np.mgrid[: own.shape[0], : own.shape[1]]
+    for i in NOSE_WING[0]:
+        own[(xx - A[i, 0]) ** 2 + (yy - A[i, 1]) ** 2 < (NOSE_WING[1] * fw) ** 2] = 0
+    rr = MIRROR_DETAIL * fw
+    keep = np.clip(gaussian_filter(np.minimum(own, own[:, src]), rr), 0, 1)[..., None]
+    detail = flat - low_pass(flat, own, rr) + low_pass(flat[:, src], own[:, src], rr)
+    moved = flat[:, src] * (1 - keep) + detail * keep
+    out = [flat * (1 - wm[..., None]) + np.clip(moved, 0, 255) * wm[..., None]]
     return out + [np.where(wm > 0.5, m[:, src], m) for m in arrays[1:]]
+
+
+def low_pass(img, m, r):
+    """The picture blurred at r over mask m only, so nothing outside the mask bleeds in."""
+    w = gaussian_filter(m, r) + 1e-3
+    return np.stack([gaussian_filter(img[..., c] * m, r) for c in range(img.shape[-1])], -1) / w[..., None]
 
 
 def seam_tone(tex, share, N):
