@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.12 (2026-12-29)
+
+- Rules from Character Rig Kit commit c247b3e: 1175 rules (from 1174).
+  - Make a person: lips are matched to the art. The front check scores the upper lip's height, the lower lip's and
+    the mouth's width as parts of their own, and the tuner works toward them and the profile's lips
+    (`frontcheck.py`, `facetune.py`, L1371).
+
 ## 1.17.11 (2026-12-29)
 
 - Rules from Character Rig Kit commit b5db1d8: 1174 rules (from 1173).
