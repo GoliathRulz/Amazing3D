@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.16 (2026-12-29)
+
+- Rules from Character Rig Kit commit c216c9c: 1180 rules.
+  - Make a person: the chin is matched to the art front and side. The front check scores the chin's width, the
+    jaw's width and the chin's height as parts of their own; the side chin is scored round its underside; the tuner
+    moves the jaw's jut dial at most 0.4 (`frontcheck.py`, `facetune.py`, L1377).
+
 ## 1.17.15 (2026-12-29)
 
 - Rules from Character Rig Kit commit 5f93995: 1179 rules (from 1179).
