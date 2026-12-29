@@ -11,7 +11,7 @@ spec.json is the spec the head was built from (its "tune:" keys are the dials); 
 (its profile points by MediaPipe number, in that picture's pixels, as for tools/facefit.py); fit.json is
 tools/facefit.py's answer (its "idx" ties each face point to a body vertex); --box is the face on the art (fractions)
 and --facing the way its nose points. --light adds the three light dials of rig/tunerender.py (and, with --front, the
-front render's own three); --python runs Blender's Python (a python with the bpy module); --start begins from an
+front render's own three), set first to the art's light and shade and then held while the shape is tuned (L1379); --python runs Blender's Python (a python with the bpy module); --start begins from an
 earlier answer's dials.
 Flow: start from --start (or no dials), then round by round. Scoring: tools/facelike.py --view side --skin-only --side-marks (features and profile points) is the score; the
 outline must pass tools/faceshape.py --view side --tol 0.05 and every profile point must sit within POINT_LIMIT of the
@@ -57,6 +57,8 @@ LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
 LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SMALLEST = 0.05
+LIGHT_ROUNDS = 4
+TONE_GRID, TONE_CELL = 4, 200
 LEARN_RUNS = 3
 LEARN_TOP = 24
 EXPLORE_EVERY = 3
@@ -318,8 +320,40 @@ def score(a, rdir, work, idx, art, pts):
     r = json.load(open(rj))
     pp = r.get('points', {})
     parts = profile_parts(art, mod, pts, a.facing)
-    res = {'score': min(r['score'], *parts.values()), 'worst_point': max(pp.values()) if pp else 1.0, 'shape_ok': ok}
+    tone = tone_gap(art, mod, np.asarray(ig) > 128, a.box)
+    res = {
+        'tone': tone,
+        'score': min(r['score'], *parts.values()),
+        'worst_point': max(pp.values()) if pp else 1.0,
+        'shape_ok': ok,
+    }
     return {**res, 'likeness': r['score'], **parts}
+
+
+def tone_gap(art, mod, ignore, box):
+    """How far the laid model's skin is from the art's in lightness, and in where it is lit and shaded (L1379): the
+    mean gap of their mean lightness over a TONE_GRID by TONE_GRID grid of the face box's skin where both have it (the
+    hair and the eye's window left out), as a share of 255; 1 when they share too little skin to measure."""
+    A, M = np.asarray(art).astype(float), np.asarray(mod).astype(float)
+    H, W = ignore.shape
+    x0, y0, x1, y1 = (float(v) for v in box.split(','))
+    both = np.zeros((H, W), bool)
+    both[int(y0 * H) : int(y1 * H), int(x0 * W) : int(x1 * W)] = True
+    both &= ~ignore & (A[..., 3] > 128) & (M[..., 3] > 128)
+    if not both.any():
+        return 1.0
+    la, lm = A[..., :3].mean(2), M[..., :3].mean(2)
+    ys, xs = np.where(both)
+    yl = np.linspace(ys.min(), ys.max() + 1, TONE_GRID + 1).astype(int)
+    xl = np.linspace(xs.min(), xs.max() + 1, TONE_GRID + 1).astype(int)
+    gaps = []
+    for r in range(TONE_GRID):
+        for c in range(TONE_GRID):
+            cell = both[yl[r] : yl[r + 1], xl[c] : xl[c + 1]]
+            if cell.sum() >= TONE_CELL:
+                ga, gm = la[yl[r] : yl[r + 1], xl[c] : xl[c + 1]], lm[yl[r] : yl[r + 1], xl[c] : xl[c + 1]]
+                gaps.append(abs(ga[cell].mean() - gm[cell].mean()))
+    return round(float(np.mean(gaps)) / 255, 4) if gaps else 1.0
 
 
 def refused(r):
@@ -344,7 +378,9 @@ def front_score(a, rdir, work):
     if not os.path.exists(rj):
         return {}
     r = json.load(open(rj))
-    return {k: float(r[k]) for k in FRONT_PARTS}
+    return {
+        k: float(r[k]) for k in FRONT_PARTS + ('skin colour',)
+    }
 
 
 def shortfall(parts, bar):
@@ -371,17 +407,26 @@ def render(a, sets, work, idx, art, pts):
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
         held = {k: r[k] for k in SIDE_PARTS if k in r} or {'side': r['score']}
+        skin = 0.0
         if a.front:
             r['side'] = r['score']
             fp = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
+            skin = fp.pop('skin colour', 0.0)
             r['front'] = min(fp.values()) if fp else 0.0
             r['score'] = min(r['side'], r['front'])
             held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
         r['short'] = round(shortfall(held, a.bar), 4)
         r['refused'] = refused(r)
         r['value'] = -r['short'] - r['refused']
+        if a.tone:
+            r['value'] = -r.get('tone', 1.0) - (max(0.0, a.bar - skin) if a.front else 0.0)
         out.append(r)
     return out
+
+
+def light_text(x):
+    """The light dials' values, for the log line."""
+    return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith(('light:', 'front:')))
 
 
 def step_round(a, x, best, step, dials, work, idx, art, pts):
@@ -421,6 +466,7 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
 def main(argv):
     """Runs the search and writes its answers."""
     a = parse(argv)
+    a.tone = False
     for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()):
         if not os.path.exists(f):
             print('facetune: no file %s' % f)
@@ -444,8 +490,20 @@ def main(argv):
         print('facetune: learned from %d tunes; the learned start %s' % (runs, 'kept' if kept else 'not better, left'))
     else:
         best = render(a, [x], work, idx, art, pts)[0]
-    top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
+    if lights:
+        a.tone, best = True, render(a, [x], work, idx, art, pts)[0]
+        for rnd in range(LIGHT_ROUNDS):
+            x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
+            step = step if moved else round(step / 2, 3)
+            if step < SMALLEST:
+                break
+        a.tone, step = False, a.step
+        best = render(a, [x], work, idx, art, pts)[0]
+        log.append({'round': 'light', 'step': step, 'x': x, **best})
+        print('facetune: light set (%s), lightness gap %.3f' % (light_text(x), best['tone']), flush=True)
+        dials = [k for k in dials if k not in lights]
+    top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
     parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
     if best['refused']:
