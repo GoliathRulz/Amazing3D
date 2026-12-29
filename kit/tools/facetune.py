@@ -60,6 +60,7 @@ LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SIDE_GAZE = ['side:gaze-in']
 SMALLEST = 0.05
+ROUND_GAIN, STALL_ROUNDS = 0.002, 2
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
 TONE_GRID, TONE_CELL = 4, 200
@@ -582,8 +583,9 @@ def main(argv):
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     if not a.rounds:
         json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
+    flat = 0
     for rnd in range(a.rounds):
-        t0 = time.time()
+        t0, before = time.time(), best['value']
         wide = not steer or rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1
         x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
         if not moved and not wide:
@@ -604,7 +606,11 @@ def main(argv):
             % (rnd, best['score'], both, best['worst_point'], step),
             flush=True,
         )
+        flat = flat + 1 if best['value'] - before < ROUND_GAIN else 0
         if step < SMALLEST:
+            break
+        if flat >= STALL_ROUNDS:
+            print('facetune: %d rounds in a row gained under %.3f: stopping' % (flat, ROUND_GAIN), flush=True)
             break
     shutil.rmtree(work, ignore_errors=True)
     if a.learn and not best['refused'] and len(log) > 1:
