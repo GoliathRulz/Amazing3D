@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.17 (2026-12-29)
+
+- Rules from Character Rig Kit commit d5759a6: 1181 rules.
+  - Make a person: the neck's place is fitted with the face and tuned, over a profile that runs down the throat, and
+    the side scores the throat and the fold under the lower lip, so a throat set back no longer makes the chin jut
+    (`facefit.py`, `facemake.py`, `facetune.py`, `specs/face-dials.json`, L1378).
+
 ## 1.17.16 (2026-12-29)
 
 - Rules from Character Rig Kit commit c216c9c: 1180 rules.
