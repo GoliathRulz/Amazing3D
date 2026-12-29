@@ -1,6 +1,7 @@
 import { track, versionOf, lightsFor } from './tracker.mjs';
 import { armsFile, auditFile, eyesFile, faceFile, fitFile, hindFile } from './artaudit.mjs';
 import { checkFile as legsInBreath } from './forecheck.mjs';
+import { kneeWay, failsKnee } from './kneeway.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -716,7 +717,10 @@ function main(argv) {
   const opts = { kind: arg('--kind'), height: arg('--height') ? +arg('--height') : 0, clips: arg('--clips') ? arg('--clips').split(',').filter(Boolean) : [],
     tris: arg('--tris') ? +arg('--tris') : 0, deep: argv.includes('--deep'), props: arg('--props') ? arg('--props').split(',') : metaProps(file), origin: arg('--origin') || readMeta(file).origin || '', floorSink: arg('--floor-sink') ? +arg('--floor-sink') : +readMeta(file).floorSink || 0, head: argv.includes('--no-head') ? 'none' : readMeta(file).head || '', heads: +readMeta(file).heads || 1, robot: argv.includes('--robot') || readMeta(file).robot === true, eyes: argv.includes('--no-eyes') ? 'none' : readMeta(file).eyes || '', eyesWhy: readMeta(file).eyes_why || '', mouth: readMeta(file).mouth || '', mouthWhy: readMeta(file).mouth_why || '', tolerance: arg('--tolerance') ? +arg('--tolerance') : 0, maxPicture: arg('--max-picture') ? +arg('--max-picture') : 0 };
   let r; try { r = checkModel(readModel(file), opts); } catch (e) { r = { fails: ['S101 the file cannot be read: ' + e.message], warns: [], info: {} }; }
-  if (fourLegged(file)) { try { r.fails.push(...legsInBreath(file).fails.map((x) => 'S156 ' + x)); } catch (e) { r.fails.push('S156 the standing clip cannot be read: ' + e.message); } }
+  if (fourLegged(file)) { try { r.fails.push(...legsInBreath(file).fails.map((x) => 'S156 ' + x)); } catch (e) { r.fails.push('S156 the standing clip cannot be read: ' + e.message); }
+    const knees = kneeWay(fs.readFileSync(file));
+    if (failsKnee(knees, argv.includes('--paw'))) r.fails.push('L1352 the front legs ' + (knees.wrong.length ? 'fold forward' : 'bend at the elbow, not at the knee it shows (--paw for an animal with paws)'));
+  }
   if (argv.includes('--deliver')) { const au = auditFile(file); r.fails.push(...au.fails); r.info.audit = au.ok ? au.rows + ' rows' : 'fail';
     if (!opts.kind || opts.kind === 'character' || opts.kind === 'creature') r.fails.push(...eyesFile(file), ...faceFile(file), ...fitFile(file));
     if (!opts.kind || opts.kind === 'character') r.fails.push(...armsFile(file));
