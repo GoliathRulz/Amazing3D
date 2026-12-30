@@ -85,7 +85,7 @@ SIDE_PARTS = (
     'chin',
     'throat',
 )
-FOREHEAD_FROM, FOREHEAD_HAIR, FOREHEAD_ROWS = 0.25, 3, 0.1
+FOREHEAD_FROM, FOREHEAD_HAIR, FOREHEAD_TOP, FOREHEAD_ROWS = 0.25, 0.08, 0.70, 0.1
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
@@ -392,14 +392,15 @@ def score_spans(A, M, facing, h, out, pts, spans):
 def forehead_gap(A, M, pts, facing, h, hair):
     """The forehead's score (L1445): the mean gap of the two outlines' front edges over its rows, from FOREHEAD_FROM
     above the eye corner up to the art's hairline, on the scale of the nose and chin; None with too few rows."""
-    gaps = []
-    for y in range(int(pts['33'][1] - FOREHEAD_FROM * h), -1, -1):
+    gaps, deep = [], max(1, int(FOREHEAD_HAIR * h))
+    top = max(0, int(pts['33'][1] - FOREHEAD_TOP * h))
+    for y in range(int(pts['33'][1] - FOREHEAD_FROM * h), top - 1, -1):
         xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
         if not (len(xa) and len(xm)):
             break
         fa, fm = (xa.min(), xm.min()) if facing == 'left' else (xa.max(), xm.max())
-        back = range(fa, fa + FOREHEAD_HAIR) if facing == 'left' else range(fa - FOREHEAD_HAIR + 1, fa + 1)
-        if hair is not None and any(0 <= x < A.shape[1] and hair[y, x] for x in back):
+        x0, x1 = (fa, fa + deep) if facing == 'left' else (fa - deep + 1, fa + 1)
+        if hair is not None and hair[y, max(0, x0) : max(0, x1)].any():
             break
         gaps.append(abs(float(fa - fm)))
     if len(gaps) < FOREHEAD_ROWS * h:
