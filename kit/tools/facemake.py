@@ -806,8 +806,12 @@ def pick_hair(P, w):
         swap = [P['bpy'], os.path.join(KIT, 'rig', 'hairswap.py'), '--', src, os.path.join(d, 'build', 'rigged.blend')]
         must(swap + [os.path.join(on, PAINTED_NAME)], 'hair swap %s' % st)
         parts = hair_check(P, w, os.path.join(on, PAINTED_NAME), os.path.join(d, 'check'), *PICK_VIEW)
-        rows.append(((parts['hair shape'] + parts['hairline']) / 2, st, on, pack, credit))
-        print('facemake: hair style %s: shape %.3f, hairline %.3f' % (st, parts['hair shape'], parts['hairline']))
+        over = parts.get('hair over face', 1.0)
+        rows.append(((parts['hair shape'] + parts['hairline'] + over) / 3, st, on, pack, credit))
+        print(
+            'facemake: hair style %s: shape %.3f, hairline %.3f, over face %.3f'
+            % (st, parts['hair shape'], parts['hairline'], over)
+        )
     value, st, on, pack, credit = max(rows)
     shutil.rmtree(w('haired'), ignore_errors=True)
     shutil.copytree(on, w('haired'))

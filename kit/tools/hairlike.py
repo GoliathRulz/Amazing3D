@@ -13,7 +13,8 @@ Flow: four parts, each 1 when it matches the art:
   hair shape: the hair masks' overlap (intersection over union), with the hair's band out to the shoulders;
   hairline: the face skin's top at the middle of the brow, over the eye line to chin height, against the art's;
   hair colour: the hair's median colour against the art's (Lab difference);
-  grey patches: the share of the hair with no colour (GREY_SPAN), past the art's own share (L1416).
+  grey patches: the share of the hair with no colour (GREY_SPAN), past the art's own share (L1416);
+  hair over face: the share of the art's face skin the render's hair covers, past the art's own (L1437).
 Only where both pictures have pixels counts (a tail below the render's frame is not held against it).
 Writes out_dir/hair.json ({"parts": {...}, "bar": b, "colour_art", "colour_render": the medians, sRGB}) and out_dir/hair.png (art and render, masks drawn) and prints
 the parts. Exit 0 when every part reaches the bar, 1 when one does not, 2 when a file is missing.
@@ -39,6 +40,7 @@ CHIN, BROW_MID = 152, 9
 HAIRLINE_K = 4.0
 COLOUR_DE = 50.0
 GREY_SPAN, GREY_K = 30.0, 5.0
+COVER_K = 5.0
 
 
 def frame(marks):
@@ -78,7 +80,7 @@ def hairline(face, P, s, corner):
 def score_hair(argv, bar, pos):
     out = pos[6]
     os.makedirs(out, exist_ok=True)
-    pics, hairs, lines, seen = [], [], [], []
+    pics, hairs, lines, seen, faces = [], [], [], [], []
     box = [int(v) for v in argv[argv.index('--box') + 1].split(',')] if '--box' in argv else None
     for k, (pic, mk, seg) in enumerate((pos[0:3], pos[3:6])):
         P, s, corner = frame(mk)
@@ -102,19 +104,29 @@ def score_hair(argv, bar, pos):
         pics.append(im)
         hairs.append(hair)
         lines.append(hairline(face, P, s, corner))
+        faces.append(face)
     both = seen[0] & seen[1]
     (ia, ir), (ha, hr) = pics, [h & both for h in hairs]
     if not ha.any() or not hr.any():
         same = float(ha.any() == hr.any())
-        parts = {'hair shape': same, 'hairline': same, 'hair colour': same, 'grey patches': same}
+        parts = {
+            'hair shape': same,
+            'hairline': same,
+            'hair colour': same,
+            'grey patches': same,
+            'hair over face': same,
+        }
     else:
         grey = [float((np.ptp(im[h], 1) < GREY_SPAN).mean()) for im, h in ((ia, ha), (ir, hr))]
+        skin = faces[0] & both
+        cover = [float((h & skin).sum() / max(skin.sum(), 1)) for h in (ha, hr)]
         de = float(np.linalg.norm(lab(np.median(ia[ha], 0)) - lab(np.median(ir[hr], 0))))
         parts = {
             'hair shape': float((ha & hr).sum() / (ha | hr).sum()),
             'hairline': max(0.0, 1 - HAIRLINE_K * abs(lines[1] - lines[0])),
             'hair colour': max(0.0, 1 - de / COLOUR_DE),
             'grey patches': max(0.0, 1 - GREY_K * max(0.0, grey[1] - grey[0])),
+            'hair over face': max(0.0, 1 - COVER_K * max(0.0, cover[1] - cover[0])),
         }
     parts = {k: round(v, 3) for k, v in parts.items()}
     sheet = Image.new('RGB', (SIZE * 2, SIZE))
