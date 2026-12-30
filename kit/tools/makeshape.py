@@ -49,6 +49,9 @@ import time
 import numpy as np
 from PIL import Image
 
+LOOK_FILE = 'look.glb'
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 VIEWS = ('front', 'side', 'back', 'q045', 'q315', 'q135', 'q225')
 CODE = {
@@ -145,17 +148,7 @@ def check_views(o, art):
     return now
 
 
-def check_model(o):
-    """Hold TripoSG's code and weights to their pins; a weight file unchanged since a good check is not read again."""
-    for label, folder in (('--code', o.code), ('--weights', o.weights)):
-        if not folder or not os.path.isdir(folder):
-            stop('%s is not a folder: %s' % (label, folder), BAD_TOOLS)
-    if not shutil.which(o.python):
-        stop('--python is not a program: %s' % o.python, BAD_TOOLS)
-    got = code_digest(o.code)
-    if got != CODE['sha256']:
-        stop('the TripoSG code is not commit %s unchanged (digest %s)' % (CODE['commit'][:8], got), BAD_TOOLS)
-    seen = {}
+def check_weights(o, seen):
     for name in WEIGHTS['files']:
         path = os.path.realpath(os.path.join(o.weights, name))
         if not os.path.isfile(path):
@@ -171,6 +164,20 @@ def check_model(o):
             got = digest(now[0])
             if got != WEIGHTS['files'][name]:
                 stop('%s does not match its pinned SHA-256 (got %s)' % (name, got), BAD_TOOLS)
+
+
+def check_model(o):
+    """Hold TripoSG's code and weights to their pins; a weight file unchanged since a good check is not read again."""
+    for label, folder in (('--code', o.code), ('--weights', o.weights)):
+        if not folder or not os.path.isdir(folder):
+            stop('%s is not a folder: %s' % (label, folder), BAD_TOOLS)
+    if not shutil.which(o.python):
+        stop('--python is not a program: %s' % o.python, BAD_TOOLS)
+    got = code_digest(o.code)
+    if got != CODE['sha256']:
+        stop('the TripoSG code is not commit %s unchanged (digest %s)' % (CODE['commit'][:8], got), BAD_TOOLS)
+    seen = {}
+    check_weights(o, seen)
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)
     json.dump(seen, open(STAMP, 'w'), indent=1)
 
@@ -283,7 +290,7 @@ def stand(o, run, body, fit, outline, side_turn):
     tag = '-' + run
     turn = ['--pitch=%s' % fit['pitch'], '--yaw=%s' % fit['yaw']]
     step(o, 'meshprep.py', [body, folder, '--height', str(o.height)] + turn, tag=tag)
-    look = os.path.join(folder, 'look.glb')
+    look = os.path.join(folder, LOOK_FILE)
     if not os.path.exists(look):
         stop('meshprep.py wrote no look.glb for %s' % run, 1)
     scored = os.path.join(folder, 'layover')
@@ -346,7 +353,7 @@ def choose(o, art, made):
                 best, folder, kept = by_run[run], f['folder'], {k: f[k] for k in ('mean', 'views')}
     how = os.path.join(o.out, 'stand-' + best['run'], 'meshprep.json')
     shutil.copyfile(how, os.path.join(o.out, 'meshprep.json'))
-    for src, dst in (('carve.obj',) * 2, ('look.glb',) * 2, ('look.glb', 'shape.glb')):
+    for src, dst in (('carve.obj',) * 2, (LOOK_FILE,) * 2, (LOOK_FILE, 'shape.glb')):
         shutil.copyfile(os.path.join(folder, src), os.path.join(o.out, dst))
     for m, _ in ranked:
         f = m.get('finish')

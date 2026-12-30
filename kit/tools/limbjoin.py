@@ -43,21 +43,25 @@ def opt(key, default):
     return ARGS[ARGS.index(key) + 1] if key in ARGS else default
 
 
+def note_limb(bodyname, found, name, obj, rx):
+    if obj.type != 'MESH' or name == bodyname or not obj.vertex_groups:
+        return
+    names = {g.index: g.name for g in obj.vertex_groups}
+    total = hit = 0.0
+    for v in obj.data.vertices:
+        for g in v.groups:
+            total += g.weight
+            hit += g.weight if rx.search(names.get(g.group, '')) else 0.0
+    if total and hit / total > LIMB_SHARE:
+        found.append(name)
+
+
 def limb_meshes(objs, bodyname, pattern):
     """Return the meshes other than the body whose bone weights go more than half to bones matching the pattern."""
     rx = re.compile(pattern)
     found = []
     for name, obj in objs.items():
-        if obj.type != 'MESH' or name == bodyname or not obj.vertex_groups:
-            continue
-        names = {g.index: g.name for g in obj.vertex_groups}
-        total = hit = 0.0
-        for v in obj.data.vertices:
-            for g in v.groups:
-                total += g.weight
-                hit += g.weight if rx.search(names.get(g.group, '')) else 0.0
-        if total and hit / total > LIMB_SHARE:
-            found.append(name)
+        note_limb(bodyname, found, name, obj, rx)
     return sorted(found)
 
 
@@ -197,6 +201,27 @@ def old_roughness(old):
     return 0.8
 
 
+def copy_nearest(mw, new, trees, v):
+    co = mw @ v.co
+    best = None
+    for p, bm, t in trees:
+        hit = t.find_nearest(co)
+        if hit[0] is not None and (best is None or hit[3] < best[0]):
+            best = (hit[3], p, bm, hit[2], hit[0])
+    _, p, bm, fi, loc = best
+    f = bm.faces[fi]
+    share = mathutils.interpolate.poly_3d_calc([x.co for x in f.verts], loc)
+    acc = {}
+    for vert, w in zip(f.verts, share):
+        for g in p.data.vertices[vert.index].groups:
+            nm = p.vertex_groups[g.group].name
+            acc[nm] = acc.get(nm, 0) + g.weight * w
+    tot = sum(acc.values()) or 1
+    for nm, w in acc.items():
+        if w / tot > 0.002:
+            new.vertex_groups[nm].add([v.index], w / tot, 'REPLACE')
+
+
 def copy_weights(new, parts):
     """Give every point of the joined body the bone weights of the nearest old surface (body or limb)."""
     groups = sorted({g.name for p in parts for g in p.vertex_groups})
@@ -213,24 +238,7 @@ def copy_weights(new, parts):
         trees.append((p, bm, BVHTree.FromBMesh(bm)))
     mw = new.matrix_world
     for v in new.data.vertices:
-        co = mw @ v.co
-        best = None
-        for p, bm, t in trees:
-            hit = t.find_nearest(co)
-            if hit[0] is not None and (best is None or hit[3] < best[0]):
-                best = (hit[3], p, bm, hit[2], hit[0])
-        _, p, bm, fi, loc = best
-        f = bm.faces[fi]
-        share = mathutils.interpolate.poly_3d_calc([x.co for x in f.verts], loc)
-        acc = {}
-        for vert, w in zip(f.verts, share):
-            for g in p.data.vertices[vert.index].groups:
-                nm = p.vertex_groups[g.group].name
-                acc[nm] = acc.get(nm, 0) + g.weight * w
-        tot = sum(acc.values()) or 1
-        for nm, w in acc.items():
-            if w / tot > 0.002:
-                new.vertex_groups[nm].add([v.index], w / tot, 'REPLACE')
+        copy_nearest(mw, new, trees, v)
 
 
 def ease_hips(new, arm, band, passes, also):

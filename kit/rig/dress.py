@@ -14,6 +14,26 @@ import re as _re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hair as HAIR
 from formula import formula
+from clothshape import (
+    edge_table,
+    follow_weights,
+    frame,
+    gown_weights,
+    lay_cloth,
+    lay_tube,
+    lin,
+    mesh_arrays,
+    move_weights,
+    panel_faces,
+    ring_faces,
+    share_skirt,
+    sm,
+    uv_metres,
+    vn,
+)
+
+THIGH = 'thigh.'
+
 
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, ofile, out = argv[0], argv[1], argv[2]
@@ -33,21 +53,6 @@ sc = bpy.context.scene
 body = bpy.data.objects['body']
 skel = bpy.data.objects['skel']
 J = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in skel.data.bones}
-
-
-def mesh_arrays(o):
-    me = o.data
-    n = len(me.vertices)
-    P = np.zeros(n * 3)
-    N = np.zeros(n * 3)
-    me.vertices.foreach_get('co', P)
-    me.vertices.foreach_get('normal', N)
-    W = {g.name: np.zeros(n) for g in o.vertex_groups}
-    gi = {g.index: g.name for g in o.vertex_groups}
-    for v in me.vertices:
-        for g in v.groups:
-            W[gi[g.group]][v.index] = g.weight
-    return P.reshape(-1, 3), N.reshape(-1, 3), W
 
 
 PB, NB, WB = mesh_arrays(body)
@@ -114,11 +119,6 @@ print(
 )
 
 
-def sm(t):
-    t = np.clip(t, 0, 1)
-    return t * t * (3 - 2 * t)
-
-
 GARM = {}
 
 
@@ -181,11 +181,6 @@ def ev(x, extra=None):
     return x
 
 
-def lin(c):
-    c = np.asarray(c, float) / 255
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-
-
 def surface_maps(sid):
     d = os.path.join(LIB, 'maps', sid, '1k')
     if not os.path.isdir(d):
@@ -201,14 +196,41 @@ MATS = {}
 TEXN = int(flag('--tex', 512))
 
 
-def material(name, m):
-    key = json.dumps(m, sort_keys=True)
-    if key in MATS:
-        return MATS[key]
-    mt = bpy.data.materials.new(name)
-    mt.use_nodes = True
-    mt.use_backface_culling = False
-    nt = mt.node_tree
+def tinted_surface(m, maps, name):
+    im = Image.open(maps['color']).convert('RGB')
+    if m.get('tint'):
+        a = np.asarray(im).astype(float)
+        mean = a.reshape(-1, 3).mean(0)
+        a = np.clip(a * (np.array(m['tint'], float) / np.maximum(mean, 1)), 0, 255)
+        im = Image.fromarray(a.astype(np.uint8))
+    col = os.path.join(out, 'tex', name + '.jpg')
+    im.resize((TEXN, TEXN), Image.LANCZOS).save(col, quality=86)
+    return col
+
+
+def plaid_cloth(m, name):
+    cs = np.array(m['plaid'], float)
+    n = 512
+    w = m.get('band', [0.34, 0.08, 0.08, 0.16, 0.08, 0.26])
+    edges = np.cumsum([0] + w) / sum(w) * n
+    idx = np.zeros(n, int)
+    for i in range(len(w)):
+        idx[int(edges[i]) : int(edges[i + 1])] = i % len(cs)
+    A = cs[idx][None, :, :]
+    B = cs[idx][:, None, :]
+    tw = ((np.arange(n)[:, None] + np.arange(n)[None, :]) // 2 % 2)[..., None]
+    a = np.where(tw, A, B) * 0.62 + (A + B) * 0.19
+    if m.get('stripes'):
+        a = np.broadcast_to(A, (n, n, 3)) * (0.94 + 0.06 * tw)
+        if m['stripes'] == 'across':
+            a = a.transpose(1, 0, 2)
+    a *= 0.92 + 0.08 * np.random.default_rng(7).random((n, n, 1))
+    col = os.path.join(out, 'tex', name + '.jpg')
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(col, quality=90)
+    return col
+
+
+def fill_material(m, name, nt):
     b = nt.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = m.get('rough', 0.7)
     b.inputs['Metallic'].default_value = m.get('metal', 0.0)
@@ -216,35 +238,9 @@ def material(name, m):
     maps = {}
     if m.get('surface'):
         maps = surface_maps(m['surface'])
-        im = Image.open(maps['color']).convert('RGB')
-        if m.get('tint'):
-            a = np.asarray(im).astype(float)
-            mean = a.reshape(-1, 3).mean(0)
-            a = np.clip(a * (np.array(m['tint'], float) / np.maximum(mean, 1)), 0, 255)
-            im = Image.fromarray(a.astype(np.uint8))
-        col = os.path.join(out, 'tex', name + '.jpg')
-        im.resize((TEXN, TEXN), Image.LANCZOS).save(col, quality=86)
-    elif m.get(
-        'plaid'
-    ):
-        cs = np.array(m['plaid'], float)
-        n = 512
-        w = m.get('band', [0.34, 0.08, 0.08, 0.16, 0.08, 0.26])
-        edges = np.cumsum([0] + w) / sum(w) * n
-        idx = np.zeros(n, int)
-        for i in range(len(w)):
-            idx[int(edges[i]) : int(edges[i + 1])] = i % len(cs)
-        A = cs[idx][None, :, :]
-        B = cs[idx][:, None, :]
-        tw = ((np.arange(n)[:, None] + np.arange(n)[None, :]) // 2 % 2)[..., None]
-        a = np.where(tw, A, B) * 0.62 + (A + B) * 0.19
-        if m.get('stripes'):
-            a = np.broadcast_to(A, (n, n, 3)) * (0.94 + 0.06 * tw)
-            if m['stripes'] == 'across':
-                a = a.transpose(1, 0, 2)
-        a *= 0.92 + 0.08 * np.random.default_rng(7).random((n, n, 1))
-        col = os.path.join(out, 'tex', name + '.jpg')
-        Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(col, quality=90)
+        col = tinted_surface(m, maps, name)
+    elif m.get('plaid'):
+        col = plaid_cloth(m, name)
     if col:
         t = nt.nodes.new('ShaderNodeTexImage')
         t.image = bpy.data.images.load(col)
@@ -262,33 +258,20 @@ def material(name, m):
         nm.inputs['Strength'].default_value = m.get('bump', 1.0)
         nt.links.new(t.outputs['Color'], nm.inputs['Color'])
         nt.links.new(nm.outputs['Normal'], b.inputs['Normal'])
+
+
+def material(name, m):
+    key = json.dumps(m, sort_keys=True)
+    if key in MATS:
+        return MATS[key]
+    mt = bpy.data.materials.new(name)
+    mt.use_nodes = True
+    mt.use_backface_culling = False
+    nt = mt.node_tree
+    fill_material(m, name, nt)
     mt['tile'] = m.get('tile') or (CAT.get(m.get('surface'), {}).get('size_m') or 0.4)
     MATS[key] = mt
     return mt
-
-
-def uv_metres(o, tile):
-    """UVs at the same scale everywhere, `tile` metres to one copy of the picture (the library's surfaces repeat)"""
-    bpy.ops.object.select_all(action='DESELECT')
-    o.select_set(True)
-    bpy.context.view_layer.objects.active = o
-    if not o.data.uv_layers:
-        o.data.uv_layers.new(name='UVMap')
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0)
-    bpy.ops.uv.average_islands_scale()
-    bpy.ops.object.mode_set(mode='OBJECT')
-    me = o.data
-    uv = me.uv_layers.active.data
-    a3 = auv = 0.0
-    for p in me.polygons:
-        a3 += p.area
-        q = [uv[li].uv for li in p.loop_indices]
-        auv += abs(sum(q[i].x * q[i - 1].y - q[i - 1].x * q[i].y for i in range(len(q)))) / 2
-    f = math.sqrt(a3 / max(auv, 1e-12)) / tile
-    for d in uv:
-        d.uv = d.uv * f
 
 
 def bind(o, bone=None):
@@ -318,7 +301,118 @@ def along(P):
     return f
 
 
-PUSH_MAX = 0.03
+def cut_plane(bm, cc, sg):
+    if 'z' in cc:
+        co = (0, 0, ev(cc['z']))
+        no = (0, 0, 1 if cc.get('keep', 'below') == 'below' else -1)
+    elif 'bone' in cc:
+        h_, t_ = J[cc['bone']]
+        d_ = (t_ - h_) / np.linalg.norm(t_ - h_)
+        co = h_ + (t_ - h_) * ev(cc['at'])
+        no = d_ if cc.get('keep', 'head') == 'head' else -d_
+    else:
+        co, no = ev(cc['co'], {'SX': sg or 1}), ev(cc['no'], {'SX': sg or 1})
+    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+    if sg:
+        geom = [
+            e
+            for e in geom
+            if (e.co.x if isinstance(e, bmesh.types.BMVert) else sum(v.co.x for v in e.verts) / len(e.verts)) * sg > 0
+        ]
+    return co, geom, no
+
+
+def apply_cuts(bm, pc):
+    for c in pc.get('cuts', []):
+        sides = [('L', 1), ('R', -1)] if '{s}' in json.dumps(c) else [('', 0)]
+        for sd, sg in sides:
+            cc = json.loads(json.dumps(c).replace('{s}', sd))
+            co, geom, no = cut_plane(bm, cc, sg)
+            if cc.get(
+                'within'
+            ):
+                def _at(e):
+                    return (
+                        e.co
+                        if isinstance(e, bmesh.types.BMVert)
+                        else sum((v.co for v in e.verts), Vector()) / len(e.verts)
+                    )
+
+                geom = [
+                    e
+                    for e in geom
+                    if bool(ev(cc['within'], {'x': _at(e).x, 'y': _at(e).y, 'z': _at(e).z, 'SX': sg or 1}))
+                ]
+            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=tuple(co), plane_no=tuple(no), clear_outer=True)
+
+
+def lift_piece(Q0, bm, fit, o, pc, tri, vn):
+    def over(
+        Q, kdS
+    ):
+        if not pc.get('over'):
+            return Q
+        G_ = GARM[pc['over']]
+        kdG_ = cKDTree(G_)
+        gap_ = float(pc.get('over_gap', 0.003))
+        nQ_ = vn(Q, tri)
+        for _ in range(3):
+            dq_, _ = kdS.query(Q)
+            _, jg_ = kdG_.query(Q)
+            dg_, _ = kdB.query(G_[jg_])
+            Q = Q + nQ_ * np.maximum(0, dg_ + gap_ - dq_)[:, None]
+        return Q
+
+    lays = bm.verts.layers.shape
+    bkey = body.data.shape_keys
+    for lay in lays.values():
+        PS = np.array([d.co for d in bkey.key_blocks[lay.name].data]) if bkey and lay.name in bkey.key_blocks else PB
+        Qk = over(fit(np.array([v[lay] for v in bm.verts]), PS, vn(PS, BTRI)), cKDTree(PS) if pc.get('over') else None)
+        for i, v in enumerate(bm.verts):
+            v[lay] = Vector(Qk[i])
+    Q = over(fit(Q0, PB, NB), kdB)
+    for i, v in enumerate(bm.verts):
+        v.co = Vector(Q[i])
+    bm.to_mesh(o.data)
+    bm.free()
+    if pc.get('reweight'):
+        move_weights(o, pc)
+
+
+def check_mouth(pc, sel):
+    if MOUTH_FRONT is not None and not pc.get('span'):
+        mf_ = MOUTH_FRONT
+        near_ = np.linalg.norm(PB - mf_, axis=1) < 0.008
+        if near_.any() and sel[near_].mean() > 0.8:
+            sys.exit(
+                'dress: %s covers the mouth at %s but has no `span` to close the lip cut: the cloth would sink into the mouth and show it as a slit (L953)'
+                % (pc['name'], [round(float(c_), 3) for c_ in mf_])
+            )
+
+
+def span_openings(Wf, bm, oid_, pc):
+    V_ = {
+        'x': PB[:, 0],
+        'y': PB[:, 1],
+        'z': PB[:, 2],
+        'nx': NB[:, 0],
+        'ny': NB[:, 1],
+        'nz': NB[:, 2],
+        'W': Wf,
+        'T': along(PB),
+    }
+    if pc.get('span_drop'):
+        dr_ = np.asarray(ev(pc['span_drop'], V_), bool)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if any(dr_[v[oid_]] for v in f.verts)], context='FACES')
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    sp_ = np.asarray(ev(pc['span'], V_), bool)
+    rim_ = [e for e in bm.edges if e.is_boundary and sp_[e.verts[0][oid_]] and sp_[e.verts[1][oid_]]]
+    nf_ = len(bm.faces)
+    bmesh.ops.holes_fill(bm, edges=rim_, sides=0)
+    if len(bm.faces) == nf_:
+        sys.exit('dress: %s spans nothing (no hole of the piece has its rim inside `span`, L953)' % pc['name'])
+    print('%s: spans %d holes (%d rim edges)' % (pc['name'], len(bm.faces) - nf_, len(rim_)))
+    return sp_
 
 
 def skin_piece(pc):
@@ -340,14 +434,7 @@ def skin_piece(pc):
         ),
         bool,
     )
-    if MOUTH_FRONT is not None and not pc.get('span'):
-        mf_ = MOUTH_FRONT
-        near_ = np.linalg.norm(PB - mf_, axis=1) < 0.008
-        if near_.any() and sel[near_].mean() > 0.8:
-            sys.exit(
-                'dress: %s covers the mouth at %s but has no `span` to close the lip cut: the cloth would sink into the mouth and show it as a slit (L953)'
-                % (pc['name'], [round(float(c_), 3) for c_ in mf_])
-            )
+    check_mouth(pc, sel)
     o = body.copy()
     o.data = body.data.copy()
     o.name = o.data.name = 'part_' + pc['name']
@@ -364,68 +451,10 @@ def skin_piece(pc):
     kill = [f for f in bm.faces if not ((all if allf else any)(sel[v.index] for v in f.verts))]
     bmesh.ops.delete(bm, geom=kill, context='FACES')
     if pc.get('span'):
-        V_ = {
-            'x': PB[:, 0],
-            'y': PB[:, 1],
-            'z': PB[:, 2],
-            'nx': NB[:, 0],
-            'ny': NB[:, 1],
-            'nz': NB[:, 2],
-            'W': Wf,
-            'T': along(PB),
-        }
-        if pc.get('span_drop'):
-            dr_ = np.asarray(ev(pc['span_drop'], V_), bool)
-            bmesh.ops.delete(bm, geom=[f for f in bm.faces if any(dr_[v[oid_]] for v in f.verts)], context='FACES')
-            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-        sp_ = np.asarray(ev(pc['span'], V_), bool)
-        rim_ = [e for e in bm.edges if e.is_boundary and sp_[e.verts[0][oid_]] and sp_[e.verts[1][oid_]]]
-        nf_ = len(bm.faces)
-        bmesh.ops.holes_fill(bm, edges=rim_, sides=0)
-        if len(bm.faces) == nf_:
-            sys.exit('dress: %s spans nothing (no hole of the piece has its rim inside `span`, L953)' % pc['name'])
-        print('%s: spans %d holes (%d rim edges)' % (pc['name'], len(bm.faces) - nf_, len(rim_)))
+        span_openings(Wf, bm, oid_, pc)
     bm.verts.layers.int.remove(oid_)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    for c in pc.get('cuts', []):
-        sides = [('L', 1), ('R', -1)] if '{s}' in json.dumps(c) else [('', 0)]
-        for sd, sg in sides:
-            cc = json.loads(json.dumps(c).replace('{s}', sd))
-            if 'z' in cc:
-                co = (0, 0, ev(cc['z']))
-                no = (0, 0, 1 if cc.get('keep', 'below') == 'below' else -1)
-            elif 'bone' in cc:
-                h_, t_ = J[cc['bone']]
-                d_ = (t_ - h_) / np.linalg.norm(t_ - h_)
-                co = h_ + (t_ - h_) * ev(cc['at'])
-                no = d_ if cc.get('keep', 'head') == 'head' else -d_
-            else:
-                co, no = ev(cc['co'], {'SX': sg or 1}), ev(cc['no'], {'SX': sg or 1})
-            geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
-            if sg:
-                geom = [
-                    e
-                    for e in geom
-                    if (e.co.x if isinstance(e, bmesh.types.BMVert) else sum(v.co.x for v in e.verts) / len(e.verts))
-                    * sg
-                    > 0
-                ]
-            if cc.get(
-                'within'
-            ):
-                def _at(e):
-                    return (
-                        e.co
-                        if isinstance(e, bmesh.types.BMVert)
-                        else sum((v.co for v in e.verts), Vector()) / len(e.verts)
-                    )
-
-                geom = [
-                    e
-                    for e in geom
-                    if bool(ev(cc['within'], {'x': _at(e).x, 'y': _at(e).y, 'z': _at(e).z, 'SX': sg or 1}))
-                ]
-            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=tuple(co), plane_no=tuple(no), clear_outer=True)
+    apply_cuts(bm, pc)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.verts.ensure_lookup_table()
@@ -463,129 +492,40 @@ def skin_piece(pc):
     ).copy()
     import scipy.sparse as sp
 
-    rows, cols, rim, rnb = [], [], set(), {}
-    for e in bm.edges:
-        a, b = e.verts[0].index, e.verts[1].index
-        if len(e.link_faces) == 1:
-            rim |= {a, b}
-            rnb.setdefault(a, []).append(b)
-            rnb.setdefault(b, []).append(a)
-        rows += [a, b]
-        cols += [b, a]
-    keep = np.array([(i not in rim) or (r in rnb.get(i, ())) for i, r in zip(rows, cols)])
+    cols, keep, rows = edge_table(bm)
     A = sp.csr_matrix((np.ones(keep.sum()), (np.array(rows)[keep], np.array(cols)[keep])), shape=(m, m))
     deg = np.asarray(A.sum(1)).ravel()
     A = sp.diags(1 / np.maximum(deg, 1)) @ A
     lone = deg == 0
     tri = np.array([[v.index for v in f.verts] for f in bm.faces if len(f.verts) == 3])
 
-    def vn(P, F):
-        n = np.zeros_like(P)
-        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
-        for i in range(3):
-            np.add.at(n, F[:, i], fn)
-        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-
     def fit(Q0_, PS, NS):
-        """the cloth over one shape of the skin: off it by `lift`, smoothed `smooth` times so it bridges the hollows (it
-        is stretched over the skin, not shrunk onto it), pushed back out wherever it came nearer than its lift"""
-        kd_ = cKDTree(PS)
-        Q = Q0_ + vn(Q0_, tri) * lift[:, None]
-        for _ in range(pc.get('smooth', 6)):
-            Q = np.where(lone[:, None], Q, 0.5 * Q + 0.5 * (A @ Q))
-            for _ in range(2):
-                _, j = kd_.query(Q, k=6)
-                d = ((Q[:, None, :] - PS[j]) * NS[j]).sum(2).min(1)
-                Q += NS[j[:, 0]] * np.clip(lift - d, 0, PUSH_MAX)[:, None]
-        thr_ = float(pc.get('spike_mm', 3)) / 1000
-        for _ in range(int(pc.get('despike', 6) if pc.get('smooth', 6) else pc.get('despike', 0))):
-            M_ = A @ Q
-            dS_, j0_ = kd_.query(Q)
-            sp_ = (np.linalg.norm(Q - M_, axis=1) > thr_) & ~lone
-            if not sp_.any():
-                break
-            Q[sp_] = M_[sp_]
-            _, j0_ = kd_.query(Q)
-            d1_ = ((Q - PS[j0_]) * NS[j0_]).sum(1)
-            Q += NS[j0_] * np.maximum(0, lift - d1_)[:, None]
-        if pc.get('hang'):
-            col_ = np.round(Q[:, 0] / 0.01).astype(int)
-            for c_ in np.unique(col_):
-                ix_ = np.nonzero(col_ == c_)[0]
-                ix_ = ix_[np.argsort(-Q[ix_, 2])]
-                Q[ix_, 1] = np.minimum.accumulate(Q[ix_, 1])
-            for _ in range(int(pc.get('hang_smooth', 4))):
-                Q[:, 1] = np.where(lone, Q[:, 1], 0.5 * Q[:, 1] + 0.5 * (A @ Q)[:, 1])
-        return Q
+        return lay_cloth(Q0_, PS, NS, A, lift, lone, pc, tri)
 
     bm.faces.ensure_lookup_table()
     bm.verts.ensure_lookup_table()
 
-    def over(
-        Q, kdS
-    ):
-        if not pc.get('over'):
-            return Q
-        G_ = GARM[pc['over']]
-        kdG_ = cKDTree(G_)
-        gap_ = float(pc.get('over_gap', 0.003))
-        nQ_ = vn(Q, tri)
-        for _ in range(3):
-            dq_, _ = kdS.query(Q)
-            _, jg_ = kdG_.query(Q)
-            dg_, _ = kdB.query(G_[jg_])
-            Q = Q + nQ_ * np.maximum(0, dg_ + gap_ - dq_)[:, None]
-        return Q
-
-    lays = bm.verts.layers.shape
-    bkey = body.data.shape_keys
-    for lay in lays.values():
-        PS = np.array([d.co for d in bkey.key_blocks[lay.name].data]) if bkey and lay.name in bkey.key_blocks else PB
-        Qk = over(fit(np.array([v[lay] for v in bm.verts]), PS, vn(PS, BTRI)), cKDTree(PS) if pc.get('over') else None)
-        for i, v in enumerate(bm.verts):
-            v[lay] = Vector(Qk[i])
-    Q = over(fit(Q0, PB, NB), kdB)
-    for i, v in enumerate(bm.verts):
-        v.co = Vector(Q[i])
-    bm.to_mesh(o.data)
-    bm.free()
-    if pc.get('reweight'):
-        for pre, to in pc['reweight'].items():
-            tg = o.vertex_groups.get(to) or o.vertex_groups.new(name=to)
-            for g in [g for g in o.vertex_groups if g.name.startswith(pre)]:
-                for v in o.data.vertices:
-                    w = next((x.weight for x in v.groups if x.group == g.index), 0)
-                    if w:
-                        tg.add([v.index], w + next((x.weight for x in v.groups if x.group == tg.index), 0), 'REPLACE')
-                        g.remove([v.index])
+    lift_piece(Q0, bm, fit, o, pc, tri, vn)
     o.data.materials.clear()
     mt = material(pc['name'], pc['material'])
     o.data.materials.append(mt)
     bind(o, pc.get('rigid'))
     uv_metres(o, mt['tile'])
-    if pc.get('over') and pc.get('follow'):
-        so_ = bpy.data.objects['part_' + pc['over']]
-        SP_ = np.array([v.co for v in so_.data.vertices])
-        _, jn_ = cKDTree(SP_).query(np.array([v.co for v in o.data.vertices]))
-        sg_ = {g.index: g.name for g in so_.vertex_groups}
-        for g in list(o.vertex_groups):
-            o.vertex_groups.remove(g)
-        for g in so_.vertex_groups:
-            o.vertex_groups.new(name=g.name)
-        for i, j in enumerate(jn_):
-            for x in so_.data.vertices[j].groups:
-                o.vertex_groups[sg_[x.group]].add([i], x.weight, 'REPLACE')
+    follow_weights(o, pc)
     print('%s: %d points from the skin, %.1f to %.1f mm off it' % (o.name, m, 1000 * lift.min(), 1000 * lift.max()))
     return o
 
 
-def frame(axis):
-    a = np.asarray(axis, float)
-    a = a / np.linalg.norm(a)
-    t = np.array([1.0, 0, 0]) if abs(a[0]) < 0.9 else np.array([0, 1.0, 0])
-    u = np.cross(a, t)
-    u /= np.linalg.norm(u)
-    return a, u, np.cross(a, u)
+def skin_weights(me, o, pc):
+    if pc.get('skin'):
+        gs_ = {}
+        for v in me.vertices:
+            _, ni_ = kdB.query(tuple(v.co))
+            for b_, w_ in WB.items():
+                if w_[ni_] > 0.01:
+                    g_ = gs_.get(b_) or o.vertex_groups.new(name=b_)
+                    gs_[b_] = g_
+                    g_.add([v.index], float(w_[ni_]), 'REPLACE')
 
 
 def solid(name, verts, faces, pc):
@@ -615,15 +555,7 @@ def solid(name, verts, faces, pc):
             for k_, g_ in enumerate(gs_):
                 if Wt_[i_, k_] > 0.01:
                     g_.add([i_], float(Wt_[i_, k_]), 'REPLACE')
-    if pc.get('skin'):
-        gs_ = {}
-        for v in me.vertices:
-            _, ni_ = kdB.query(tuple(v.co))
-            for b_, w_ in WB.items():
-                if w_[ni_] > 0.01:
-                    g_ = gs_.get(b_) or o.vertex_groups.new(name=b_)
-                    gs_[b_] = g_
-                    g_.add([v.index], float(w_[ni_]), 'REPLACE')
+    skin_weights(me, o, pc)
     if pc.get(
         'thick'
     ):
@@ -635,17 +567,65 @@ def solid(name, verts, faces, pc):
     return o
 
 
-def ring_faces(nr, ns, cap0=True, cap1=True, nv0=0):
-    F = [
-        [i * ns + k, i * ns + (k + 1) % ns, (i + 1) * ns + (k + 1) % ns, (i + 1) * ns + k]
-        for i in range(nr - 1)
-        for k in range(ns)
-    ]
-    if cap0:
-        F.append([k for k in range(ns)][::-1])
-    if cap1:
-        F.append([(nr - 1) * ns + k for k in range(ns)])
-    return F
+def string_beads(C, ns, pc):
+    Cc = np.array([c for c, _ in C])
+    Cr = np.array([r for _, r in C])
+    L_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Cc, axis=0), axis=1))]
+    V, F, s_ = [], [], 0.0
+    nu_, nv_ = max(6, ns // 2), max(4, ns // 3)
+    while s_ <= L_[-1] + 1e-6:
+        c_ = np.array([np.interp(s_, L_, Cc[:, k]) for k in range(3)])
+        r_ = float(np.interp(s_, L_, Cr))
+        b0_ = len(V)
+        for i in range(nv_ + 1):
+            ph = math.pi * i / nv_ - math.pi / 2
+            for k in range(nu_):
+                th = 2 * math.pi * k / nu_
+                V.append(c_ + r_ * np.array([math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph)]))
+        F += [[b0_ + q for q in f] for f in ring_faces(nv_ + 1, nu_)]
+        s_ += 2 * r_ * float(pc.get('spacing', 1.0))
+    print('%s: %d beads' % (pc['name'], len(V) // ((nv_ + 1) * nu_)))
+    return solid(pc['name'], V, F, pc)
+
+
+def strap_frame(a, c, i, lay_, lay_n_, prev):
+    if lay_:
+        _, j_ = kdB.query(c)
+        w = NB[j_] - a * NB[j_].dot(a)
+        if np.linalg.norm(w) < 1e-6:
+            w = frame(a)[2]
+        w = w / np.linalg.norm(w)
+        u = np.cross(w, a)
+        if prev is not None and u.dot(prev) < 0:
+            u = -u
+        w = np.cross(a, u)
+    elif prev is None:
+        _, u, w = frame(a)
+    else:
+        u = prev - a * prev.dot(a)
+        u /= np.linalg.norm(u)
+        w = np.cross(a, u)
+    if lay_n_ is not None:
+        w = lay_n_[i] - a * lay_n_[i].dot(a)
+        if np.linalg.norm(w) > 1e-6:
+            w /= np.linalg.norm(w)
+            u = np.cross(w, a)
+    return u, w
+
+
+def sweep_tube(C, V, flat, lay_n_, ns, pc, prev):
+    if pc.get('beads'):
+        return string_beads(C, ns, pc)
+    lay_ = float(flat) < 1.0 and (pc.get('skin') or pc.get('onto'))
+    for i, (c, r) in enumerate(C):
+        a = C[min(i + 1, len(C) - 1)][0] - C[max(i - 1, 0)][0]
+        a /= np.linalg.norm(a)
+        u, w = strap_frame(a, c, i, lay_, lay_n_, prev)
+        prev = u
+        for k in range(ns):
+            th = 2 * math.pi * k / ns
+            V.append(c + (u * math.cos(th) + w * math.sin(th) * flat) * max(r, 1e-4))
+    return solid(pc['name'], V, ring_faces(len(C), ns), pc)
 
 
 def tube(pc):
@@ -673,128 +653,8 @@ def tube(pc):
     flat = ev(pc.get('flat', 1.0))
     lay_n_ = None
     if pc.get('onto'):
-        from mathutils.bvhtree import BVHTree
-
-        offm_ = [
-            m_
-            for o_ in bpy.data.objects
-            if o_.type == 'MESH'
-            for m_ in o_.modifiers
-            if m_.type == 'ARMATURE' and m_.show_viewport
-        ]
-        for m_ in offm_:
-            m_.show_viewport = False
-        bpy.context.view_layer.update()
-        dg_ = bpy.context.evaluated_depsgraph_get()
-        vs_, fs_ = [], []
-        for o_ in bpy.data.objects:
-            if o_.type == 'MESH' and (
-                (o_.name.startswith('part_') and o_.name[5:].startswith(tuple(pc['onto'])))
-                or (o_.name == 'body' and 'body' in pc['onto'])
-            ):
-                e_ = o_.evaluated_get(dg_)
-                me_ = e_.to_mesh()
-                b0_ = len(vs_)
-                vs_ += [(o_.matrix_world @ v.co)[:] for v in me_.vertices]
-                fs_ += [[b0_ + i for i in q.vertices] for q in me_.polygons]
-                e_.to_mesh_clear()
-        if fs_:
-            bt_ = BVHTree.FromPolygons(vs_, fs_)
-            gp_ = float(pc.get('gap', 0.004))
-            moved_ = 0
-            LN_ = {}
-            Cc = np.array([c for c, _ in C])
-            Cr = np.array([r for _, r in C])
-            flat_r = Cr * min(1.0, float(flat))
-            for it_ in range(3):
-                for i_ in range(len(Cc)):
-                    loc_, nrm_, _, d_ = bt_.find_nearest(Vector(Cc[i_]), 0.15)
-                    if loc_ is None:
-                        continue
-                    if it_ == 2:
-                        LN_[i_] = np.array(nrm_)
-                    off_ = np.dot(Cc[i_] - np.array(loc_), np.array(nrm_))
-                    need_ = flat_r[i_] + gp_
-                    if off_ < need_:
-                        Cc[i_] = np.array(loc_) + np.array(nrm_) * need_
-                        moved_ += 1
-                if it_ < 2:
-                    Cc[1:-1] = 0.25 * Cc[:-2] + 0.5 * Cc[1:-1] + 0.25 * Cc[2:]
-            for _ in range(int(pc.get('fair', 0)) if pc.get('lay') else 0):
-                Cc[1:-1] = 0.25 * Cc[:-2] + 0.5 * Cc[1:-1] + 0.25 * Cc[2:]
-                for i_ in range(len(Cc)):
-                    loc_, nrm_, _, d_ = bt_.find_nearest(Vector(Cc[i_]), 0.15)
-                    if loc_ is None:
-                        continue
-                    LN_[i_] = np.array(nrm_)
-                    off_ = np.dot(Cc[i_] - np.array(loc_), np.array(nrm_))
-                    need_ = flat_r[i_] + gp_
-                    if off_ < need_:
-                        Cc[i_] = np.array(loc_) + np.array(nrm_) * need_
-            C = [(Cc[i_], Cr[i_]) for i_ in range(len(Cc))]
-            if pc.get('lay') and float(flat) < 1.0 and len(LN_) == len(Cc):
-                N0_ = np.array([LN_[i_] for i_ in range(len(Cc))])
-                lay_n_ = []
-                for i_ in range(len(Cc)):
-                    m_ = N0_[max(0, i_ - 3) : i_ + 4].sum(0)
-                    lay_n_.append(m_ / max(np.linalg.norm(m_), 1e-9))
-            print(
-                '%s: laid onto %s, %d points taken out to their surface' % (pc['name'], ', '.join(pc['onto']), moved_)
-            )
-        for m_ in offm_:
-            m_.show_viewport = True
-        bpy.context.view_layer.update()
-    if pc.get('beads'):
-        Cc = np.array([c for c, _ in C])
-        Cr = np.array([r for _, r in C])
-        L_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Cc, axis=0), axis=1))]
-        V, F, s_ = [], [], 0.0
-        nu_, nv_ = max(6, ns // 2), max(4, ns // 3)
-        while s_ <= L_[-1] + 1e-6:
-            c_ = np.array([np.interp(s_, L_, Cc[:, k]) for k in range(3)])
-            r_ = float(np.interp(s_, L_, Cr))
-            b0_ = len(V)
-            for i in range(nv_ + 1):
-                ph = math.pi * i / nv_ - math.pi / 2
-                for k in range(nu_):
-                    th = 2 * math.pi * k / nu_
-                    V.append(
-                        c_ + r_ * np.array([math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph)])
-                    )
-            F += [[b0_ + q for q in f] for f in ring_faces(nv_ + 1, nu_)]
-            s_ += 2 * r_ * float(pc.get('spacing', 1.0))
-        print('%s: %d beads' % (pc['name'], len(V) // ((nv_ + 1) * nu_)))
-        return solid(pc['name'], V, F, pc)
-    lay_ = float(flat) < 1.0 and (pc.get('skin') or pc.get('onto'))
-    for i, (c, r) in enumerate(C):
-        a = C[min(i + 1, len(C) - 1)][0] - C[max(i - 1, 0)][0]
-        a /= np.linalg.norm(a)
-        if lay_:
-            _, j_ = kdB.query(c)
-            w = NB[j_] - a * NB[j_].dot(a)
-            if np.linalg.norm(w) < 1e-6:
-                w = frame(a)[2]
-            w = w / np.linalg.norm(w)
-            u = np.cross(w, a)
-            if prev is not None and u.dot(prev) < 0:
-                u = -u
-            w = np.cross(a, u)
-        elif prev is None:
-            _, u, w = frame(a)
-        else:
-            u = prev - a * prev.dot(a)
-            u /= np.linalg.norm(u)
-            w = np.cross(a, u)
-        if lay_n_ is not None:
-            w = lay_n_[i] - a * lay_n_[i].dot(a)
-            if np.linalg.norm(w) > 1e-6:
-                w /= np.linalg.norm(w)
-                u = np.cross(w, a)
-        prev = u
-        for k in range(ns):
-            th = 2 * math.pi * k / ns
-            V.append(c + (u * math.cos(th) + w * math.sin(th) * flat) * max(r, 1e-4))
-    return solid(pc['name'], V, ring_faces(len(C), ns), pc)
+        C, lay_n_ = lay_tube(C, flat, lay_n_, pc)
+    return sweep_tube(C, V, flat, lay_n_, ns, pc, prev)
 
 
 def ellipsoid(pc):
@@ -839,71 +699,7 @@ def cyl(pc):
     return solid(pc['name'], V, ring_faces(2, ns, not pc.get('open'), not pc.get('open')), pc)
 
 
-def lathe(pc):
-    c = ev(pc['center'])
-    up = ev(pc['up'])
-    up /= np.linalg.norm(up)
-    fw = np.array([0, -1.0, 0])
-    fw -= up * fw.dot(up)
-    fw /= np.linalg.norm(fw)
-    sd = np.cross(fw, up)
-    prof = ev(pc['profile'])
-    ns = pc.get('sides', 48)
-    V = []
-    sx, sy, curl, pinch = (
-        ev(pc.get('sx', 1.0)),
-        ev(pc.get('sy', 1.0)),
-        ev(pc.get('curl', 0.0)),
-        ev(pc.get('pinch', 0.0)),
-    )
-    tri = ev(pc.get('tricorn', 0.0))
-    r0 = prof[:, 0][prof[:, 1].argmax()] if pc.get('crown') is None else ev(pc['crown'])
-    if pc.get('fit'):
-        hm_ = WB.get(pc['fit'], np.zeros(len(PB))) > 0.5
-        Q_ = PB[hm_] - c
-        Q_ = Q_[
-            (Q_ @ fw) < float(ev(pc.get('fit_front', 0.12)))
-        ]
-        hq_ = Q_ @ up
-        rq_ = np.hypot((Q_ @ sd) / sx, (Q_ @ fw) / sy)
-        rc_ = max(r for r, h in prof if h >= prof[:, 1].max() * 0.15)
-        hi_ = hq_ > -0.005
-        grow_ = 1.0
-        if hi_.any():
-            grow_ = max(1.0, float((rq_[hi_] / (rc_ * 0.96)).max()))
-        if grow_ > 1.0:
-            sx, sy = sx * grow_, sy * grow_
-            rq_ = rq_ / grow_
-        cr_ = np.array(sorted([(r, h) for r, h in prof if h >= prof[:, 1].max() * 0.15]))
-        inn_ = rq_ < rc_ * 0.96
-        lift_ = 0.0
-        if inn_.any():
-            lift_ = max(0.0, float((hq_[inn_] - np.interp(rq_[inn_], cr_[:, 0], cr_[:, 1]) + 0.006).max()))
-        c = c + up * lift_
-        print(
-            '%s: fitted over the %s, crown %.0f%% wider, %.1f cm higher'
-            % (pc['name'], pc['fit'], 100 * (grow_ - 1), 100 * lift_)
-        )
-    for r, h in prof:
-        for k in range(ns):
-            th = 2 * math.pi * k / ns
-            s_, f_ = math.sin(th), math.cos(th)
-            hh = (
-                h
-                + curl * max(0.0, r - r0 * 1.15) * abs(s_) ** 1.5
-                - curl * 0.35 * max(0.0, r - r0 * 1.15) * max(0, f_) ** 2
-            )
-            rr = r * (
-                1 - pinch * max(0.0, f_) ** 3 * min(1.0, h / max(prof[:, 1].max(), 1e-6)) if r <= r0 * 1.05 else 1
-            )
-            if (
-                tri
-            ):
-                b_ = max(0.0, r - r0 * 1.05)
-                c3 = math.cos(3 * th)
-                hh += tri * b_ * (1.0 - max(0.0, c3) ** 2)
-                rr *= 1 + 0.18 * max(0.0, c3) * min(1.0, b_ / 0.03)
-            V.append(c + up * hh + sd * s_ * rr * sx + fw * f_ * rr * sy)
+def spin_profile(V, c, fw, ns, pc, prof, sd, sx, sy, up):
     shut = len(prof) > 2 and np.allclose(prof[0], prof[-1])
     F_ = ring_faces(len(prof), ns, cap0=not shut, cap1=not shut)
     if pc.get(
@@ -952,31 +748,80 @@ def lathe(pc):
     return solid(pc['name'], V, F_, pc)
 
 
-def skirt(pc):
-    """a coat's tails or a skirt hanging from `top` to `hem` (heights): each ring is the body's outline at its height,
-    never in from the ring above (it hangs over both legs, not round each), `lift` off it and flared `flare` at the
-    hem; open at the front by `open` degrees each side at the top and at the hem ([top, hem]) and, below `vent`
-    ({"top": z, "w": degrees}), at the back (a tail comes out there). Its weights go from the pelvis at the top to
-    the thigh it hangs over at the hem (`follow`, `spread`), so it follows a stride without splitting"""
-    z0, z1 = float(ev(pc['top'])), float(ev(pc['hem']))
-    nr = pc.get('rings', 18)
-    nc = pc.get('cols', 24)
-    NB_ = 96
-    lift = float(ev(pc.get('lift', 0.02)))
-    flare = float(ev(pc.get('flare', 0.03)))
-    op = ev(pc.get('open', [12, 30]))
-    fpw = float(pc.get('flare_pow', 1.5))
-    vt = pc.get('vent')
-    vtop = float(ev(vt['top'])) if vt else -1e9
-    vw = math.radians(float(vt['w'])) if vt else 0.0
-    vbot = (
-        float(ev(vt.get('bottom', -1e9))) if vt else -1e9
-    )
-    arm = WB_arm < 0.3
-    band = arm & (np.abs(PB[:, 2] - z0) < 0.015)
-    reach = float(ev(pc.get('reach', 0.26)))
-    cx, cy = 0.0, float(PB[band, 1].mean())
+def fit_crown(c, fw, pc, prof, sd, sx, sy, up):
+    if pc.get('fit'):
+        hm_ = WB.get(pc['fit'], np.zeros(len(PB))) > 0.5
+        Q_ = PB[hm_] - c
+        Q_ = Q_[
+            (Q_ @ fw) < float(ev(pc.get('fit_front', 0.12)))
+        ]
+        hq_ = Q_ @ up
+        rq_ = np.hypot((Q_ @ sd) / sx, (Q_ @ fw) / sy)
+        rc_ = max(r for r, h in prof if h >= prof[:, 1].max() * 0.15)
+        hi_ = hq_ > -0.005
+        grow_ = 1.0
+        if hi_.any():
+            grow_ = max(1.0, float((rq_[hi_] / (rc_ * 0.96)).max()))
+        if grow_ > 1.0:
+            sx, sy = sx * grow_, sy * grow_
+            rq_ = rq_ / grow_
+        cr_ = np.array(sorted([(r, h) for r, h in prof if h >= prof[:, 1].max() * 0.15]))
+        inn_ = rq_ < rc_ * 0.96
+        lift_ = 0.0
+        if inn_.any():
+            lift_ = max(0.0, float((hq_[inn_] - np.interp(rq_[inn_], cr_[:, 0], cr_[:, 1]) + 0.006).max()))
+        c = c + up * lift_
+        print(
+            '%s: fitted over the %s, crown %.0f%% wider, %.1f cm higher'
+            % (pc['name'], pc['fit'], 100 * (grow_ - 1), 100 * lift_)
+        )
+    return c, sx, sy
 
+
+def lathe(pc):
+    c = ev(pc['center'])
+    up = ev(pc['up'])
+    up /= np.linalg.norm(up)
+    fw = np.array([0, -1.0, 0])
+    fw -= up * fw.dot(up)
+    fw /= np.linalg.norm(fw)
+    sd = np.cross(fw, up)
+    prof = ev(pc['profile'])
+    ns = pc.get('sides', 48)
+    V = []
+    sx, sy, curl, pinch = (
+        ev(pc.get('sx', 1.0)),
+        ev(pc.get('sy', 1.0)),
+        ev(pc.get('curl', 0.0)),
+        ev(pc.get('pinch', 0.0)),
+    )
+    tri = ev(pc.get('tricorn', 0.0))
+    r0 = prof[:, 0][prof[:, 1].argmax()] if pc.get('crown') is None else ev(pc['crown'])
+    c, sx, sy = fit_crown(c, fw, pc, prof, sd, sx, sy, up)
+    for r, h in prof:
+        for k in range(ns):
+            th = 2 * math.pi * k / ns
+            s_, f_ = math.sin(th), math.cos(th)
+            hh = (
+                h
+                + curl * max(0.0, r - r0 * 1.15) * abs(s_) ** 1.5
+                - curl * 0.35 * max(0.0, r - r0 * 1.15) * max(0, f_) ** 2
+            )
+            rr = r * (
+                1 - pinch * max(0.0, f_) ** 3 * min(1.0, h / max(prof[:, 1].max(), 1e-6)) if r <= r0 * 1.05 else 1
+            )
+            if (
+                tri
+            ):
+                b_ = max(0.0, r - r0 * 1.05)
+                c3 = math.cos(3 * th)
+                hh += tri * b_ * (1.0 - max(0.0, c3) ** 2)
+                rr *= 1 + 0.18 * max(0.0, c3) * min(1.0, b_ / 0.03)
+            V.append(c + up * hh + sd * s_ * rr * sx + fw * f_ * rr * sy)
+    return spin_profile(V, c, fw, ns, pc, prof, sd, sx, sy, up)
+
+
+def outline_reader(NB_, arm, cx, cy, reach):
     def outline(z):
         m_ = arm & (np.abs(PB[:, 2] - z) < 0.012)
         d_ = PB[m_, :2] - [cx, cy]
@@ -998,58 +843,45 @@ def skirt(pc):
             R_ = 0.25 * np.roll(R_, 1) + 0.5 * R_ + 0.25 * np.roll(R_, -1)
         return R_
 
-    zs = np.linspace(z0, z1, nr)
-    Rs = []
-    prev = None
-    for z in zs:
-        R_ = outline(z)
-        R_ = R_ if prev is None else np.maximum(R_, prev)
-        prev = R_
-        Rs.append(R_)
+    return outline
 
-    def rad(i, th):
-        return np.interp(th / (2 * math.pi) * NB_, np.arange(NB_ + 1), np.r_[Rs[i], Rs[i][:1]])
 
-    V, F = [], []
-    for side in (1, -1):
-        base = len(V)
-        for i, z in enumerate(zs):
-            t = (z0 - z) / max(z0 - z1, 1e-6)
-            a0 = math.radians(op[0] + (op[1] - op[0]) * t)
-            a1 = math.pi - (vw * min(1.0, (vtop - z) / 0.04, (z - vbot) / 0.04) if vbot < z < vtop else 0.0)
-            if pc.get(
-                'only'
-            ):
-                on_ = ev(pc['only'])
-                a1 = math.radians(on_[0] + (on_[1] - on_[0]) * t)
-            for k in range(nc + 1):
-                th = a0 + (a1 - a0) * k / nc
-                r = rad(i, th if side > 0 else 2 * math.pi - th) + lift + flare * t**fpw
-                V.append((cx + side * r * math.sin(th), cy - r * math.cos(th), z))
-        for i in range(nr - 1):
-            for k in range(nc):
-                a, b = base + i * (nc + 1) + k, base + i * (nc + 1) + k + 1
-                q = [a, b, b + nc + 1, a + nc + 1]
-                F.append(q if side < 0 else q[::-1])
-    o = solid(pc['name'], V, F, pc)
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
-    bm.to_mesh(o.data)
-    bm.free()
+def read_vent(vt):
+    vtop = float(ev(vt['top'])) if vt else -1e9
+    vw = math.radians(float(vt['w'])) if vt else 0.0
+    vbot = (
+        float(ev(vt.get('bottom', -1e9))) if vt else -1e9
+    )
+    return vbot, vtop, vw
+
+
+def follow_skin(pc, v, w_):
+    sf_ = pc.get('skin_follow', True)
+    if sf_ is True:
+        _, ni_ = kdB.query(
+            tuple(v.co)
+        )
+        for s_ in 'LR':
+            w_[s_] = max(w_[s_], float(WB.get(THIGH + s_, np.zeros(len(PB)))[ni_]))
+    elif sf_:
+        ix_ = kdB.query_ball_point(tuple(v.co), float(sf_) + kdB.query(tuple(v.co))[0])
+        for s_ in 'LR':
+            wt_ = WB.get(THIGH + s_)
+            if wt_ is not None and ix_:
+                w_[s_] = max(w_[s_], float(pc.get('skin_scale', 0.8)) * float(np.mean(wt_[ix_])))
+
+
+def weigh_skirt(o, pc, z0, z1, cx, cy):
     gp = o.vertex_groups.new(name='pelvis')
     gl = o.vertex_groups.new(name='thigh.L')
     gr = o.vertex_groups.new(name='thigh.R')
     fol = float(pc.get('follow', 0.95))
     spr = float(pc.get('spread', 0.13))
     rmp = float(pc.get('ramp', 1.8))
-    xh = {s_: float(J['thigh.' + s_][0][0]) for s_ in 'LR'}
+    xh = {s_: float(J[THIGH + s_][0][0]) for s_ in 'LR'}
     lg_ = pc.get('legs')
-    kw_ = {'L': 0.0, 'R': 0.0}
+    kw_, gk_ = {'L': 0.0, 'R': 0.0}, {}
     if lg_:
-        lsp_ = float(lg_.get('split', 0.06))
-        lkn_ = float(lg_.get('knee', 1.0))
-        lbd_ = float(lg_.get('band', 0.1))
         zkn_ = {s_: float(J['knee.' + s_][0][2]) for s_ in 'LR'}
         gk_ = {s_: o.vertex_groups.new(name='knee.' + s_) for s_ in 'LR'}
     for v in o.data.vertices:
@@ -1060,47 +892,69 @@ def skirt(pc):
         side_w = 0.5 * s_t * math.sin(th) ** 0.5
         w_ = {s_: fol * s_t * max(0.0, 1 - abs(v.co.x - xh[s_]) / spr) for s_ in 'LR'}
         w_['L' if v.co.x > 0 else 'R'] = max(w_['L' if v.co.x > 0 else 'R'], side_w)
-        sf_ = pc.get('skin_follow', True)
-        if sf_ is True:
-            _, ni_ = kdB.query(
-                tuple(v.co)
-            )
-            for s_ in 'LR':
-                w_[s_] = max(w_[s_], float(WB.get('thigh.' + s_, np.zeros(len(PB)))[ni_]))
-        elif sf_:
-            ix_ = kdB.query_ball_point(tuple(v.co), float(sf_) + kdB.query(tuple(v.co))[0])
-            for s_ in 'LR':
-                wt_ = WB.get('thigh.' + s_)
-                if wt_ is not None and ix_:
-                    w_[s_] = max(w_[s_], float(pc.get('skin_scale', 0.8)) * float(np.mean(wt_[ix_])))
+        follow_skin(pc, v, w_)
         if lg_:
-            fr_ = 0.5 * (1 + math.cos(th))
-            rb_ = float(lg_.get('ramp_back', 1.8))
-            sb_ = float(lg_.get('split_back', 0.15))
-            rmv_ = rb_ + (rmp - rb_) * fr_
-            spv_ = sb_ + (lsp_ - sb_) * fr_
-            sL_ = float(sm((v.co.x + spv_) / (2 * spv_)))
-            leg_ = fol * float(sm(t * rmv_))
-            w_ = {'L': leg_ * sL_, 'R': leg_ * (1 - sL_)}
-            for s_ in 'LR':
-                k_ = lkn_ * float(sm((zkn_[s_] - v.co.z) / lbd_))
-                kw_[s_] = w_[s_] * k_
-                w_[s_] *= 1 - k_
-        tot = w_['L'] + w_['R'] + (kw_['L'] + kw_['R'] if lg_ else 0.0)
-        if tot > 0.95:
-            sc_ = 0.95 / tot
-            w_ = {k: w * sc_ for k, w in w_.items()}
-            kw_ = {k: w * sc_ for k, w in kw_.items()}
-            tot = 0.95
-        gp.add([v.index], 1 - tot, 'REPLACE')
-        if w_['L'] > 0:
-            gl.add([v.index], w_['L'], 'REPLACE')
-        if w_['R'] > 0:
-            gr.add([v.index], w_['R'], 'REPLACE')
-        if lg_:
-            for s_ in 'LR':
-                if kw_[s_] > 0:
-                    gk_[s_].add([v.index], kw_[s_], 'REPLACE')
+            kw_, w_ = gown_weights(fol, lg_, rmp, t, th, v, zkn_)
+        kw_, w_ = share_skirt(gl, gp, gr, kw_, lg_, v, w_)
+        for s_ in [s_ for s_ in gk_ if kw_[s_] > 0]:
+            gk_[s_].add([v.index], kw_[s_], 'REPLACE')
+
+
+def panel_ends(pc, op, vent, z, t):
+    vbot, vtop, vw = vent
+    a0 = math.radians(op[0] + (op[1] - op[0]) * t)
+    if pc.get('only'):
+        on_ = ev(pc['only'])
+        return a0, math.radians(on_[0] + (on_[1] - on_[0]) * t)
+    return a0, math.pi - (vw * min(1.0, (vtop - z) / 0.04, (z - vbot) / 0.04) if vbot < z < vtop else 0.0)
+
+
+def skirt(pc):
+    """a coat's tails or a skirt hanging from `top` to `hem` (heights): each ring is the body's outline at its height,
+    never in from the ring above (it hangs over both legs, not round each), `lift` off it and flared `flare` at the
+    hem; open at the front by `open` degrees each side at the top and at the hem ([top, hem]) and, below `vent`
+    ({"top": z, "w": degrees}), at the back (a tail comes out there). Its weights go from the pelvis at the top to
+    the thigh it hangs over at the hem (`follow`, `spread`), so it follows a stride without splitting"""
+    z0, z1 = float(ev(pc['top'])), float(ev(pc['hem']))
+    nr = pc.get('rings', 18)
+    nc = pc.get('cols', 24)
+    NB_ = 96
+    lift = float(ev(pc.get('lift', 0.02)))
+    flare = float(ev(pc.get('flare', 0.03)))
+    op = ev(pc.get('open', [12, 30]))
+    fpw = float(pc.get('flare_pow', 1.5))
+    vt = pc.get('vent')
+    vbot, vtop, vw = read_vent(vt)
+    arm = WB_arm < 0.3
+    band = arm & (np.abs(PB[:, 2] - z0) < 0.015)
+    reach = float(ev(pc.get('reach', 0.26)))
+    cx, cy = 0.0, float(PB[band, 1].mean())
+
+    outline = outline_reader(NB_, arm, cx, cy, reach)
+
+    zs = np.linspace(z0, z1, nr)
+    Rs = list(np.maximum.accumulate([outline(z) for z in zs]))
+
+    def rad(i, th):
+        return np.interp(th / (2 * math.pi) * NB_, np.arange(NB_ + 1), np.r_[Rs[i], Rs[i][:1]])
+
+    V, F = [], []
+    for side in (1, -1):
+        base = len(V)
+        for i, z in enumerate(zs):
+            t = (z0 - z) / max(z0 - z1, 1e-6)
+            a0, a1 = panel_ends(pc, op, (vbot, vtop, vw), z, t)
+            for th in [a0 + (a1 - a0) * k / nc for k in range(nc + 1)]:
+                r = rad(i, th if side > 0 else 2 * math.pi - th) + lift + flare * t**fpw
+                V.append((cx + side * r * math.sin(th), cy - r * math.cos(th), z))
+        F += panel_faces(base, nc, nr, side)
+    o = solid(pc['name'], V, F, pc)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+    bm.to_mesh(o.data)
+    bm.free()
+    weigh_skirt(o, pc, z0, z1, cx, cy)
     o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
     if pc.get('thick'):
         so = o.modifiers.new('thick', 'SOLIDIFY')

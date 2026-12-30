@@ -154,6 +154,31 @@ def measure(pts, tris):
     }
 
 
+def check_file(argv, bad, floor, limit, looked, out, path):
+    body = body_mesh(*read_glb(path))
+    if body is None:
+        r = {'file': path, 'result': 'fail', 'why': 'no skin mesh found'}
+    else:
+        r = {'file': path, **measure(*body)}
+        shelved = r['share'] > limit and r['level'] + r['upright'] + r['other'] >= floor
+        r['result'] = 'looked' if shelved and looked else ('fail' if shelved else 'pass')
+        if r['result'] == 'looked':
+            r['looked'] = looked
+    bad += r['result'] == 'fail'
+    out.append(r)
+    if '--json' not in argv:
+        why = (
+            ': the body reads as stacked level shelves; carve it again with more --zsigma (L885)'
+            if r['result'] == 'fail'
+            else ''
+        )
+        print(
+            'shelfcheck: %s: %s (level share %s of creasing; level %s, upright %s, other %s)%s'
+            % (path, r['result'].upper(), r.get('share'), r.get('level'), r.get('upright'), r.get('other'), why)
+        )
+    return bad
+
+
 def main(argv):
     """Check each model file named on the command line; print one line (or JSON) each; return the exit code."""
 
@@ -167,27 +192,7 @@ def main(argv):
         return 2
     bad, out = 0, []
     for path in files:
-        body = body_mesh(*read_glb(path))
-        if body is None:
-            r = {'file': path, 'result': 'fail', 'why': 'no skin mesh found'}
-        else:
-            r = {'file': path, **measure(*body)}
-            shelved = r['share'] > limit and r['level'] + r['upright'] + r['other'] >= floor
-            r['result'] = 'looked' if shelved and looked else ('fail' if shelved else 'pass')
-            if r['result'] == 'looked':
-                r['looked'] = looked
-        bad += r['result'] == 'fail'
-        out.append(r)
-        if '--json' not in argv:
-            why = (
-                ': the body reads as stacked level shelves; carve it again with more --zsigma (L885)'
-                if r['result'] == 'fail'
-                else ''
-            )
-            print(
-                'shelfcheck: %s: %s (level share %s of creasing; level %s, upright %s, other %s)%s'
-                % (path, r['result'].upper(), r.get('share'), r.get('level'), r.get('upright'), r.get('other'), why)
-            )
+        bad = check_file(argv, bad, floor, limit, looked, out, path)
     if '--json' in argv:
         print(json.dumps(out, indent=1))
     return 1 if bad else 0

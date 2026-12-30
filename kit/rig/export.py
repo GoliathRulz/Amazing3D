@@ -5,6 +5,11 @@ import bpy
 import bmesh
 import re as re_
 
+BASE_COLOUR = 'Base Color'
+GLOW_COLOUR = 'Emission Color'
+GLOW_STRENGTH = 'Emission Strength'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, out = argv[0], argv[1]
 
@@ -212,11 +217,11 @@ for o in painted:
             bs = next(n_ for n_ in nt.nodes if n_.type == 'BSDF_PRINCIPLED')
             outn = next(n_ for n_ in nt.nodes if n_.type == 'OUTPUT_MATERIAL')
             em = nt.nodes.new('ShaderNodeEmission')
-            lk = bs.inputs['Base Color'].links
+            lk = bs.inputs[BASE_COLOUR].links
             if lk:
                 nt.links.new(lk[0].from_socket, em.inputs['Color'])
             else:
-                em.inputs['Color'].default_value = bs.inputs['Base Color'].default_value
+                em.inputs['Color'].default_value = bs.inputs[BASE_COLOUR].default_value
             if (
                 (o.name == 'body' or o.name.startswith('chand')) and sc.get('body_mottle') and lk
             ):
@@ -269,16 +274,16 @@ for o in painted:
     pb = pn.nodes['Principled BSDF']
     t2 = pn.nodes.new('ShaderNodeTexImage')
     t2.image = img
-    pn.links.new(t2.outputs['Color'], pb.inputs['Base Color'])
-    pn.links.new(t2.outputs['Color'], pb.inputs['Emission Color'])
-    pb.inputs['Emission Strength'].default_value = lit
+    pn.links.new(t2.outputs['Color'], pb.inputs[BASE_COLOUR])
+    pn.links.new(t2.outputs['Color'], pb.inputs[GLOW_COLOUR])
+    pb.inputs[GLOW_STRENGTH].default_value = lit
     pb.inputs['Roughness'].default_value = 0.6
     if o.name == 'body' and 'body_rough' in sc:
         pb.inputs['Roughness'].default_value = float(sc['body_rough'])
     is_tex_ = m.name.startswith('painted_tex_')
     if metal_:
         pb.inputs['Metallic'].default_value = 0.9
-        pb.inputs['Emission Strength'].default_value = 0.0
+        pb.inputs[GLOW_STRENGTH].default_value = 0.0
         pb.inputs['Roughness'].default_value = min(0.6, max(0.25, sum(rough_src_) / max(1, len(rough_src_))))
         pm['metal'] = 1
     if (
@@ -315,8 +320,8 @@ for o in painted:
         eimg.pack()
         t3 = pn.nodes.new('ShaderNodeTexImage')
         t3.image = eimg
-        pn.links.new(t3.outputs['Color'], pb.inputs['Emission Color'])
-        pb.inputs['Emission Strength'].default_value = glow
+        pn.links.new(t3.outputs['Color'], pb.inputs[GLOW_COLOUR])
+        pb.inputs[GLOW_STRENGTH].default_value = glow
         print('glow %s: %.1f%% of the painting shines' % (o.name, 100.0 * hot.mean()))
     if o.name == 'body' and sc.get('body_metal'):
         pb.inputs['Metallic'].default_value = float(
@@ -352,7 +357,7 @@ for o in painted:
         eimg_.pack()
         te_ = pn.nodes.new('ShaderNodeTexImage')
         te_.image = eimg_
-        pn.links.new(te_.outputs['Color'], pb.inputs['Emission Color'])
+        pn.links.new(te_.outputs['Color'], pb.inputs[GLOW_COLOUR])
         print('body_metal_grey: %.1f%% of the skin is metal (L997)' % (100.0 * (k_ > 0.5).mean()))
     o.data.materials.clear()
     o.data.materials.append(pm)
@@ -363,12 +368,12 @@ for o in sc.objects:
             b_ = m and m.use_nodes and next((n_ for n_ in m.node_tree.nodes if n_.type == 'BSDF_PRINCIPLED'), None)
             if not b_:
                 continue
-            lk = b_.inputs['Base Color'].links
+            lk = b_.inputs[BASE_COLOUR].links
             if lk:
-                m.node_tree.links.new(lk[0].from_socket, b_.inputs['Emission Color'])
+                m.node_tree.links.new(lk[0].from_socket, b_.inputs[GLOW_COLOUR])
             else:
-                b_.inputs['Emission Color'].default_value = b_.inputs['Base Color'].default_value
-            b_.inputs['Emission Strength'].default_value = float(o['glow'])
+                b_.inputs[GLOW_COLOUR].default_value = b_.inputs[BASE_COLOUR].default_value
+            b_.inputs[GLOW_STRENGTH].default_value = float(o['glow'])
         print('glow part %s x%.1f' % (o.name, float(o['glow'])))
 for o in sc.objects:
     if o.type == 'MESH' and (o.hide_render or o.get('undressed')):

@@ -26,12 +26,12 @@ def load(f):
 
 
 class Tree:
-    def __init__(s, J):
-        s.J = J
-        s.nodes = J['nodes']
-        s.par = {c: k for k, n in enumerate(s.nodes) for c in n.get('children', [])}
+    def __init__(self, J):
+        self.J = J
+        self.nodes = J['nodes']
+        self.par = {c: k for k, n in enumerate(self.nodes) for c in n.get('children', [])}
 
-    def local(s, n):
+    def local(self, n):
         if 'matrix' in n:
             return np.array(n['matrix']).reshape(4, 4).T
         M = np.eye(4)
@@ -39,20 +39,20 @@ class Tree:
         M[:3, 3] = n.get('translation', [0, 0, 0])
         return M
 
-    def world(s, k):
-        M = s.local(s.nodes[k])
+    def world(self, k):
+        M = self.local(self.nodes[k])
         p = k
-        while p in s.par:
-            p = s.par[p]
-            M = s.local(s.nodes[p]) @ M
+        while p in self.par:
+            p = self.par[p]
+            M = self.local(self.nodes[p]) @ M
         return M
 
-    def chain(s, k):
+    def chain(self, k):
         out = []
         p = k
-        while p in s.par:
-            p = s.par[p]
-            out.append(s.nodes[p].get('name') or '')
+        while p in self.par:
+            p = self.par[p]
+            out.append(self.nodes[p].get('name') or '')
         return out
 
 
@@ -72,30 +72,33 @@ def m2q(R):
     return [(R[0, 2] + R[2, 0]) / S_, (R[1, 2] + R[2, 1]) / S_, 0.25 * S_, (R[1, 0] - R[0, 1]) / S_]
 
 
+def check_prop(J, T, hands, k, n, near, res):
+    if 'mesh' not in n or n.get('skin') is not None:
+        return
+    nm = (n.get('name') or '') + ' ' + (J['meshes'][n['mesh']].get('name') or '')
+    if not re.search('prop|part', nm, re.I):
+        return
+    a = J['accessors'][J['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']]
+    c = (np.array(a['min']) + np.array(a['max'])) / 2
+    wc = (T.world(k) @ np.append(c, 1))[:3]
+    ch = T.chain(k)
+    if any(re.match(r'^(palm|hand|finger|thumb)', x, re.I) for x in ch):
+        return
+    for h in hands:
+        d = float(np.linalg.norm(wc - T.world(h)[:3, 3]))
+        if d < near:
+            res.append(
+                '%s near %s (%.3f m) hangs from %s' % (n.get('name'), T.nodes[h].get('name'), d, ch[0] if ch else None)
+            )
+
+
 def scan(f, near=0.24):
     J, _ = load(f)
     T = Tree(J)
     hands = [k for k, n in enumerate(T.nodes) if re.match(r'^(palm|hand)', n.get('name') or '', re.I)]
     res = []
     for k, n in enumerate(T.nodes):
-        if 'mesh' not in n or n.get('skin') is not None:
-            continue
-        nm = (n.get('name') or '') + ' ' + (J['meshes'][n['mesh']].get('name') or '')
-        if not re.search('prop|part', nm, re.I):
-            continue
-        a = J['accessors'][J['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']]
-        c = (np.array(a['min']) + np.array(a['max'])) / 2
-        wc = (T.world(k) @ np.append(c, 1))[:3]
-        ch = T.chain(k)
-        if any(re.match(r'^(palm|hand|finger|thumb)', x, re.I) for x in ch):
-            continue
-        for h in hands:
-            d = float(np.linalg.norm(wc - T.world(h)[:3, 3]))
-            if d < near:
-                res.append(
-                    '%s near %s (%.3f m) hangs from %s'
-                    % (n.get('name'), T.nodes[h].get('name'), d, ch[0] if ch else None)
-                )
+        check_prop(J, T, hands, k, n, near, res)
     return res
 
 

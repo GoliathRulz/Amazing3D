@@ -43,6 +43,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glbio import GLB
 
+LEG_BONE = 'leg%d_%d.%s'
+
+
 SWING = 25
 STEP = 0.01
 PINCH = 0.70
@@ -222,6 +225,34 @@ def chain(names, pattern, side):
     return [i for n, i in sorted(found)]
 
 
+def swing_leg(H, S, bones, e, foot, hip, lab, rest, share):
+    first = S['first']
+    d0 = np.linalg.norm(rest[first[e[:, 0]]] - rest[first[e[:, 1]]], axis=1)
+    near = np.linalg.norm(rest[first] - hip, axis=1) < 0.25 * H
+    e_near = near[e].any(1) & (d0 > 1e-4 * H)
+    other = lab != foot
+    A = np.nonzero(near & ~other & (share[first] > 0.3))[0]
+    B = np.nonzero(near & other)[0]
+    pairs = None
+    if len(A) and len(B):
+        A = A[:: max(1, len(A) // 600)]
+        D = np.linalg.norm(rest[first[A]][:, None] - rest[first[B]][None], axis=2)
+        j = D.argmin(1)
+        ok = D[np.arange(len(A)), j] < 0.02 * H
+        pairs = (A[ok], B[j[ok]]) if ok.sum() > 5 else None
+    part = stretch = 0.0
+    for bone in bones[:2]:
+        for a in (-SWING, SWING):
+            Q = S['pose']({bone: a})[first]
+            d = np.linalg.norm(Q[e[:, 0]] - Q[e[:, 1]], axis=1)[e_near]
+            grow = (d - d0[e_near]) / H
+            stretch = max(stretch, float(np.percentile(grow, 99.9)) if len(grow) else 0)
+            if pairs:
+                r0 = np.linalg.norm(rest[first[pairs[0]]] - rest[first[pairs[1]]], axis=1)
+                part = max(part, float(np.percentile(np.linalg.norm(Q[pairs[0]] - Q[pairs[1]], axis=1) - r0, 90)) / H)
+    return part, stretch
+
+
 def read_leg(S, bones, rest, W2, T2, lab, trunk, skip):
     """Measure one leg: attachment, form and movement. Returns the numbers."""
     J0 = node_worlds(S['J'])[:, :3, 3]
@@ -260,30 +291,7 @@ def read_leg(S, bones, rest, W2, T2, lab, trunk, skip):
     out['pinch'] = round(float(area[n // 3 :].min() / shin), 3) if n > 5 else 1.0
     out['ledge'] = round(float(np.nanmax(np.abs(back[2:] - back[:-2]))), 3) if n > 5 else 0.0
     e = np.unique(np.sort(np.concatenate([T2[:, [0, 1]], T2[:, [1, 2]], T2[:, [2, 0]]]), axis=1), axis=0)
-    first = S['first']
-    d0 = np.linalg.norm(rest[first[e[:, 0]]] - rest[first[e[:, 1]]], axis=1)
-    near = np.linalg.norm(rest[first] - hip, axis=1) < 0.25 * H
-    e_near = near[e].any(1) & (d0 > 1e-4 * H)
-    other = lab != foot
-    A = np.nonzero(near & ~other & (share[first] > 0.3))[0]
-    B = np.nonzero(near & other)[0]
-    pairs = None
-    if len(A) and len(B):
-        A = A[:: max(1, len(A) // 600)]
-        D = np.linalg.norm(rest[first[A]][:, None] - rest[first[B]][None], axis=2)
-        j = D.argmin(1)
-        ok = D[np.arange(len(A)), j] < 0.02 * H
-        pairs = (A[ok], B[j[ok]]) if ok.sum() > 5 else None
-    part = stretch = 0.0
-    for bone in bones[:2]:
-        for a in (-SWING, SWING):
-            Q = S['pose']({bone: a})[first]
-            d = np.linalg.norm(Q[e[:, 0]] - Q[e[:, 1]], axis=1)[e_near]
-            grow = (d - d0[e_near]) / H
-            stretch = max(stretch, float(np.percentile(grow, 99.9)) if len(grow) else 0)
-            if pairs:
-                r0 = np.linalg.norm(rest[first[pairs[0]]] - rest[first[pairs[1]]], axis=1)
-                part = max(part, float(np.percentile(np.linalg.norm(Q[pairs[0]] - Q[pairs[1]], axis=1) - r0, 90)) / H)
+    part, stretch = swing_leg(H, S, bones, e, foot, hip, lab, rest, share)
     out['parts'] = round(float(part), 3)
     out['stretch'] = round(stretch, 3)
     return out
@@ -325,76 +333,39 @@ def measure(path, hind, front, every=False, worn=()):
     return {k: read_leg(S, c, rest, w, T2, lab, trunk, skip) for k, c in legs.items()}
 
 
+def judge_leg(every, k, m, out):
+    if not (every or k.startswith('hind')):
+        return
+    if not m['joined']:
+        out.append(k + ': the leg is a separate piece, not one skin with the body (fix: tools/limbjoin.py, L1210)')
+    if every:
+        if m['parts'] > PARTS:
+            out.append(
+                k + ': comes %.3f of the height away from the body when it moves (most %.3f)' % (m['parts'], PARTS)
+            )
+        return
+    if m['pinch'] < PINCH:
+        out.append(k + ': pinched to %.2f of the shin on the way up to the hip (least %.2f)' % (m['pinch'], PINCH))
+    if m['ledge'] > LEDGE:
+        out.append(k + ': a ledge of %.2f of the height behind the thigh (most %.2f)' % (m['ledge'], LEDGE))
+    if m['parts'] > PARTS:
+        out.append(k + ': comes %.3f of the height away from the body when it swings (most %.3f)' % (m['parts'], PARTS))
+    if m['stretch'] > STRETCH:
+        out.append(
+            k
+            + ': the skin at the hip tears %.3f of the height long when it swings (most %.3f)' % (m['stretch'], STRETCH)
+        )
+
+
 def faults(legs, every=False):
     """Return what is wrong with the hind legs (every leg, attachment and movement only, with every), in words."""
     out = []
     for k, m in legs.items():
-        if not (every or k.startswith('hind')):
-            continue
-        if not m['joined']:
-            out.append(k + ': the leg is a separate piece, not one skin with the body (fix: tools/limbjoin.py, L1210)')
-        if every:
-            if m['parts'] > PARTS:
-                out.append(
-                    k + ': comes %.3f of the height away from the body when it moves (most %.3f)' % (m['parts'], PARTS)
-                )
-            continue
-        if m['pinch'] < PINCH:
-            out.append(k + ': pinched to %.2f of the shin on the way up to the hip (least %.2f)' % (m['pinch'], PINCH))
-        if m['ledge'] > LEDGE:
-            out.append(k + ': a ledge of %.2f of the height behind the thigh (most %.2f)' % (m['ledge'], LEDGE))
-        if m['parts'] > PARTS:
-            out.append(
-                k + ': comes %.3f of the height away from the body when it swings (most %.3f)' % (m['parts'], PARTS)
-            )
-        if m['stretch'] > STRETCH:
-            out.append(
-                k
-                + ': the skin at the hip tears %.3f of the height long when it swings (most %.3f)'
-                % (m['stretch'], STRETCH)
-            )
+        judge_leg(every, k, m, out)
     return out
 
 
-def block_animal(path, broken, cloak=False):
-    """Write a small block animal as a skinned glb: one skin, or (broken) hind legs as loose thin pieces, for the self test."""
-    names = ['pelvis', 'chest'] + ['leg%d_%d.%s' % (n, k, s) for n in (1, 2) for s in 'LR' for k in (1, 2, 3)]
-    at = {'pelvis': (0, 0.6, -0.3), 'chest': (0, 0.6, 0.3)}
-    for n, z in ((1, 0.3), (2, -0.3)):
-        for s, x in (('L', 0.15), ('R', -0.15)):
-            for k, y in ((1, 0.55), (2, 0.3), (3, 0.08)):
-                at['leg%d_%d.%s' % (n, k, s)] = (x, y, z)
-    c = 0.025
-    G = np.stack(np.meshgrid(*(np.arange(-24, 24),) * 3, indexing='ij'), -1).reshape(-1, 3)
-    X = (G + 0.5) * c + [0, 0.6, 0]
-    shells = [[(np.abs(X[:, 0]) < 0.25) & (np.abs(X[:, 1] - 0.65) < 0.2) & (np.abs(X[:, 2]) < 0.45)]]
-    for x in (0.15, -0.15):
-        for z in (0.3, -0.3):
-            thin = np.where((X[:, 1] > 0.3) & broken & (z < 0), 0.026, 0.075)
-            leg = (np.abs(X[:, 0] - x) < thin) & (np.abs(X[:, 2] - z) < thin) & (X[:, 1] > 0) & (X[:, 1] < 0.5)
-            shells.append([leg]) if broken and z < 0 else shells[0].append(leg)
-    P, T = [], []
-    for loose, shell in enumerate(shells):
-        solid = {tuple(g) for g in G[np.any(shell, axis=0)]}
-        for g in solid:
-            for ax in range(3):
-                for d in (0, 1):
-                    n = list(g)
-                    n[ax] += 2 * d - 1
-                    if tuple(n) in solid:
-                        continue
-                    u, v = [(ax + 1) % 3, (ax + 2) % 3]
-                    quad = []
-                    for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))[:: 1 if d else -1]:
-                        q = list(g)
-                        q[ax] += d
-                        q[u] += a
-                        q[v] += b
-                        quad.append(np.array(q) * c + [0, 0.6 + 0.004 * loose, 0])
-                    k = len(P)
-                    P += quad
-                    T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
-    P, T = np.array(P), np.array(T)
+def write_block(P, T, at, broken, cloak, names, path):
     joints, weights = np.zeros((len(P), 4), np.uint16), np.zeros((len(P), 4), np.float32)
     for i, p in enumerate(P):
         n, s = (1, 2)[int(p[2] < 0)], 'LR'[int(p[0] < 0)]
@@ -414,7 +385,7 @@ def block_animal(path, broken, cloak=False):
     for s in 'LR':
         for n in (1, 2):
             for k in (1, 2):
-                a, b = (names.index('leg%d_%d.%s' % (n, q, s)) for q in (k, k + 1))
+                a, b = (names.index(LEG_BONE % (n, q, s)) for q in (k, k + 1))
                 nodes[a]['children'] = [b]
                 nodes[b]['translation'] = [float(v) for v in np.subtract(at[names[b]], at[names[a]])]
     g.J = {'asset': {'version': '2.0'}, 'nodes': nodes, 'buffers': [{}], 'bufferViews': [], 'accessors': []}
@@ -441,8 +412,79 @@ def block_animal(path, broken, cloak=False):
     g.save(path)
 
 
+def add_open_sides(P, T, c, g, loose, solid):
+    for ax in range(3):
+        for d in (0, 1):
+            n = list(g)
+            n[ax] += 2 * d - 1
+            if tuple(n) in solid:
+                continue
+            u, v = [(ax + 1) % 3, (ax + 2) % 3]
+            quad = []
+            for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))[:: 1 if d else -1]:
+                q = list(g)
+                q[ax] += d
+                q[u] += a
+                q[v] += b
+                quad.append(np.array(q) * c + [0, 0.6 + 0.004 * loose, 0])
+            k = len(P)
+            P += quad
+            T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+    return P, T
+
+
+def add_legs(X, broken, shells):
+    for x in (0.15, -0.15):
+        for z in (0.3, -0.3):
+            thin = np.where((X[:, 1] > 0.3) & broken & (z < 0), 0.026, 0.075)
+            leg = (np.abs(X[:, 0] - x) < thin) & (np.abs(X[:, 2] - z) < thin) & (X[:, 1] > 0) & (X[:, 1] < 0.5)
+            shells.append([leg]) if broken and z < 0 else shells[0].append(leg)
+
+
+def block_animal(path, broken, cloak=False):
+    """Write a small block animal as a skinned glb: one skin, or (broken) hind legs as loose thin pieces, for the self test."""
+    names = ['pelvis', 'chest'] + [LEG_BONE % (n, k, s) for n in (1, 2) for s in 'LR' for k in (1, 2, 3)]
+    at = {'pelvis': (0, 0.6, -0.3), 'chest': (0, 0.6, 0.3)}
+    for n, z in ((1, 0.3), (2, -0.3)):
+        for s, x in (('L', 0.15), ('R', -0.15)):
+            for k, y in ((1, 0.55), (2, 0.3), (3, 0.08)):
+                at[LEG_BONE % (n, k, s)] = (x, y, z)
+    c = 0.025
+    G = np.stack(np.meshgrid(*(np.arange(-24, 24),) * 3, indexing='ij'), -1).reshape(-1, 3)
+    X = (G + 0.5) * c + [0, 0.6, 0]
+    shells = [[(np.abs(X[:, 0]) < 0.25) & (np.abs(X[:, 1] - 0.65) < 0.2) & (np.abs(X[:, 2]) < 0.45)]]
+    add_legs(X, broken, shells)
+    P, T = [], []
+    for loose, shell in enumerate(shells):
+        solid = {tuple(g) for g in G[np.any(shell, axis=0)]}
+        for g in solid:
+            P, T = add_open_sides(P, T, c, g, loose, solid)
+    P, T = np.array(P), np.array(T)
+    write_block(P, T, at, broken, cloak, names, path)
+
+
 HIND, FRONT = r'^leg2_\d', r'^leg1_\d'
 EVERY = r'^leg(\d+)_\d'
+
+
+def test_animal(bad, broken, d, name):
+    f = os.path.join(d, name + '.glb')
+    block_animal(f, broken)
+    got = faults(measure(f, HIND, FRONT))
+    if broken and not ('separate piece' in ' '.join(got) and 'pinched' in ' '.join(got)):
+        bad.append('the broken animal was not caught: ' + ('; '.join(got) or 'passed'))
+    if not broken and got:
+        bad.append('the sound animal failed: ' + '; '.join(got))
+    if not broken:
+        cloaked, only = os.path.join(d, 'cloaked.glb'), {'worn': ('cloak',)}
+        block_animal(cloaked, False, cloak=True)
+        if not faults(measure(cloaked, HIND, FRONT)):
+            bad.append('the cloak was not in the way: the test proves nothing')
+        if faults(measure(cloaked, HIND, FRONT, **only)):
+            bad.append('the cloaked animal failed with its cloak named')
+        left = measure(cloaked, HIND, FRONT, worn=('body',))
+        if left and not faults(left):
+            bad.append('naming the body as worn passed')
 
 
 def self_test():
@@ -452,25 +494,51 @@ def self_test():
     d = tempfile.mkdtemp()
     bad = []
     for name, broken in (('sound', False), ('broken', True)):
-        f = os.path.join(d, name + '.glb')
-        block_animal(f, broken)
-        got = faults(measure(f, HIND, FRONT))
-        if broken and not ('separate piece' in ' '.join(got) and 'pinched' in ' '.join(got)):
-            bad.append('the broken animal was not caught: ' + ('; '.join(got) or 'passed'))
-        if not broken and got:
-            bad.append('the sound animal failed: ' + '; '.join(got))
-        if not broken:
-            cloaked, only = os.path.join(d, 'cloaked.glb'), {'worn': ('cloak',)}
-            block_animal(cloaked, False, cloak=True)
-            if not faults(measure(cloaked, HIND, FRONT)):
-                bad.append('the cloak was not in the way: the test proves nothing')
-            if faults(measure(cloaked, HIND, FRONT, **only)):
-                bad.append('the cloaked animal failed with its cloak named')
-            left = measure(cloaked, HIND, FRONT, worn=('body',))
-            if left and not faults(left):
-                bad.append('naming the body as worn passed')
+        test_animal(bad, broken, d, name)
     print('hindcheck self-test: ' + ('; '.join(bad) or 'pass'))
     return 1 if bad else 0
+
+
+def report_file(every, f, hind, legs, looked, record, worn, worst):
+    if not legs:
+        print(
+            'hindcheck: %s: no %s leg bones by %s'
+            % (os.path.basename(f), 'jointed' if every else 'hind', EVERY if every else hind)
+        )
+        worst = max(worst, 2)
+        return worst
+    bad = faults(legs, every)
+    print('hindcheck: %s: %s' % (os.path.basename(f), 'FAIL' if bad else 'pass the numbers'))
+    for line in bad:
+        print('   ' + line)
+    if record:
+        if not looked:
+            bad.append('nobody looked: make the sheet with tools/hindshots.py and pass it with --looked')
+            print('   ' + bad[-1])
+        sha = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+        rec = {'sha256': sha, 'result': 'fail' if bad else 'pass', 'fails': bad, 'legs': legs, 'looked': looked}
+        if worn:
+            rec['worn'] = list(worn)
+        with open(re.sub(r'\.(glb|gltf)$', '.hind.json', f), 'w', encoding='utf-8') as out:
+            json.dump(rec, out, indent=1)
+    worst = max(worst, 1 if bad else 0)
+    return worst
+
+
+def check_files(every, files, front, hind, looked, record, worn):
+    if not files or (looked and not os.path.exists(looked['picture'])):
+        print('hindcheck: no model named' if not files else 'hindcheck: no such picture: ' + looked['picture'])
+        return 2
+    worst = 0
+    for f in files:
+        here = {n.get('name') for n in GLB(f).J['nodes'] if 'mesh' in n}
+        if set(worn) - here:
+            print('hindcheck: %s: no mesh named %s' % (os.path.basename(f), ', '.join(sorted(set(worn) - here))))
+            worst = max(worst, 2)
+            continue
+        legs = measure(f, hind, front, every, worn)
+        worst = report_file(every, f, hind, legs, looked, record, worn, worst)
+    return worst
 
 
 def main(argv):
@@ -495,40 +563,7 @@ def main(argv):
             every = True
         else:
             files.append(x)
-    if not files or (looked and not os.path.exists(looked['picture'])):
-        print('hindcheck: no model named' if not files else 'hindcheck: no such picture: ' + looked['picture'])
-        return 2
-    worst = 0
-    for f in files:
-        here = {n.get('name') for n in GLB(f).J['nodes'] if 'mesh' in n}
-        if set(worn) - here:
-            print('hindcheck: %s: no mesh named %s' % (os.path.basename(f), ', '.join(sorted(set(worn) - here))))
-            worst = max(worst, 2)
-            continue
-        legs = measure(f, hind, front, every, worn)
-        if not legs:
-            print(
-                'hindcheck: %s: no %s leg bones by %s'
-                % (os.path.basename(f), 'jointed' if every else 'hind', EVERY if every else hind)
-            )
-            worst = max(worst, 2)
-            continue
-        bad = faults(legs, every)
-        print('hindcheck: %s: %s' % (os.path.basename(f), 'FAIL' if bad else 'pass the numbers'))
-        for line in bad:
-            print('   ' + line)
-        if record:
-            if not looked:
-                bad.append('nobody looked: make the sheet with tools/hindshots.py and pass it with --looked')
-                print('   ' + bad[-1])
-            sha = hashlib.sha256(open(f, 'rb').read()).hexdigest()
-            rec = {'sha256': sha, 'result': 'fail' if bad else 'pass', 'fails': bad, 'legs': legs, 'looked': looked}
-            if worn:
-                rec['worn'] = list(worn)
-            with open(re.sub(r'\.(glb|gltf)$', '.hind.json', f), 'w', encoding='utf-8') as out:
-                json.dump(rec, out, indent=1)
-        worst = max(worst, 1 if bad else 0)
-    return worst
+    return check_files(every, files, front, hind, looked, record, worn)
 
 
 if __name__ == '__main__':

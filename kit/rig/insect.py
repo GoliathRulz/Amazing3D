@@ -7,6 +7,12 @@ import bmesh
 import numpy as np
 from mathutils import Vector, Euler
 
+BASE_COLOUR = 'Base Color'
+GLOW_COLOUR = 'Emission Color'
+GLOW_STRENGTH = 'Emission Strength'
+SHADER = 'Principled BSDF'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 S = json.load(open(argv[0]))
 out = argv[1]
@@ -27,15 +33,13 @@ def mat(rgb, rough=0.45, emit=None, coat=0.25):
         return MATS[key]
     m = bpy.data.materials.new('m%d' % len(MATS))
     m.use_nodes = True
-    b = m.node_tree.nodes['Principled BSDF']
-    b.inputs['Base Color'].default_value = srgb(rgb)
+    b = m.node_tree.nodes[SHADER]
+    b.inputs[BASE_COLOUR].default_value = srgb(rgb)
     b.inputs['Roughness'].default_value = rough
     b.inputs['Coat Weight'].default_value = coat
     if emit:
-        b.inputs['Emission Color'].default_value = srgb(emit)
-        b.inputs[
-            'Emission Strength'
-        ].default_value = 0.9
+        b.inputs[GLOW_COLOUR].default_value = srgb(emit)
+        b.inputs[GLOW_STRENGTH].default_value = 0.9
     else:
         shell_tex(m, rgb)
     MATS[key] = m
@@ -46,7 +50,7 @@ def shell_tex(m, rgb):
     nt = m.node_tree
     N = nt.nodes
     Lk = nt.links
-    bs = N['Principled BSDF']
+    bs = N[SHADER]
     P = N.new('ShaderNodeTexCoord').outputs['Object']
 
     def noise(sc_, det=6.0):
@@ -81,7 +85,7 @@ def shell_tex(m, rgb):
     cc = N.new('ShaderNodeCombineColor')
     [Lk.new(k, cc.inputs[i_]) for i_ in range(3)]
     Lk.new(cc.outputs['Color'], mx.inputs[7])
-    Lk.new(mx.outputs[2], bs.inputs['Base Color'])
+    Lk.new(mx.outputs[2], bs.inputs[BASE_COLOUR])
     m.name = 'painted_tex_' + m.name
 
 
@@ -167,6 +171,35 @@ for sg in S.get('segments', []):
         )
 
 
+def weigh_rings(W, bones, ev, ks, nb, rings, u):
+    for i, ring in enumerate(rings + [[ev]]):
+        uu = u[min(i, len(u) - 1)] if i < len(rings) else 1.0
+        b = int(np.clip(np.searchsorted(ks, uu, side='right') - 1, 0, nb - 1))
+        f = (uu - ks[b]) * nb
+        w = {b: 1.0}
+        if f < 0.2 and b > 0:
+            a = 0.5 + 0.5 * f / 0.2
+            w = {b: a, b - 1: 1 - a}
+        elif f > 0.8 and b < nb - 1:
+            a = 0.5 + 0.5 * (1 - f) / 0.2
+            w = {b: a, b + 1: 1 - a}
+        for v in ring:
+            for k, x in w.items():
+                W[bones[k]][v.index] = x
+
+
+def write_uvs(NC, bm, ev, rings, u):
+    lay = bm.loops.layers.uv.new('UVMap')
+    idx = {}
+    for i, ring in enumerate(rings):
+        for j, v in enumerate(ring):
+            idx[v] = (j / NC, u[i])
+    idx[ev] = (0.5, 1.0)
+    for f in bm.faces:
+        for l in f.loops:
+            l[lay].uv = idx.get(l.vert, (0.5, 0.0))
+
+
 def tube(name, pts, radii, bones, m, tip='claw', uv=False):
     C, u = curve(pts, 72)
     rr = np.interp(u, np.linspace(0, 1, len(radii)), radii)
@@ -197,34 +230,13 @@ def tube(name, pts, radii, bones, m, tip='claw', uv=False):
     bm.faces.new(list(reversed(rings[0])))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     if uv:
-        lay = bm.loops.layers.uv.new('UVMap')
-        idx = {}
-        for i, ring in enumerate(rings):
-            for j, v in enumerate(ring):
-                idx[v] = (j / NC, u[i])
-        idx[ev] = (0.5, 1.0)
-        for f in bm.faces:
-            for l in f.loops:
-                l[lay].uv = idx.get(l.vert, (0.5, 0.0))
+        write_uvs(NC, bm, ev, rings, u)
     bm.verts.ensure_lookup_table()
     bm.verts.index_update()
     nb = len(bones)
     ks = np.linspace(0, 1, nb + 1)
     W = {b: np.zeros(len(bm.verts)) for b in bones}
-    for i, ring in enumerate(rings + [[ev]]):
-        uu = u[min(i, len(u) - 1)] if i < len(rings) else 1.0
-        b = int(np.clip(np.searchsorted(ks, uu, side='right') - 1, 0, nb - 1))
-        f = (uu - ks[b]) * nb
-        w = {b: 1.0}
-        if f < 0.2 and b > 0:
-            a = 0.5 + 0.5 * f / 0.2
-            w = {b: a, b - 1: 1 - a}
-        elif f > 0.8 and b < nb - 1:
-            a = 0.5 + 0.5 * (1 - f) / 0.2
-            w = {b: a, b + 1: 1 - a}
-        for v in ring:
-            for k, x in w.items():
-                W[bones[k]][v.index] = x
+    weigh_rings(W, bones, ev, ks, nb, rings, u)
     return link(name, bm, m, W), C
 
 
@@ -284,14 +296,14 @@ if A:
     m = bpy.data.materials.new('abdomen')
     m.use_nodes = True
     nt = m.node_tree
-    b = nt.nodes['Principled BSDF']
+    b = nt.nodes[SHADER]
     t1 = nt.nodes.new('ShaderNodeTexImage')
     t1.image = im
-    nt.links.new(t1.outputs['Color'], b.inputs['Base Color'])
+    nt.links.new(t1.outputs['Color'], b.inputs[BASE_COLOUR])
     t2 = nt.nodes.new('ShaderNodeTexImage')
     t2.image = em
-    nt.links.new(t2.outputs['Color'], b.inputs['Emission Color'])
-    b.inputs['Emission Strength'].default_value = 0.9
+    nt.links.new(t2.outputs['Color'], b.inputs[GLOW_COLOUR])
+    b.inputs[GLOW_STRENGTH].default_value = 0.9
     b.inputs['Roughness'].default_value = 0.4
     b.inputs['Coat Weight'].default_value = 0.25
     o, _ = tube('part_abdomen', A['pts'], A['r'], tb, m, 'claw', uv=True)
@@ -315,14 +327,14 @@ for Wg in S.get('wings', []):
     m = bpy.data.materials.new('wing_' + Wg['name'])
     m.use_nodes = True
     nt = m.node_tree
-    b = nt.nodes['Principled BSDF']
+    b = nt.nodes[SHADER]
     t1 = nt.nodes.new('ShaderNodeTexImage')
     t1.image = im
-    nt.links.new(t1.outputs['Color'], b.inputs['Base Color'])
+    nt.links.new(t1.outputs['Color'], b.inputs[BASE_COLOUR])
     nt.links.new(t1.outputs['Alpha'], b.inputs['Alpha'])
     b.inputs['Roughness'].default_value = 0.25
-    b.inputs['Emission Color'].default_value = srgb(Wg.get('tint', [190, 140, 230]))
-    b.inputs['Emission Strength'].default_value = 0.25
+    b.inputs[GLOW_COLOUR].default_value = srgb(Wg.get('tint', [190, 140, 230]))
+    b.inputs[GLOW_STRENGTH].default_value = 0.25
     try:
         m.surface_render_method = 'BLENDED'
     except Exception:

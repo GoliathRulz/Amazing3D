@@ -75,22 +75,7 @@ def hairline(face, P, s, corner):
     return (eye - top) / max(chin - eye, 1.0)
 
 
-def main(argv):
-    """Reads the arguments, scores the hair and writes the answers."""
-    pos = [
-        x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--bar', '--box'))
-    ]
-    if len(pos) != 7:
-        print(
-            'usage: hairlike.py <art.png> <art_marks.json> <art_seg.npz> <render.png> <render_marks.json> '
-            '<render_seg.npz> <out_dir> [--box x0,y0,x1,y1] [--bar 0.95]'
-        )
-        return 2
-    for f in pos[:6]:
-        if not os.path.exists(f):
-            print('hairlike: no file %s' % f)
-            return 2
-    bar = float(argv[argv.index('--bar') + 1]) if '--bar' in argv else 0.95
+def score_hair(argv, bar, pos):
     out = pos[6]
     os.makedirs(out, exist_ok=True)
     pics, hairs, lines, seen = [], [], [], []
@@ -150,6 +135,25 @@ def main(argv):
         )
     print('hairlike: ' + ', '.join('%s %.3f' % kv for kv in parts.items()))
     return 0 if min(parts.values()) >= bar else 1
+
+
+def main(argv):
+    """Reads the arguments, scores the hair and writes the answers."""
+    pos = [
+        x for i, x in enumerate(argv) if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--bar', '--box'))
+    ]
+    if len(pos) != 7:
+        print(
+            'usage: hairlike.py <art.png> <art_marks.json> <art_seg.npz> <render.png> <render_marks.json> '
+            '<render_seg.npz> <out_dir> [--box x0,y0,x1,y1] [--bar 0.95]'
+        )
+        return 2
+    for f in pos[:6]:
+        if not os.path.exists(f):
+            print('hairlike: no file %s' % f)
+            return 2
+    bar = float(argv[argv.index('--bar') + 1]) if '--bar' in argv else 0.95
+    return score_hair(argv, bar, pos)
 
 
 if __name__ == '__main__':

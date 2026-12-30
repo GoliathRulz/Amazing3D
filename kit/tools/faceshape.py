@@ -80,14 +80,14 @@ def measure(rgb, box, view, facing, ref, edge=None, mid=None):
     return out
 
 
-def compare(art, ren, box, view, facing, skin, tol, bad, edge=None, mid=None, start=0.0, align=False):
-    """Compares the model's rows with the art's and returns the verdict with the bad rows by third."""
-    ra = skin or band_ref(art, box)
-    rr = skin or band_ref(ren, box)
-    mid = mid if mid is not None else (box[0] + box[2]) / 2
-    a = measure(art, box, view, facing, ra, edge, mid)
-    r = measure(ren, box, view, facing, rr, edge, mid)
-    hgt = box[3] - box[1]
+def add_row(hgt, i, rows, start, va, vr):
+    if va is None or i < start * hgt:
+        return
+    off = (hgt if vr is None else abs(vr - va)) / hgt
+    rows.append((i, va, vr, off))
+
+
+def score_rows(a, align, bad, edge, hgt, r, start, tol, view):
     shift = 0.0
     if align and view == 'side':
         gaps = [
@@ -97,10 +97,7 @@ def compare(art, ren, box, view, facing, skin, tol, bad, edge=None, mid=None, st
         r = [None if vr is None else vr - shift for vr in r]
     rows = []
     for i, (va, vr) in enumerate(zip(a, r)):
-        if va is None or i < start * hgt:
-            continue
-        off = (hgt if vr is None else abs(vr - va)) / hgt
-        rows.append((i, va, vr, off))
+        add_row(hgt, i, rows, start, va, vr)
     if not rows:
         return {'pass': False, 'why': 'no skin found in the art band (give --skin r,g,b)'}, a, r
     badr = [x for x in rows if x[3] > tol]
@@ -130,6 +127,17 @@ def compare(art, ren, box, view, facing, skin, tol, bad, edge=None, mid=None, st
     return res, a, r
 
 
+def compare(art, ren, box, view, facing, skin, tol, bad, edge=None, mid=None, start=0.0, align=False):
+    """Compares the model's rows with the art's and returns the verdict with the bad rows by third."""
+    ra = skin or band_ref(art, box)
+    rr = skin or band_ref(ren, box)
+    mid = mid if mid is not None else (box[0] + box[2]) / 2
+    a = measure(art, box, view, facing, ra, edge, mid)
+    r = measure(ren, box, view, facing, rr, edge, mid)
+    hgt = box[3] - box[1]
+    return score_rows(a, align, bad, edge, hgt, r, start, tol, view)
+
+
 def sheet(art_img, ren_img, box, a, r, view, facing, out):
     """Draws the art's edge (cyan) and the model's (red) over the art, beside the render."""
     W, H = art_img.size
@@ -151,9 +159,7 @@ def sheet(art_img, ren_img, box, a, r, view, facing, out):
     s.save(out)
 
 
-def self_test():
-    """Builds synthetic faces and checks that a match passes and a wide jaw and a caved forehead fail."""
-
+def drawn_faces():
     def face(jaw=1.0):
         im = np.full((200, 200, 3), 30, np.uint8)
         for y in range(40, 180):
@@ -169,6 +175,14 @@ def self_test():
             fx = 150 + (brow if t < 0.33 else 0) + (nose if 0.4 < t < 0.6 else 0) - int(10 * t)
             im[y, 60:fx] = (220, 170, 140)
         return im.astype(float)
+
+    return face, side
+
+
+def self_test():
+    """Builds synthetic faces and checks that a match passes and a wide jaw and a caved forehead fail."""
+
+    face, side = drawn_faces()
 
     box = (50, 40, 150, 180)
     ok = compare(face(), face(), box, 'front', 'right', None, 0.03, 0.15)[0]

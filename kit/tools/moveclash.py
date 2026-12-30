@@ -9,27 +9,37 @@ from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+AT_PLACE = ' at %s'
+DOT_PAIRS = 'qti,qti->qt'
+WALK_FAILS = 'walk     FAIL'
+
+
 a = sys.argv[1:]
+
+
+def add_sides(F, P, ax, centre, half, step):
+    u, v = (ax + 1) % 3, (ax + 2) % 3
+    nu, nv = (max(2, int(2 * half[k] / step)) for k in (u, v))
+    for sign in (-1, 1):
+        base = len(P)
+        for i in range(nu + 1):
+            for j in range(nv + 1):
+                q = [0.0, 0.0, 0.0]
+                q[ax], q[u], q[v] = sign * half[ax], half[u] * (2 * i / nu - 1), half[v] * (2 * j / nv - 1)
+                P.append([q[k] + centre[k] for k in range(3)])
+        for i in range(nu):
+            for j in range(nv):
+                c = [base + i * (nv + 1) + j, base + (i + 1) * (nv + 1) + j]
+                quad = [c[0], c[1], c[1] + 1, c[0] + 1][::sign]
+                F += [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]
+    return F
 
 
 def block(centre, half, step=0.02):
     """A closed box of small faces, as points and triangles, so that a nearest point is never far."""
     P, F = [], []
     for ax in range(3):
-        u, v = (ax + 1) % 3, (ax + 2) % 3
-        nu, nv = (max(2, int(2 * half[k] / step)) for k in (u, v))
-        for sign in (-1, 1):
-            base = len(P)
-            for i in range(nu + 1):
-                for j in range(nv + 1):
-                    q = [0.0, 0.0, 0.0]
-                    q[ax], q[u], q[v] = sign * half[ax], half[u] * (2 * i / nu - 1), half[v] * (2 * j / nv - 1)
-                    P.append([q[k] + centre[k] for k in range(3)])
-            for i in range(nu):
-                for j in range(nv):
-                    c = [base + i * (nv + 1) + j, base + (i + 1) * (nv + 1) + j]
-                    quad = [c[0], c[1], c[1] + 1, c[0] + 1][::sign]
-                    F += [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]
+        F = add_sides(F, P, ax, centre, half, step)
     return np.array(P), np.array(F)
 
 
@@ -104,10 +114,10 @@ def self_test():
         ('legs apart', apart, 0.0, 0, ''),
         ('a fold of one skin', fold, 0.0, 0, ''),
         ('legs crossed at rest', crossed, 0.0, 1, 'at rest  FAIL'),
-        ('legs a move crosses', apart, 0.215, 1, 'walk     FAIL'),
+        ('legs a move crosses', apart, 0.215, 1, WALK_FAILS),
         ('joined legs that stay apart', web, 0.0, 0, ''),
-        ('joined legs a move crosses at their fold', web, 0.06, 1, 'walk     FAIL'),
-        ('a leg just past the open top of the other', top, 0.06, 1, 'walk     FAIL'),
+        ('joined legs a move crosses at their fold', web, 0.06, 1, WALK_FAILS),
+        ('a leg just past the open top of the other', top, 0.06, 1, WALK_FAILS),
     ]
     bad = []
     with tempfile.TemporaryDirectory() as folder:
@@ -293,12 +303,12 @@ def winding(Q, P, I):
     B = P[I[:, 1]][None] - Q[:, None]
     C = P[I[:, 2]][None] - Q[:, None]
     a_, b_, c_ = (np.linalg.norm(X, axis=2) for X in (A, B, C))
-    num = np.einsum('qti,qti->qt', A, np.cross(B, C))
+    num = np.einsum(DOT_PAIRS, A, np.cross(B, C))
     den = (
         a_ * b_ * c_
-        + np.einsum('qti,qti->qt', A, B) * c_
-        + np.einsum('qti,qti->qt', A, C) * b_
-        + np.einsum('qti,qti->qt', B, C) * a_
+        + np.einsum(DOT_PAIRS, A, B) * c_
+        + np.einsum(DOT_PAIRS, A, C) * b_
+        + np.einsum(DOT_PAIRS, B, C) * a_
     )
     return np.abs(np.arctan2(num, den).sum(1)) / (2 * np.pi)
 
@@ -458,7 +468,7 @@ for an in anims:
                 why[k_] = w_
 
         ib_ = PB[:, 1].argmin()
-        note('below-ground', -PB[ib_, 1], REG[ib_] + ' at %s' % np.round(PB[ib_], 2).tolist())
+        note('below-ground', -PB[ib_, 1], REG[ib_] + AT_PLACE % np.round(PB[ib_], 2).tolist())
         kdN = kd_of(nonhand)
         for m in tools:
             Q = pose(m, W)
@@ -471,7 +481,7 @@ for an in anims:
                 m['label']
                 + ' in '
                 + (REG[np.nonzero(~HAND)[0][kdN[0].query(Q[dq_.argmax()])[1]]] if dq_.max() > 0 else '')
-                + ' at %s' % np.round(Q[dq_.argmax()], 2).tolist(),
+                + AT_PLACE % np.round(Q[dq_.argmax()], 2).tolist(),
             )
             if HAND.any():
                 kh = kd_of(HAND)
@@ -481,7 +491,7 @@ for an in anims:
                     dh_[c_] = np.minimum(
                         dh_[c_], tri_dist(Q[c_], PB, IH)
                     )
-                note('tool-in-hand', dh_.max(), m['label'] + ' at %s' % np.round(Q[dh_.argmax()], 2).tolist())
+                note('tool-in-hand', dh_.max(), m['label'] + AT_PLACE % np.round(Q[dh_.argmax()], 2).tolist())
             lo, hi = Q.min(0) - 0.002, Q.max(0) + 0.002
             sel = np.nonzero(((PB > lo) & (PB < hi)).all(1) & ~HAND)[0]
             if len(sel):
@@ -495,7 +505,7 @@ for an in anims:
                         REG[ins[d_.argmax()]]
                         + ' in '
                         + m['label']
-                        + ' at %s' % np.round(PB[ins[d_.argmax()]], 2).tolist(),
+                        + AT_PLACE % np.round(PB[ins[d_.argmax()]], 2).tolist(),
                     )
         for sd in ('L', 'R'):
             arm = REG == 'arm' + sd
@@ -510,7 +520,7 @@ for an in anims:
                     + sd
                     + ' in '
                     + (REG[np.nonzero(rest)[0][k3[0].query(PB[arm][da_.argmax()])[1]]] if da_.max() > 0 else '')
-                    + ' at %s' % np.round(PB[arm][da_.argmax()], 2).tolist(),
+                    + AT_PLACE % np.round(PB[arm][da_.argmax()], 2).tolist(),
                 )
         lL, lR = (REG == 'legL') & ~SEAM, REG == 'legR'
         if lL.any() and lR.any():

@@ -9,54 +9,111 @@ from flatcheck import load, acc, picture, sample, world
 ARMISH = ('arm', 'hand', 'finger', 'thumb', 'wrist', 'paw', 'claw', 'forearm', 'elbow')
 
 
-def _parts(J, b, cache):
-    par = {c: i for i, n in enumerate(J.get('nodes', [])) for c in n.get('children', [])}
-    joint_names = {}
+def keep_body(J, T, b, body, n, part, pr):
+    if 'JOINTS_0' in pr['attributes'] and 'skin' in n:
+        jn = [(J['nodes'][j].get('name') or '').lower() for j in J['skins'][n['skin']]['joints']]
+        Jt = acc(J, b, pr['attributes']['JOINTS_0']).astype(int)
+        Wt = acc(J, b, pr['attributes']['WEIGHTS_0'])
+        armw = sum(
+            np.where(np.array([any(a in jn[j] for a in ARMISH) for j in range(len(jn))])[Jt[:, k]], Wt[:, k], 0)
+            for k in range(Jt.shape[1])
+        )
+        part['armw'] = armw[T].mean(axis=1)
+    if body is None or len(T) > len(body['T']):
+        body = part
+    return body
+
+
+def name_joints(J, joint_names):
     for sk in J.get('skins', []):
         for k, j in enumerate(sk['joints']):
             joint_names.setdefault(id(sk), {})[k] = (J['nodes'][j].get('name') or '').lower()
+
+
+def part_colours(J, T, b, cache, pr):
+    uv = acc(J, b, pr['attributes']['TEXCOORD_0'])[:, :2]
+    mat = (J.get('materials') or [{}])[pr['material']] if 'material' in pr else {}
+    pbr = mat.get('pbrMetallicRoughness', {})
+    img = picture(J, b, cache, pbr.get('baseColorTexture'))
+    bf = np.array(pbr.get('baseColorFactor', [1, 1, 1, 1])[:3])
+    col = (sample(img, uv[T].mean(axis=1)) if img is not None else np.broadcast_to(np.full(3, 255.0), (len(T), 3))) * bf
+    return col
+
+
+def read_node(J, b, body, cache, claws, hands, i, n, par):
+    if 'mesh' not in n:
+        return body
+    nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
+    for pr in J['meshes'][n['mesh']]['primitives']:
+        if pr.get('mode', 4) != 4 or 'indices' not in pr or 'TEXCOORD_0' not in pr['attributes']:
+            continue
+        P = acc(J, b, pr['attributes']['POSITION'])
+        if 'skin' not in n:
+            M = world(J, i, par)
+            P = P @ M[:3, :3].T + M[:3, 3]
+        T = acc(J, b, pr['indices']).astype(np.int64).reshape(-1, 3)
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+        col = part_colours(J, T, b, cache, pr)
+        part = dict(name=nm, P=P, T=T, col=col)
+        if nm == 'body' or nm.startswith('body'):
+            body = keep_body(J, T, b, body, n, part, pr)
+        elif 'hand' in nm and 'handle' not in nm:
+            hands.append(part)
+        elif 'claw' in nm or 'nail' in nm:
+            claws.append(part)
+    return body
+
+
+def _parts(J, b, cache):
+    par = {c: i for i, n in enumerate(J.get('nodes', [])) for c in n.get('children', [])}
+    joint_names = {}
+    name_joints(J, joint_names)
     hands, claws, body = [], [], None
     for i, n in enumerate(J.get('nodes', [])):
-        if 'mesh' not in n:
-            continue
-        nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
-        for pr in J['meshes'][n['mesh']]['primitives']:
-            if pr.get('mode', 4) != 4 or 'indices' not in pr or 'TEXCOORD_0' not in pr['attributes']:
-                continue
-            P = acc(J, b, pr['attributes']['POSITION'])
-            if 'skin' not in n:
-                M = world(J, i, par)
-                P = P @ M[:3, :3].T + M[:3, 3]
-            T = acc(J, b, pr['indices']).astype(np.int64).reshape(-1, 3)
-            T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
-            uv = acc(J, b, pr['attributes']['TEXCOORD_0'])[:, :2]
-            mat = (J.get('materials') or [{}])[pr['material']] if 'material' in pr else {}
-            pbr = mat.get('pbrMetallicRoughness', {})
-            img = picture(J, b, cache, pbr.get('baseColorTexture'))
-            bf = np.array(pbr.get('baseColorFactor', [1, 1, 1, 1])[:3])
-            col = (
-                sample(img, uv[T].mean(axis=1)) if img is not None else np.broadcast_to(np.full(3, 255.0), (len(T), 3))
-            ) * bf
-            part = dict(name=nm, P=P, T=T, col=col)
-            if nm == 'body' or nm.startswith('body'):
-                if 'JOINTS_0' in pr['attributes'] and 'skin' in n:
-                    jn = [(J['nodes'][j].get('name') or '').lower() for j in J['skins'][n['skin']]['joints']]
-                    Jt = acc(J, b, pr['attributes']['JOINTS_0']).astype(int)
-                    Wt = acc(J, b, pr['attributes']['WEIGHTS_0'])
-                    armw = sum(
-                        np.where(
-                            np.array([any(a in jn[j] for a in ARMISH) for j in range(len(jn))])[Jt[:, k]], Wt[:, k], 0
-                        )
-                        for k in range(Jt.shape[1])
-                    )
-                    part['armw'] = armw[T].mean(axis=1)
-                if body is None or len(T) > len(body['T']):
-                    body = part
-            elif 'hand' in nm and 'handle' not in nm:
-                hands.append(part)
-            elif 'claw' in nm or 'nail' in nm:
-                claws.append(part)
+        body = read_node(J, b, body, cache, claws, hands, i, n, par)
     return body, hands, claws
+
+
+def painted_share(ref, near_, apart, near_hand, middle, at):
+    """The share of the flank painted in `ref` (within near_ of it, clearly nearer it than the flank's own colour), and
+    the same share on the body's middle at that height (front and back): a stripe or a shade the art paints there is
+    the body's own colour, so the flank fails only well over what the middle carries."""
+    flank, fc, fa = near_hand
+    if ref is None or np.linalg.norm(ref - flank) < apart:
+        return 0.0, 0.0, None
+    bc, ba = middle
+
+    def is_ref(colours):
+        d = np.linalg.norm(colours - ref, axis=1)
+        return (d < near_) & (d + 20 < np.linalg.norm(colours - flank, axis=1))
+
+    m_ = is_ref(fc)
+    s_ = float(fa[m_].sum() / fa.sum())
+    b_ = float(ba[is_ref(bc)].sum() / ba.sum()) if len(bc) >= 12 else 0.0
+    return s_, b_, (at[m_].mean(axis=0) if m_.any() else None)
+
+
+def judge_hand(ccol, flank, h, hcol, most, out, painted, sel):
+    hue = lambda c_: np.degrees(np.arctan2(np.sqrt(3) * (c_[1] - c_[2]), 2 * c_[0] - c_[1] - c_[2])) % 360
+    dhue = abs((hue(hcol) - hue(flank) + 180) % 360 - 180)
+    share, base, at = painted(hcol, 45, 40) if dhue > 20 else (0.0, 0.0, None)
+    cshare, cbase, cat = painted(ccol, 40, 80)
+    r = {
+        'hand': h['name'],
+        'handColour': [int(v) for v in hcol],
+        'flankColour': [int(v) for v in flank],
+        'hueApart': round(float(dhue)),
+        'flank': int(sel.sum()),
+        'pawPainted': round(share, 3),
+        'middle': round(base, 3),
+    }
+    if ccol is not None:
+        r.update({'clawColour': [int(v) for v in ccol], 'clawPainted': round(cshare, 3), 'clawMiddle': round(cbase, 3)})
+    if at is not None or cat is not None:
+        r['at'] = [round(float(v), 3) for v in (at if at is not None else cat)]
+    r['fail'] = bool(share > max(most, 3 * base) or cshare > max(most / 3, 3 * cbase))
+    out['fail'] |= r['fail']
+    out['hands'].append(r)
 
 
 def check(path, most=0.03):
@@ -107,46 +164,19 @@ def check(path, most=0.03):
         if 'armw' in body:
             band &= body['armw'] < 0.5
 
-        def painted(ref, near_, apart):
-            """the share of the flank painted in `ref` (within near_ of it, clearly nearer it than the flank's own colour), and
-            the same share on the body's middle at that height (front and back): a stripe or a shade the art paints there is
-            the body's own colour, so the flank fails only well over what the middle carries"""
-            if ref is None or np.linalg.norm(ref - flank) < apart:
-                return 0.0, 0.0, None
-            d_ = np.linalg.norm(fc - ref, axis=1)
-            m_ = (d_ < near_) & (d_ + 20 < np.linalg.norm(fc - flank, axis=1))
-            s_ = float(fa[m_].sum() / fa.sum())
-            b_ = 0.0
-            if band.sum() >= 12:
-                bc = col[band]
-                ba = area[band]
-                bd = np.linalg.norm(bc - ref, axis=1)
-                b_ = float(ba[(bd < near_) & (bd + 20 < np.linalg.norm(bc - flank, axis=1))].sum() / ba.sum())
-            return s_, b_, (C[sel][m_].mean(axis=0) if m_.any() else None)
+        band_col, band_area, spot = col[band], area[band], C[sel]
 
-        hue = lambda c_: np.degrees(np.arctan2(np.sqrt(3) * (c_[1] - c_[2]), 2 * c_[0] - c_[1] - c_[2])) % 360
-        dhue = abs((hue(hcol) - hue(flank) + 180) % 360 - 180)
-        share, base, at = painted(hcol, 45, 40) if dhue > 20 else (0.0, 0.0, None)
-        cshare, cbase, cat = painted(ccol, 40, 80)
-        r = {
-            'hand': h['name'],
-            'handColour': [int(v) for v in hcol],
-            'flankColour': [int(v) for v in flank],
-            'hueApart': round(float(dhue)),
-            'flank': int(sel.sum()),
-            'pawPainted': round(share, 3),
-            'middle': round(base, 3),
-        }
-        if ccol is not None:
-            r.update(
-                {'clawColour': [int(v) for v in ccol], 'clawPainted': round(cshare, 3), 'clawMiddle': round(cbase, 3)}
-            )
-        if at is not None or cat is not None:
-            r['at'] = [round(float(v), 3) for v in (at if at is not None else cat)]
-        r['fail'] = bool(share > max(most, 3 * base) or cshare > max(most / 3, 3 * cbase))
-        out['fail'] |= r['fail']
-        out['hands'].append(r)
+        def painted(ref, near_, apart, near_hand=(flank, fc, fa), middle=(band_col, band_area), at=spot):
+            return painted_share(ref, near_, apart, near_hand, middle, at)
+
+        judge_hand(ccol, flank, h, hcol, most, out, painted, sel)
     return out
+
+
+def report_self_test(a, b_):
+    ok = (not a['fail']) and b_['fail']
+    print('pawpaint self-test:', 'pass' if ok else 'FAIL', json.dumps([a['hands'], b_['hands']]))
+    return 0 if ok else 1
 
 
 def self_test():
@@ -165,17 +195,11 @@ def self_test():
         png = bio.getvalue()
         g = np.mgrid[0:21, 0:21].reshape(2, -1).T / 20.0
         Pb = np.c_[np.full(len(g), 0.05), -0.04 + 0.08 * g[:, 0], 0.08 + 0.12 * g[:, 1]].astype(np.float32)
-        Tb = []
-        for i in range(20):
-            for j in range(20):
-                a = i * 21 + j
-                Tb += [[a, a + 1, a + 22], [a, a + 22, a + 21]]
-        Tb = np.array(Tb, np.uint32)
+        corners = [i * 21 + j for i in range(20) for j in range(20)]
+        Tb = np.array([t for a in corners for t in ([a, a + 1, a + 22], [a, a + 22, a + 21])], np.uint32)
         uv = np.full((len(Pb), 2), 0.5, np.float32)
         if paw:
-            for k in range(len(Pb)):
-                if 0.12 < Pb[k, 2] < 0.16 and abs(Pb[k, 1]) < 0.02:
-                    uv[k] = (0.01, 0.01)
+            uv[(Pb[:, 2] > 0.12) & (Pb[:, 2] < 0.16) & (np.abs(Pb[:, 1]) < 0.02)] = (0.01, 0.01)
         n0 = len(Pb)
         Pb = np.vstack([Pb, Pb * np.array([-1, 1, 1], np.float32)])
         Tb = np.vstack([Tb, Tb[:, ::-1] + n0]).astype(np.uint32)
@@ -251,9 +275,29 @@ def self_test():
     a, b_ = check(clean), check(painted)
     os.unlink(clean)
     os.unlink(painted)
-    ok = (not a['fail']) and b_['fail']
-    print('pawpaint self-test:', 'pass' if ok else 'FAIL', json.dumps([a['hands'], b_['hands']]))
-    return 0 if ok else 1
+    return report_self_test(a, b_)
+
+
+def print_hands(argv, f, r):
+    if '--json' not in argv:
+        for h in r['hands']:
+            if 'pawPainted' not in h:
+                print('%s: %s %s' % (f, h['hand'], h['note']))
+                continue
+            print(
+                '%s: %s %s, paw paint on %.1f%% of the flank beside it (hand %s, flank %s%s)'
+                % (
+                    f,
+                    h['hand'],
+                    'FAIL L940' if h['fail'] else 'ok',
+                    100 * h['pawPainted'],
+                    h['handColour'],
+                    h['flankColour'],
+                    ', at %s' % h['at'] if h.get('at') else '',
+                )
+            )
+        if r.get('note'):
+            print('%s: %s' % (f, r['note']))
 
 
 def main(argv):
@@ -274,25 +318,7 @@ def main(argv):
             return 2
         res.append(r)
         bad |= r['fail']
-        if '--json' not in argv:
-            for h in r['hands']:
-                if 'pawPainted' not in h:
-                    print('%s: %s %s' % (f, h['hand'], h['note']))
-                    continue
-                print(
-                    '%s: %s %s, paw paint on %.1f%% of the flank beside it (hand %s, flank %s%s)'
-                    % (
-                        f,
-                        h['hand'],
-                        'FAIL L940' if h['fail'] else 'ok',
-                        100 * h['pawPainted'],
-                        h['handColour'],
-                        h['flankColour'],
-                        ', at %s' % h['at'] if h.get('at') else '',
-                    )
-                )
-            if r.get('note'):
-                print('%s: %s' % (f, r['note']))
+        print_hands(argv, f, r)
     if '--json' in argv:
         print(json.dumps(res))
     return 1 if bad else 0

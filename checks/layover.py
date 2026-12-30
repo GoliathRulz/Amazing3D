@@ -44,6 +44,9 @@ from scipy import ndimage as nd
 TURNS = {'front': 0.0, 'side': 90.0, 'back': 180.0, 'q045': 45.0, 'q315': 315.0, 'q135': 135.0, 'q225': 225.0}
 
 
+SETTINGS = {'bar': float, 'tol': float, 'ghost': float, 'stray': float, 'size': int, 'hide': str, 'level': str}
+
+
 def args():
     a = sys.argv[sys.argv.index('--') + 1 :] if '--' in sys.argv else sys.argv[1:]
     if len(a) < 3 or '--art' not in a:
@@ -71,14 +74,8 @@ def args():
         if key in ('art', 'quarters', 'turn'):
             k, v = t.split('=', 1)
             o[key][k] = float(v) if key == 'turn' else v
-        elif key in ('bar', 'tol', 'ghost', 'stray'):
-            o[key] = float(t)
-        elif key == 'size':
-            o[key] = int(t)
-        elif key == 'hide':
-            o[key] = t
-        elif key == 'level':
-            o[key] = t
+        elif key in SETTINGS:
+            o[key] = SETTINGS[key](t)
         else:
             print('layover: unknown argument --%s' % key)
             sys.exit(2)
@@ -297,6 +294,41 @@ def quarter_check(A, B, pb, tol, pic):
     return {'ghost': round(g, 5), 'ghost_at': gat, 'stray': round(s, 5), 'stray_at': sat, 'cell_px': c}
 
 
+def score_view(f, group, o, rep, v):
+    turn = o['turn'].get(v, TURNS.get(v))
+    tmp = os.path.join(o['out'], 'render-%s.png' % v)
+    render(turn, tmp, o['size'])
+    A, B, pb = laid(f, tmp)
+    if group == 'views':
+        r = outline_score(A, B, pb, o['tol'], os.path.join(o['out'], 'layover-%s.png' % v))
+        r['turn'] = turn
+        if r['layover'] < o['bar']:
+            rep['fails'].append('%s layover %.3f < %.2f' % (v, r['layover'], o['bar']))
+        print(
+            '%-6s layover %.3f (art in %.3f, model in %.3f), overlap %.3f'
+            % (v, r['layover'], r['art_in'], r['model_in'], r['iou'])
+        )
+    else:
+        r = quarter_check(A, B, pb, o['tol'], os.path.join(o['out'], 'quarter-%s.png' % v))
+        r['turn'] = turn
+        if r['ghost'] > o['ghost']:
+            rep['fails'].append(
+                '%s ghost face %.4f of the figure at %s of the height > %.4f'
+                % (v, r['ghost'], r.get('ghost_at'), o['ghost'])
+            )
+        if r['stray'] > o['stray']:
+            rep['fails'].append(
+                '%s stray paint %.4f of the figure at %s of the height > %.4f'
+                % (v, r['stray'], r.get('stray_at'), o['stray'])
+            )
+        print(
+            '%-6s ghost %.4f at %s, stray %.4f at %s'
+            % (v, r['ghost'], r.get('ghost_at'), r['stray'], r.get('stray_at'))
+        )
+    rep[group][v] = r
+    return r
+
+
 def main():
     o = args()
     os.makedirs(o['out'], exist_ok=True)
@@ -329,37 +361,7 @@ def main():
     }
     for group, views in (('views', o['art']), ('quarters', o['quarters'])):
         for v, f in views.items():
-            turn = o['turn'].get(v, TURNS.get(v))
-            tmp = os.path.join(o['out'], 'render-%s.png' % v)
-            render(turn, tmp, o['size'])
-            A, B, pb = laid(f, tmp)
-            if group == 'views':
-                r = outline_score(A, B, pb, o['tol'], os.path.join(o['out'], 'layover-%s.png' % v))
-                r['turn'] = turn
-                if r['layover'] < o['bar']:
-                    rep['fails'].append('%s layover %.3f < %.2f' % (v, r['layover'], o['bar']))
-                print(
-                    '%-6s layover %.3f (art in %.3f, model in %.3f), overlap %.3f'
-                    % (v, r['layover'], r['art_in'], r['model_in'], r['iou'])
-                )
-            else:
-                r = quarter_check(A, B, pb, o['tol'], os.path.join(o['out'], 'quarter-%s.png' % v))
-                r['turn'] = turn
-                if r['ghost'] > o['ghost']:
-                    rep['fails'].append(
-                        '%s ghost face %.4f of the figure at %s of the height > %.4f'
-                        % (v, r['ghost'], r.get('ghost_at'), o['ghost'])
-                    )
-                if r['stray'] > o['stray']:
-                    rep['fails'].append(
-                        '%s stray paint %.4f of the figure at %s of the height > %.4f'
-                        % (v, r['stray'], r.get('stray_at'), o['stray'])
-                    )
-                print(
-                    '%-6s ghost %.4f at %s, stray %.4f at %s'
-                    % (v, r['ghost'], r.get('ghost_at'), r['stray'], r.get('stray_at'))
-                )
-            rep[group][v] = r
+            score_view(f, group, o, rep, v)
     sc = [r['layover'] for r in rep['views'].values()]
     rep['mean'] = round(sum(sc) / len(sc), 4) if sc else None
     rep['pass'] = not rep['fails']

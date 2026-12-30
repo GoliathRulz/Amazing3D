@@ -2,6 +2,10 @@ import json
 import argparse
 import numpy as np
 
+FOREARM = 'forearm.'
+UPPER_ARM = 'upper_arm.'
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
 ap.add_argument('out')
@@ -151,28 +155,28 @@ for side, sg in (('L', 1), ('R', -1)):
     ef = min(0.45, wf - 0.15)
     if wf - ef < 0.5 * (1 - wf):
         ef = 0.55 * wf
-    J['upper_arm.' + side] = [shoulder, at(ef)]
-    J['forearm.' + side] = [at(ef), at(wf)]
+    J[UPPER_ARM + side] = [shoulder, at(ef)]
+    J[FOREARM + side] = [at(ef), at(wf)]
     J['hand.' + side] = [at(wf), at(1.0)]
 pit = max([arm[k][0][0] for k in arm] or [0.75 * H])
 nz = [(z, w) for z, w in torso_half if pit + 0.03 < z < pit + 0.25 * H] or [(pit + 0.1, 0)]
 neck = min(nz, key=lambda t: t[1])[0]
 c = lambda z: c3(min(runs(z) or [V[:1]], key=lambda p: abs(p[:, 0].mean())))
 for s_ in 'LR':
-    if 'upper_arm.' + s_ in J:
-        J['upper_arm.' + s_][0][2] = round(pit + 0.4 * (neck - pit), 3)
+    if UPPER_ARM + s_ in J:
+        J[UPPER_ARM + s_][0][2] = round(pit + 0.4 * (neck - pit), 3)
 for s_, _sg in (('L', 1), ('R', -1)):
-    if 'upper_arm.' + s_ not in J or s_ not in arm:
+    if UPPER_ARM + s_ not in J or s_ not in arm:
         continue
-    sh_ = np.array(J['upper_arm.' + s_][0], float)
-    wr_ = np.array(J['forearm.' + s_][1], float)
+    sh_ = np.array(J[UPPER_ARM + s_][0], float)
+    wr_ = np.array(J[FOREARM + s_][1], float)
     pp_ = [sh_] + [np.array([c_[0], c_[1], z_]) for z_, c_ in arm[s_] if z_ > wr_[2]] + [wr_]
     sg2_ = np.cumsum([0] + [np.linalg.norm(pp_[i] - pp_[i - 1]) for i in range(1, len(pp_))])
     k_ = int(np.searchsorted(sg2_, 0.55 * sg2_[-1]).clip(1, len(pp_) - 1))
     f_ = (0.55 * sg2_[-1] - sg2_[k_ - 1]) / max(sg2_[k_] - sg2_[k_ - 1], 1e-9)
     el_ = [round(float(v), 3) for v in pp_[k_ - 1] + f_ * (pp_[k_] - pp_[k_ - 1])]
-    J['upper_arm.' + s_][1] = el_
-    J['forearm.' + s_][0] = list(el_)
+    J[UPPER_ARM + s_][1] = el_
+    J[FOREARM + s_][0] = list(el_)
 for s_ in 'LR':
     if s_ not in arm:
         continue

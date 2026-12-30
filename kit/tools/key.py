@@ -16,6 +16,13 @@ import numpy as np
 from PIL import Image
 
 
+def label_row(fg, h, lab, n, q, w, x, yy):
+    for xx in (x - 1, x, x + 1):
+        if 0 <= yy < h and 0 <= xx < w and fg[yy, xx] and not lab[yy, xx]:
+            lab[yy, xx] = n
+            q.append((yy, xx))
+
+
 def pieces(fg):
     """Number the connected pieces of a mask, corners included: the numbered picture, and each piece's size by number."""
     h, w = fg.shape
@@ -32,10 +39,7 @@ def pieces(fg):
             y, x = q.popleft()
             c += 1
             for yy in (y - 1, y, y + 1):
-                for xx in (x - 1, x, x + 1):
-                    if 0 <= yy < h and 0 <= xx < w and fg[yy, xx] and not lab[yy, xx]:
-                        lab[yy, xx] = n
-                        q.append((yy, xx))
+                label_row(fg, h, lab, n, q, w, x, yy)
         sizes.append(c)
     return lab, sizes
 
@@ -93,29 +97,29 @@ def self_test():
     return 1 if bad else 0
 
 
-def main():
-    a = sys.argv[1:]
-    if '--self-test' in a:
-        sys.exit(self_test())
-    if len(a) < 2 or '--help' in a:
-        print(__doc__.splitlines()[0])
-        sys.exit(0 if '--help' in a else 2)
-    src, out = a[0], a[1]
-    key = a[a.index('--key') + 1] if '--key' in a else 'green'
-    if key not in ('green', 'magenta'):
-        print('--key is green or magenta')
-        sys.exit(2)
-    im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32)
-    r, g, b = im[..., 0], im[..., 1], im[..., 2]
-    lean = g - np.maximum(r, b) if key == 'green' else np.minimum(r, b) - g
-    h, w = lean.shape
-    bg = np.zeros((h, w), bool)
-    q = deque()
-    for y in range(h):
-        for x in (0, w - 1):
-            if lean[y, x] > 40:
-                bg[y, x] = True
-                q.append((y, x))
+def keep_figure_band(h, m_, nm, part, src, w):
+    rows = part[..., 3].max(1) > 127
+    bands = []
+    y = 0
+    while y < len(rows):
+        if rows[y]:
+            b0 = y
+            while y < len(rows) and rows[y]:
+                y += 1
+            if bands and b0 - bands[-1][1] < 6:
+                bands[-1] = (bands[-1][0], y)
+            else:
+                bands.append((b0, y))
+        y += 1
+    keep = max(bands, key=lambda r: r[1] - r[0])
+    at = np.nonzero(m_[keep[0] : keep[1]].any(0))[0]
+    if at[0] == 0 or at[-1] == w - 1 or keep[0] == 0 or keep[1] == h:
+        print(f'{src}: the {nm} view runs off the sheet: what is missing cannot be scored, ask for a new one')
+    part[: keep[0], :, 3] = 0
+    part[keep[1] :, :, 3] = 0
+
+
+def flood_screen(bg, h, lean, q, w):
     for x in range(w):
         for y in (0, h - 1):
             if lean[y, x] > 40 and not bg[y, x]:
@@ -133,6 +137,56 @@ def main():
             ):
                 bg[yy, xx] = True
                 q.append((yy, xx))
+
+
+def join_nearest(big, cx, own):
+    for i in cx:
+        if i not in own:
+            own[min(big, key=lambda b: abs(cx[b] - cx[i]))].append(i)
+
+
+def seed_sides(bg, lean, q, w, y):
+    for x in (0, w - 1):
+        if lean[y, x] > 40:
+            bg[y, x] = True
+            q.append((y, x))
+
+
+def check_arguments(a):
+    if '--self-test' in a:
+        sys.exit(self_test())
+    if len(a) < 2 or '--help' in a:
+        print(__doc__.splitlines()[0])
+        sys.exit(0 if '--help' in a else 2)
+
+
+def check_key(key):
+    if key not in ('green', 'magenta'):
+        print('--key is green or magenta')
+        sys.exit(2)
+
+
+def check_not_empty(src, ys):
+    if not len(ys):
+        print(f'{src}: nothing left after the key')
+        sys.exit(1)
+
+
+def main():
+    a = sys.argv[1:]
+    check_arguments(a)
+    src, out = a[0], a[1]
+    key = a[a.index('--key') + 1] if '--key' in a else 'green'
+    check_key(key)
+    im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32)
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    lean = g - np.maximum(r, b) if key == 'green' else np.minimum(r, b) - g
+    h, w = lean.shape
+    bg = np.zeros((h, w), bool)
+    q = deque()
+    for y in range(h):
+        seed_sides(bg, lean, q, w, y)
+    flood_screen(bg, h, lean, q, w)
     bg |= lean > 120
     alpha = np.where(bg, 0.0, 1.0)
     edge = ~bg & (np.roll(bg, 1, 0) | np.roll(bg, -1, 0) | np.roll(bg, 1, 1) | np.roll(bg, -1, 1))
@@ -146,9 +200,7 @@ def main():
         o[..., 2] = b - excess
     rgba = np.dstack([o.clip(0, 255), (alpha * 255)]).astype(np.uint8)
     ys, xs = np.nonzero(alpha > 0.5)
-    if not len(ys):
-        print(f'{src}: nothing left after the key')
-        sys.exit(1)
+    check_not_empty(src, ys)
     pad = 8
     if '--split' in a:
         names = a[a.index('--split') + 1].split(',')
@@ -165,9 +217,7 @@ def main():
             cx = {i: np.nonzero(lab == i)[1].mean() for i in order if sizes[i] >= 50}
             big.sort(key=lambda i: cx[i])
             own = {i: [i] for i in big}
-            for i in cx:
-                if i not in own:
-                    own[min(big, key=lambda b: abs(cx[b] - cx[i]))].append(i)
+            join_nearest(big, cx, own)
             masks = [np.isin(lab, own[b]) for b in big]
         else:
             print(f'{src}: the {len(names)} figures touch each other: not split, paint each view by itself')
@@ -176,25 +226,7 @@ def main():
         for m_, nm in zip(masks, names):
             part = rgba.copy()
             part[~m_, 3] = 0
-            rows = part[..., 3].max(1) > 127
-            bands = []
-            y = 0
-            while y < len(rows):
-                if rows[y]:
-                    b0 = y
-                    while y < len(rows) and rows[y]:
-                        y += 1
-                    if bands and b0 - bands[-1][1] < 6:
-                        bands[-1] = (bands[-1][0], y)
-                    else:
-                        bands.append((b0, y))
-                y += 1
-            keep = max(bands, key=lambda r: r[1] - r[0])
-            at = np.nonzero(m_[keep[0] : keep[1]].any(0))[0]
-            if at[0] == 0 or at[-1] == w - 1 or keep[0] == 0 or keep[1] == h:
-                print(f'{src}: the {nm} view runs off the sheet: what is missing cannot be scored, ask for a new one')
-            part[: keep[0], :, 3] = 0
-            part[keep[1] :, :, 3] = 0
+            keep_figure_band(h, m_, nm, part, src, w)
             ys, xs = np.nonzero(part[..., 3] > 127)
             cut = part[max(0, ys.min() - pad) : ys.max() + pad, max(0, xs.min() - pad) : xs.max() + pad]
             Image.fromarray(cut).save(f'{stem}-{nm}.png')

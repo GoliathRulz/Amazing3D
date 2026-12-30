@@ -62,18 +62,7 @@ def level_bar(name):
         sys.exit('--level is lite, normal or realistic')
 
 
-def args(argv):
-    """Reads the command line: three paths, then flags with their values."""
-    pos = [
-        a
-        for i, a in enumerate(argv)
-        if not a.startswith('--') and (i == 0 or not argv[i - 1].startswith('--') or argv[i - 1] == '--json')
-    ]
-    if len(pos) < 3:
-        sys.exit(
-            'usage: facelike.py <art.png> <render.png> <out_dir> --box x0,y0,x1,y1 [--rbox ...] [--view front] [--bar 0.80]'
-        )
-
+def read_named(argv, pos):
     def flag(n, d=None):
         return argv[argv.index(n) + 1] if n in argv else d
 
@@ -110,6 +99,21 @@ def args(argv):
     o['point_move'] = float(flag('--point-move', 0.04))
     o['ignore'] = flag('--ignore')
     return o
+
+
+def args(argv):
+    """Reads the command line: three paths, then flags with their values."""
+    pos = [
+        a
+        for i, a in enumerate(argv)
+        if not a.startswith('--') and (i == 0 or not argv[i - 1].startswith('--') or argv[i - 1] == '--json')
+    ]
+    if len(pos) < 3:
+        sys.exit(
+            'usage: facelike.py <art.png> <render.png> <out_dir> --box x0,y0,x1,y1 [--rbox ...] [--view front] [--bar 0.80]'
+        )
+
+    return read_named(argv, pos)
 
 
 EYE_RINGS = (
@@ -182,6 +186,17 @@ def near(a, b, r):
     return a & g
 
 
+def grow_patch(H, W, m, seen, stack, xs, ys):
+    y, x = stack.pop()
+    ys.append(y)
+    xs.append(x)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        v, u = y + dy, x + dx
+        if 0 <= v < H and 0 <= u < W and m[v, u] and not seen[v, u]:
+            seen[v, u] = True
+            stack.append((v, u))
+
+
 def patches(m):
     """Connected patches of a mask that stay off the crop's edge, each as (pixel count, centre x, centre y, width, height), biggest first."""
     seen = np.zeros_like(m)
@@ -195,14 +210,7 @@ def patches(m):
         ys = []
         xs = []
         while stack:
-            y, x = stack.pop()
-            ys.append(y)
-            xs.append(x)
-            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                v, u = y + dy, x + dx
-                if 0 <= v < H and 0 <= u < W and m[v, u] and not seen[v, u]:
-                    seen[v, u] = True
-                    stack.append((v, u))
+            grow_patch(H, W, m, seen, stack, xs, ys)
         ys = np.array(ys)
         xs = np.array(xs)
         if xs.min() <= 2 or ys.min() <= 2 or xs.max() >= W - 3 or ys.max() >= H - 3:
@@ -266,6 +274,44 @@ def skin_span(rgb):
     return out
 
 
+def check_eyes(S, ea, em, eye_rows, fails, o):
+    for i, (a, b) in enumerate(zip(ea, em)):
+        mv = float(np.hypot(a[1] - b[1], a[2] - b[2]) / S)
+        sz = float(b[0] / a[0])
+        eye_rows.append({'eye': 'left' if i == 0 else 'right', 'moved': round(mv, 3), 'size': round(sz, 2)})
+        if mv > o['eye_move']:
+            fails.append(
+                f"{o['view']}: {eye_rows[-1]['eye']} eye sits {mv:.1%} of the face's width from the art's (most {o['eye_move']:.0%})"
+            )
+        if abs(sz - 1) > o['eye_size']:
+            fails.append(
+                f"{o['view']}: {eye_rows[-1]['eye']} eye is {sz:.0%} of the art's size (within {o['eye_size']:.0%})"
+            )
+    pupils = None
+    if len(ea) == 2 and len(em) == 2:
+        sa, sm_ = ea[1][1] - ea[0][1], em[1][1] - em[0][1]
+        pupils = {
+            'art': round(float(sa / S), 3),
+            'model': round(float(sm_ / S), 3),
+            'off': round(float(abs(sm_ - sa) / S), 3),
+        }
+        if abs(sm_ - sa) / S > o['pupil']:
+            fails.append(
+                f"{o['view']}: the eyes are {abs(sm_ - sa) / S:.1%} of the face's width {'further apart' if sm_ > sa else 'closer'} than the art's (most {o['pupil']:.0%})"
+            )
+    return pupils
+
+
+def check_points(S, fails, o, pa, pm, pts):
+    for k in sorted(set(pa) & set(pm)):
+        mv = float(np.hypot(pa[k][0] - pm[k][0], pa[k][1] - pm[k][1]) / S)
+        pts[k] = round(mv, 3)
+        if mv > o['point_move']:
+            fails.append(
+                f"{o['view']}: point {k} sits {mv:.1%} of the face's height from the art's (most {o['point_move']:.0%})"
+            )
+
+
 def check(o):
     """Runs the three parts and returns (result, fails, the three pictures for the sheet)."""
     S = o['size']
@@ -315,13 +361,7 @@ def check(o):
         pa = side_points(o['side_marks'][0], o['art'], o['box'], S)
         pm = side_points(o['side_marks'][1], o['render'], o['rbox'], S)
         pts = {}
-        for k in sorted(set(pa) & set(pm)):
-            mv = float(np.hypot(pa[k][0] - pm[k][0], pa[k][1] - pm[k][1]) / S)
-            pts[k] = round(mv, 3)
-            if mv > o['point_move']:
-                fails.append(
-                    f"{o['view']}: point {k} sits {mv:.1%} of the face's height from the art's (most {o['point_move']:.0%})"
-                )
+        check_points(S, fails, o, pa, pm, pts)
         lay = np.zeros((S, S, 3), np.uint8)
         lay[fa & ~fm] = (230, 60, 60)
         lay[fm & ~fa] = (70, 110, 240)
@@ -350,30 +390,7 @@ def check(o):
     eye_rows = []
     if len(ea) == 2 and len(em) < 2:
         fails.append(f'{o["view"]}: the art has two eyes; the model shows {len(em)}')
-    for i, (a, b) in enumerate(zip(ea, em)):
-        mv = float(np.hypot(a[1] - b[1], a[2] - b[2]) / S)
-        sz = float(b[0] / a[0])
-        eye_rows.append({'eye': 'left' if i == 0 else 'right', 'moved': round(mv, 3), 'size': round(sz, 2)})
-        if mv > o['eye_move']:
-            fails.append(
-                f"{o['view']}: {eye_rows[-1]['eye']} eye sits {mv:.1%} of the face's width from the art's (most {o['eye_move']:.0%})"
-            )
-        if abs(sz - 1) > o['eye_size']:
-            fails.append(
-                f"{o['view']}: {eye_rows[-1]['eye']} eye is {sz:.0%} of the art's size (within {o['eye_size']:.0%})"
-            )
-    pupils = None
-    if len(ea) == 2 and len(em) == 2:
-        sa, sm_ = ea[1][1] - ea[0][1], em[1][1] - em[0][1]
-        pupils = {
-            'art': round(float(sa / S), 3),
-            'model': round(float(sm_ / S), 3),
-            'off': round(float(abs(sm_ - sa) / S), 3),
-        }
-        if abs(sm_ - sa) / S > o['pupil']:
-            fails.append(
-                f"{o['view']}: the eyes are {abs(sm_ - sa) / S:.1%} of the face's width {'further apart' if sm_ > sa else 'closer'} than the art's (most {o['pupil']:.0%})"
-            )
+    pupils = check_eyes(S, ea, em, eye_rows, fails, o)
     ma, mm = (ma_, mm_) if o['marks'] else (mouth(fa), mouth(fm))
     mrow = None
     if ma and not mm:

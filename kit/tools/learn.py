@@ -101,8 +101,9 @@ def main():
             if time.time() >= end:
                 left += 1
                 continue
-            row = lesson(path, [p for p in paths if p != path], os.path.join(o.store, 'outlines'))
-        except (Exception, SystemExit) as e:
+            others = [p for p in paths if p != path]
+            row = sm.shielded(lesson, path, others, os.path.join(o.store, 'outlines'))
+        except Exception as e:
             print('learn: one model could not be learned from: %s' % str(e)[:200], file=sys.stderr)
             continue
         with open(book, 'a', encoding='utf-8') as f:

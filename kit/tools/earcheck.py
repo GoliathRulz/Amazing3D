@@ -40,7 +40,6 @@ for o in ears:
 name = 'earcheck: ' + src.split('/')[-1]
 fails = []
 rep = []
-n_ = len(groups)
 creatures = sorted(bodies)
 for cr_ in creatures:
     if sum(1 for k in groups if k[:-1] == cr_) < want:
@@ -48,8 +47,6 @@ for cr_ in creatures:
             '%s%d built ears where %d are wanted: carved ears are never shipped'
             % (cr_ and cr_ + ': ', sum(1 for k in groups if k[:-1] == cr_), want)
         )
-if False:
-    fails.append('%d built ears where %d are wanted: carved ears are never shipped' % (n_, want * len(creatures)))
 bm = None
 for k, Ps in sorted(groups.items()):
     B = bodies.get(k[:-1].lower(), next(iter(bodies.values())))

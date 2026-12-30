@@ -33,6 +33,10 @@ import bpy
 import numpy as np
 from mathutils import kdtree
 
+BASE_COLOUR = 'Base Color'
+TUNED = 'tune:'
+
+
 PC_TRIS, PHONE_TRIS = 60000, 20000
 HEAD_SHARE = 0.84
 HEAD_EPS = 1e-6
@@ -79,8 +83,8 @@ def fold_dials(o, best):
     if not keys:
         return
     base = keys[0][2]
-    move = sum((best.get(name, 0.0) * (co - base) for name, _, co in keys if name.startswith('tune:')), 0)
-    kept = [(name, value, co + move) for name, value, co in keys if not name.startswith('tune:')]
+    move = sum((best.get(name, 0.0) * (co - base) for name, _, co in keys if name.startswith(TUNED)), 0)
+    kept = [(name, value, co + move) for name, value, co in keys if not name.startswith(TUNED)]
     set_keys(o, kept)
 
 
@@ -165,64 +169,7 @@ def lash_picture(path, colour, seed=7):
     return img
 
 
-def lash_cards(lashes, eyes, img):
-    """Builds lash cards from the strand lashes: per eye and lid a strip from the strands' roots to their tips, its
-    keys and bone weights from the nearest strand point; returns the new object."""
-    mw = lashes.matrix_world
-    P = np.array([v.co[:] for v in lashes.data.vertices])
-    E = np.array([v.co[:] for v in eyes.data.vertices])
-    verts, faces, uvs = [], [], []
-    for side in (1, -1):
-        e = E[E[:, 0] * side > 0]
-        c = e.mean(0)
-        own = P[P[:, 0] * side > 0]
-        for lid in (1, -1):
-            q = own[(own[:, 2] - c[2]) * lid > 0]
-            if len(q) < LASH_BINS * 4:
-                continue
-            ang = np.arctan2(q[:, 2] - c[2], (q[:, 0] - c[0]) * side)
-            d = np.linalg.norm(q - c, axis=1)
-            edges = np.linspace(ang.min(), ang.max(), LASH_BINS + 2)
-            row0, row1 = [], []
-            for i in range(LASH_BINS + 1):
-                m = (ang >= edges[i]) & (ang <= edges[i + 1])
-                if m.sum() < 3:
-                    continue
-                qq, dd = q[m], d[m]
-                row0.append(qq[dd <= np.quantile(dd, 0.1)].mean(0))
-                row1.append(qq[dd >= np.quantile(dd, 0.9)].mean(0))
-            k = len(verts)
-            n = len(row0)
-            for i in range(n):
-                verts += [tuple(row0[i]), tuple(row1[i])]
-            for i in range(n - 1):
-                a_, b_ = k + 2 * i, k + 2 * i + 2
-                faces.append((a_, b_, b_ + 1, a_ + 1))
-                u0, u1 = i / (n - 1), (i + 1) / (n - 1)
-                uvs.append([(u0, 0), (u1, 0), (u1, 1), (u0, 1)])
-    me = bpy.data.meshes.new('lash_cards')
-    me.from_pydata(verts, [], faces)
-    uv = me.uv_layers.new(name='UVMap')
-    for f, quad in zip(me.polygons, uvs):
-        for li, (u, v) in zip(f.loop_indices, quad):
-            uv.data[li].uv = (u, v)
-    ob = bpy.data.objects.new('lash_cards', me)
-    bpy.context.scene.collection.objects.link(ob)
-    ob.matrix_world = mw
-    ob.parent = lashes.parent
-    ob.matrix_parent_inverse = lashes.matrix_parent_inverse.copy()
-    mat = bpy.data.materials.new('lash_cards')
-    mat.use_nodes = True
-    nt = mat.node_tree
-    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    tex = nt.nodes.new('ShaderNodeTexImage')
-    tex.image = img
-    nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
-    nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
-    bsdf.inputs['Roughness'].default_value = 1.0
-    bsdf.inputs['Specular IOR Level'].default_value = 0.0
-    mat.blend_method = 'BLEND'
-    me.materials.append(mat)
+def follow_lashes(P, lashes, ob, verts):
     tree = kdtree.KDTree(len(P))
     for i, p in enumerate(P):
         tree.insert(p, i)
@@ -243,6 +190,72 @@ def lash_cards(lashes, eyes, img):
         if m.type == 'ARMATURE':
             ma = ob.modifiers.new('Armature', 'ARMATURE')
             ma.object = m.object
+
+
+def add_lash_card(ang, d, faces, q, uvs, verts):
+    edges = np.linspace(ang.min(), ang.max(), LASH_BINS + 2)
+    row0, row1 = [], []
+    for i in range(LASH_BINS + 1):
+        m = (ang >= edges[i]) & (ang <= edges[i + 1])
+        if m.sum() < 3:
+            continue
+        qq, dd = q[m], d[m]
+        row0.append(qq[dd <= np.quantile(dd, 0.1)].mean(0))
+        row1.append(qq[dd >= np.quantile(dd, 0.9)].mean(0))
+    k = len(verts)
+    n = len(row0)
+    for i in range(n):
+        verts += [tuple(row0[i]), tuple(row1[i])]
+    for i in range(n - 1):
+        a_, b_ = k + 2 * i, k + 2 * i + 2
+        faces.append((a_, b_, b_ + 1, a_ + 1))
+        u0, u1 = i / (n - 1), (i + 1) / (n - 1)
+        uvs.append([(u0, 0), (u1, 0), (u1, 1), (u0, 1)])
+    return n, verts
+
+
+def lash_cards(lashes, eyes, img):
+    """Builds lash cards from the strand lashes: per eye and lid a strip from the strands' roots to their tips, its
+    keys and bone weights from the nearest strand point; returns the new object."""
+    mw = lashes.matrix_world
+    P = np.array([v.co[:] for v in lashes.data.vertices])
+    E = np.array([v.co[:] for v in eyes.data.vertices])
+    verts, faces, uvs = [], [], []
+    for side in (1, -1):
+        e = E[E[:, 0] * side > 0]
+        c = e.mean(0)
+        own = P[P[:, 0] * side > 0]
+        for lid in (1, -1):
+            q = own[(own[:, 2] - c[2]) * lid > 0]
+            if len(q) < LASH_BINS * 4:
+                continue
+            ang = np.arctan2(q[:, 2] - c[2], (q[:, 0] - c[0]) * side)
+            d = np.linalg.norm(q - c, axis=1)
+            n, verts = add_lash_card(ang, d, faces, q, uvs, verts)
+    me = bpy.data.meshes.new('lash_cards')
+    me.from_pydata(verts, [], faces)
+    uv = me.uv_layers.new(name='UVMap')
+    for f, quad in zip(me.polygons, uvs):
+        for li, (u, v) in zip(f.loop_indices, quad):
+            uv.data[li].uv = (u, v)
+    ob = bpy.data.objects.new('lash_cards', me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.matrix_world = mw
+    ob.parent = lashes.parent
+    ob.matrix_parent_inverse = lashes.matrix_parent_inverse.copy()
+    mat = bpy.data.materials.new('lash_cards')
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    tex = nt.nodes.new('ShaderNodeTexImage')
+    tex.image = img
+    nt.links.new(tex.outputs['Color'], bsdf.inputs[BASE_COLOUR])
+    nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    bsdf.inputs['Roughness'].default_value = 1.0
+    bsdf.inputs['Specular IOR Level'].default_value = 0.0
+    mat.blend_method = 'BLEND'
+    me.materials.append(mat)
+    follow_lashes(P, lashes, ob, verts)
     return ob
 
 
@@ -254,7 +267,7 @@ def flatten_skin():
             continue
         nt = m.node_tree
         bs = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-        mix = bs and bs.inputs['Base Color'].is_linked and bs.inputs['Base Color'].links[0].from_node
+        mix = bs and bs.inputs[BASE_COLOUR].is_linked and bs.inputs[BASE_COLOUR].links[0].from_node
         if not mix or mix.type != 'MIX' or not mix.inputs['B'].is_linked or mix.inputs['A'].is_linked:
             continue
         tex = mix.inputs['B'].links[0].from_node
@@ -274,7 +287,7 @@ def flatten_skin():
         out.pixels.foreach_set(px.ravel())
         out.pack()
         tex.image = out
-        nt.links.new(tex.outputs['Color'], bs.inputs['Base Color'])
+        nt.links.new(tex.outputs['Color'], bs.inputs[BASE_COLOUR])
         nt.nodes.remove(mix)
 
 
@@ -338,6 +351,39 @@ def parse(argv):
     )
 
 
+def make_tier(budget, meshes, name, out, rep, tier):
+    body = bpy.data.objects['body']
+    cut = head_cut(body)
+    moved = 0.0
+    if tier == 'phone' and 'lashes' in bpy.data.objects:
+        lashes = bpy.data.objects['lashes']
+        col = np.array([0.08, 0.05, 0.04])
+        for m in lashes.data.materials:
+            bs = m and m.use_nodes and next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if bs:
+                col = np.array(bs.inputs[BASE_COLOUR].default_value[:3])
+        img = lash_picture(os.path.join(out, name + '.lash-card.png'), col)
+        lc = lash_cards(lashes, bpy.data.objects['eyes'], img)
+        print('persontiers: lash cards', len(lc.data.vertices), 'points', len(lc.data.polygons), 'quads')
+        lashes.hide_render = lashes.hide_viewport = True
+        lashes.hide_set(True)
+    if budget:
+        others = [o for o in meshes if o is not body and o.name not in WHOLE and not o.hide_render]
+        if tier == 'pc':
+            others = [o for o in others if o.name != 'lashes']
+        moved = shape_to(budget, cut, body, others)
+    path = os.path.join(out, name + ('.glb' if tier == 'original' else '.%s.glb' % tier))
+    export(path)
+    rep['versions'][tier] = {
+        'file': os.path.basename(path),
+        'triangles': total(),
+        'budget': budget,
+        'head_moved_m': round(float(moved), 7),
+        'lash_cards': tier == 'phone',
+    }
+    print('persontiers: %s %d triangles%s' % (tier, total(), '' if not budget else ' (budget %d)' % budget))
+
+
 def main(argv):
     """Makes and writes the three versions."""
     blend, bestf, out, name, pc, phone = parse(argv)
@@ -346,7 +392,7 @@ def main(argv):
             print('persontiers: no file %s' % f)
             return 2
     os.makedirs(out, exist_ok=True)
-    best = {k: v for k, v in json.load(open(bestf)).items() if k.startswith('tune:')}
+    best = {k: v for k, v in json.load(open(bestf)).items() if k.startswith(TUNED)}
     rep = {'versions': {}}
     for tier, budget in (('original', None), ('pc', pc), ('phone', phone)):
         bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
@@ -360,36 +406,7 @@ def main(argv):
                 o.hide_set(True)
         meshes = [o for o in meshes if o.data.shape_keys]
         flatten_skin()
-        body = bpy.data.objects['body']
-        cut = head_cut(body)
-        moved = 0.0
-        if tier == 'phone' and 'lashes' in bpy.data.objects:
-            lashes = bpy.data.objects['lashes']
-            col = np.array([0.08, 0.05, 0.04])
-            for m in lashes.data.materials:
-                bs = m and m.use_nodes and next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-                if bs:
-                    col = np.array(bs.inputs['Base Color'].default_value[:3])
-            img = lash_picture(os.path.join(out, name + '.lash-card.png'), col)
-            lc = lash_cards(lashes, bpy.data.objects['eyes'], img)
-            print('persontiers: lash cards', len(lc.data.vertices), 'points', len(lc.data.polygons), 'quads')
-            lashes.hide_render = lashes.hide_viewport = True
-            lashes.hide_set(True)
-        if budget:
-            others = [o for o in meshes if o is not body and o.name not in WHOLE and not o.hide_render]
-            if tier == 'pc':
-                others = [o for o in others if o.name != 'lashes']
-            moved = shape_to(budget, cut, body, others)
-        path = os.path.join(out, name + ('.glb' if tier == 'original' else '.%s.glb' % tier))
-        export(path)
-        rep['versions'][tier] = {
-            'file': os.path.basename(path),
-            'triangles': total(),
-            'budget': budget,
-            'head_moved_m': round(float(moved), 7),
-            'lash_cards': tier == 'phone',
-        }
-        print('persontiers: %s %d triangles%s' % (tier, total(), '' if not budget else ' (budget %d)' % budget))
+        make_tier(budget, meshes, name, out, rep, tier)
     fails = [
         '%s: %d triangles over %d' % (t, r['triangles'], r['budget'])
         for t, r in rep['versions'].items()

@@ -62,36 +62,7 @@ def attribute(value, name):
     return found
 
 
-def step(node, names):
-    """One step of the formula: works its parts out first, then joins them."""
-    if isinstance(node, ast.Constant):
-        return node.value
-    if isinstance(node, ast.Name):
-        if node.id in names:
-            return names[node.id]
-        if node.id in ('float', 'int', 'bool', 'len'):
-            return {'float': float, 'int': int, 'bool': bool, 'len': len}[node.id]
-        raise ValueError('a formula names %r, which is not one of %s' % (node.id, ', '.join(sorted(names))))
-    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
-        return BINARY[type(node.op)](step(node.left, names), step(node.right, names))
-    if isinstance(node, ast.UnaryOp):
-        return UNARY[type(node.op)](step(node.operand, names))
-    if isinstance(node, ast.BoolOp):
-        stops = isinstance(node.op, ast.Or)
-        for part in node.values:
-            value = step(part, names)
-            if bool(value) is stops:
-                break
-        return value
-    if isinstance(node, ast.Compare) and all(type(op) in COMPARE for op in node.ops):
-        left, result = step(node.left, names), True
-        for op, right in zip(node.ops, node.comparators, strict=True):
-            right = step(right, names)
-            result = COMPARE[type(op)](left, right)
-            if len(node.ops) > 1 and not result:
-                break
-            left = right
-        return result
+def step_part(names, node):
     if isinstance(node, ast.IfExp):
         return step(node.body if step(node.test, names) else node.orelse, names)
     if isinstance(node, ast.Subscript):
@@ -107,6 +78,47 @@ def step(node, names):
         given = {word.arg: step(word.value, names) for word in node.keywords if word.arg}
         return step(node.func, names)(*(step(part, names) for part in node.args), **given)
     raise ValueError('a formula may not hold %s' % type(node).__name__)
+
+
+def step_compare(names, node):
+    if isinstance(node, ast.Compare) and all(type(op) in COMPARE for op in node.ops):
+        left, result = step(node.left, names), True
+        for op, right in zip(node.ops, node.comparators, strict=True):
+            right = step(right, names)
+            result = COMPARE[type(op)](left, right)
+            if len(node.ops) > 1 and not result:
+                break
+            left = right
+        return result
+    return step_part(names, node)
+
+
+def step_name(names, node):
+    if node.id in names:
+        return names[node.id]
+    if node.id in ('float', 'int', 'bool', 'len'):
+        return {'float': float, 'int': int, 'bool': bool, 'len': len}[node.id]
+    raise ValueError('a formula names %r, which is not one of %s' % (node.id, ', '.join(sorted(names))))
+
+
+def step(node, names):
+    """One step of the formula: works its parts out first, then joins them."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return step_name(names, node)
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
+        return BINARY[type(node.op)](step(node.left, names), step(node.right, names))
+    if isinstance(node, ast.UnaryOp):
+        return UNARY[type(node.op)](step(node.operand, names))
+    if isinstance(node, ast.BoolOp):
+        stops = isinstance(node.op, ast.Or)
+        for part in node.values:
+            value = step(part, names)
+            if bool(value) is stops:
+                break
+        return value
+    return step_compare(names, node)
 
 
 def formula(text, *names):

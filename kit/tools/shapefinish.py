@@ -31,6 +31,10 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
+CARVE_FILE = 'carve.obj'
+LOOK_FILE = 'look.glb'
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLIPPED = 0.002
 BEND_CELLS = '7,11,16'
@@ -66,8 +70,8 @@ def save(mesh, folder):
     """Stand a mesh on the floor and write it as carve.obj and look.glb, which share one frame (y up, facing +z)."""
     os.makedirs(folder, exist_ok=True)
     mesh.apply_translation([0, -float(mesh.vertices[:, 1].min()), 0])
-    mesh.export(os.path.join(folder, 'carve.obj'))
-    mesh.export(os.path.join(folder, 'look.glb'))
+    mesh.export(os.path.join(folder, CARVE_FILE))
+    mesh.export(os.path.join(folder, LOOK_FILE))
 
 
 def open_edges(mesh):
@@ -81,7 +85,7 @@ def score(o, folder):
     read = os.path.join(out, 'layover.json')
     if os.path.exists(read):
         os.remove(read)
-    args = ['--', os.path.join(folder, 'look.glb'), out, '--art'] + o.art + ['--turn', 'side=%d' % o.side_turn]
+    args = ['--', os.path.join(folder, LOOK_FILE), out, '--art'] + o.art + ['--turn', 'side=%d' % o.side_turn]
     tool(o, 'layover.py', args, 'layover-' + os.path.basename(folder), good=(0, 3), python=o.bpy)
     with open(read, encoding='utf-8') as f:
         read = json.load(f)['views']
@@ -147,28 +151,28 @@ def turned_over(before, after):
 
 def fit(o, src, folder):
     """Bring the shape's rim to the art's outline with tools/outlinefit.py, and return the share of faces it turned over."""
-    base = load(os.path.join(src, 'look.glb'))
+    base = load(os.path.join(src, LOOK_FILE))
     ready = folder + '-in'
     save(base, ready)
     with open(os.path.join(ready, 'proj.json'), 'w', encoding='utf-8') as f:
         json.dump(projection(base, o.views, o.side_turn), f)
     args = [ready, folder, '--views', ','.join(o.views), '--art'] + o.art
     tool(o, 'outlinefit.py', args, os.path.basename(folder))
-    turned = turned_over(os.path.join(ready, 'carve.obj'), os.path.join(folder, 'carve.obj'))
-    save(load(os.path.join(folder, 'carve.obj')), folder)
+    turned = turned_over(os.path.join(ready, CARVE_FILE), os.path.join(folder, CARVE_FILE))
+    save(load(os.path.join(folder, CARVE_FILE)), folder)
     shutil.rmtree(ready)
     return turned
 
 
 def bend(o, src, folder):
     """Bend the whole shape to all three outlines at once with tools/threefit.py (L1242), and return the faces turned."""
-    came = os.path.join(src, 'carve.obj')
+    came = os.path.join(src, CARVE_FILE)
     tall = float(np.ptp(load(came).vertices[:, 1]))
     args = [came, folder, '--height', '%.6f' % tall, '--cells', BEND_CELLS, '--art'] + o.art
     args += ['--side-faces', 'left' if o.side_turn == 90 else 'right']
     tool(o, 'threefit.py', args, os.path.basename(folder))
-    turned = turned_over(came, os.path.join(folder, 'carve.obj'))
-    save(load(os.path.join(folder, 'carve.obj')), folder)
+    turned = turned_over(came, os.path.join(folder, CARVE_FILE))
+    save(load(os.path.join(folder, CARVE_FILE)), folder)
     return turned
 
 
@@ -181,7 +185,7 @@ def edges_of(mesh):
 def trim(o, src, folder):
     """Cut off what stands outside the art's outline with tools/shapetrim.py."""
     os.makedirs(folder, exist_ok=True)
-    look, cut = os.path.join(src, 'look.glb'), os.path.join(folder, 'cut.obj')
+    look, cut = os.path.join(src, LOOK_FILE), os.path.join(folder, 'cut.obj')
     tool(o, 'shapetrim.py', [look, cut, '--ref', look, '--art'] + o.art, os.path.basename(folder))
     save(load(cut), folder)
     return 0.0
@@ -225,23 +229,23 @@ def gap(top, mesh, start):
 
 def head(o, base, folder):
     """Put the raw shape's head detail on the best finish, and return its row with the gap before and after."""
-    stood = load(os.path.join(base['folder'], 'look.glb'))
-    thin = load(os.path.join(o.src, 'look.glb'))
+    stood = load(os.path.join(base['folder'], LOOK_FILE))
+    thin = load(os.path.join(o.src, LOOK_FILE))
     top, start = raw_head(o, thin)
     os.makedirs(folder, exist_ok=True)
     piece = os.path.join(folder, 'raw-head.glb')
     top.export(piece)
     out = os.path.join(folder, 'joined.obj')
-    args = ['--', os.path.join(base['folder'], 'carve.obj'), piece, out, '%.4f' % (start + 0.035)]
+    args = ['--', os.path.join(base['folder'], CARVE_FILE), piece, out, '%.4f' % (start + 0.035)]
     tool(o, 'headwrap.py', args, 'head', python=o.bpy)
     save(load(out), folder)
-    done = load(os.path.join(folder, 'look.glb'))
+    done = load(os.path.join(folder, LOOK_FILE))
     return {'gap_before': round(gap(top, stood, start), 6), 'gap': round(gap(top, done, start), 6)}
 
 
 def row(o, name, folder, turned):
     """Read one finish: its score, its open edges, its size."""
-    m = load(os.path.join(folder, 'look.glb'))
+    m = load(os.path.join(folder, LOOK_FILE))
     return {
         'finish': name,
         'folder': folder,
@@ -269,7 +273,7 @@ def options():
     o.views = dict(a.split('=', 1) for a in o.art)
     if not {'front', 'side'} <= set(o.views) <= {'front', 'side', 'back'}:
         stop('--art needs front= and side= (and back=)', 2)
-    need = [os.path.join(o.src, 'look.glb')] + list(o.views.values()) + ([o.raw] if o.raw else [])
+    need = [os.path.join(o.src, LOOK_FILE)] + list(o.views.values()) + ([o.raw] if o.raw else [])
     gone = [p for p in need if not os.path.isfile(p)]
     if gone:
         stop('no such file: ' + ', '.join(gone), 2)
@@ -281,7 +285,7 @@ def main():
     o = options()
     os.makedirs(o.out, exist_ok=True)
     plain = os.path.join(o.out, 'none')
-    save(load(os.path.join(o.src, 'look.glb')), plain)
+    save(load(os.path.join(o.src, LOOK_FILE)), plain)
     base = row(o, 'none', plain, 0.0)
     rows, best = [base], base
     plans = [('fit', fit, 'none'), ('trim', trim, 'none'), ('trim-fit', fit, 'trim')]

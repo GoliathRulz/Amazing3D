@@ -125,6 +125,16 @@ for side in flag('--sides', 'L,R').split(','):
     TIPS = []
     beads = '--finger-beads' in argv
 
+    def finger_flesh(p, q, dj, side_, L, rr, radius, j, tip):
+        if beads:
+            blob((p + q) / 2, (dj, side_), L / 2 + rr * 0.7, rr, rr * 0.9)
+            return
+        r2 = rr * 0.92 if tip else radius * (1 - 0.12 * (j + 1))
+        k_ = max(3, int(math.ceil(L / (0.25 * rr))))
+        for t_ in np.linspace(0.0, 1.0, k_ + 1)[(1 if j else 0) :]:
+            rt = rr + (r2 - rr) * t_
+            blob(p + dj * L * t_, (dj, side_), rt, rt, rt * 0.9)
+
     def finger(base, dir0, lens, radius, name):
         p = np.array(base)
         dd = np.array(dir0) / np.linalg.norm(dir0)
@@ -137,14 +147,7 @@ for side in flag('--sides', 'L,R').split(','):
             rr = radius * (1 - 0.12 * j)
             side_ = np.cross(n, dj)
             side_ /= np.linalg.norm(side_)
-            if beads:
-                blob((p + q) / 2, (dj, side_), L / 2 + rr * 0.7, rr, rr * 0.9)
-            else:
-                r2 = radius * (1 - 0.12 * (j + 1)) if j < len(lens) - 1 else rr * 0.92
-                k_ = max(3, int(math.ceil(L / (0.25 * rr))))
-                for t_ in np.linspace(0.0, 1.0, k_ + 1)[(1 if j else 0) :]:
-                    rt = rr + (r2 - rr) * t_
-                    blob(p + dj * L * t_, (dj, side_), rt, rt, rt * 0.9)
+            finger_flesh(p, q, dj, side_, L, rr, radius, j, j == len(lens) - 1)
             if j == len(lens) - 1:
                 TIPS.append((p.copy(), q.copy()))
             segs.append([[round(float(v), 4) for v in p], [round(float(v), 4) for v in q]])

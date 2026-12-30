@@ -180,8 +180,6 @@ for (_nm, col, wgt, _), l_ in zip(views, lab_):
     S += col * m_[:, None]
     Wt += m_
 colr = np.where(Wt[:, None] > 0, S / np.maximum(Wt, 1e-9)[:, None], C[win])
-same = sp.diags(np.ones(n)) @ A
-same = A.multiply(win[A.nonzero()[0]] == win[A.nonzero()[1]]) if False else A
 M = A.tocoo()
 keep = win[M.row] == win[M.col]
 B = sp.coo_matrix((np.ones(keep.sum()), (M.row[keep], M.col[keep])), shape=(n, n)).tocsr()

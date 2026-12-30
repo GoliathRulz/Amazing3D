@@ -116,51 +116,80 @@ def copy_acc(Jd, Bd, Jb, Bb, ai, amap, vmap):
     return amap[ai]
 
 
+def fix_tex(o, new_number):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if k.endswith('Texture') and isinstance(v, dict) and isinstance(v.get('index'), int):
+                v['index'] = new_number(v['index'])
+            fix_tex(v, new_number)
+    elif isinstance(o, list):
+        for v in o:
+            fix_tex(v, new_number)
+
+
+def copy_tex(Jd, Bd, Jb, Bb, ti, maps):
+    if ti in maps['tex']:
+        return maps['tex'][ti]
+    t = dict(Jb['textures'][ti])
+    if 'source' in t:
+        t['source'] = copy_image(Jd, Bd, Jb, Bb, t['source'], maps)
+    if 'sampler' in t:
+        sa = t['sampler']
+        if sa not in maps['smp']:
+            Jd.setdefault('samplers', []).append(dict(Jb['samplers'][sa]))
+            maps['smp'][sa] = len(Jd['samplers']) - 1
+        t['sampler'] = maps['smp'][sa]
+    Jd.setdefault('textures', []).append(t)
+    maps['tex'][ti] = len(Jd['textures']) - 1
+    return maps['tex'][ti]
+
+
+def copy_image(Jd, Bd, Jb, Bb, si, maps):
+    if si not in maps['img']:
+        im = dict(Jb['images'][si])
+        if 'bufferView' in im:
+            im['bufferView'] = copy_view(Jd, Bd, Jb, Bb, im['bufferView'], maps['view'])
+        Jd.setdefault('images', []).append(im)
+        maps['img'][si] = len(Jd['images']) - 1
+    return maps['img'][si]
+
+
 def copy_mat(Jd, Bd, Jb, Bb, mi, maps):
     if mi in maps['mat']:
         return maps['mat'][mi]
     m = copy.deepcopy(Jb['materials'][mi])
 
-    def fix_tex(
-        o,
-    ):
-        if isinstance(o, dict):
-            for k, v in o.items():
-                if k.endswith('Texture') and isinstance(v, dict) and isinstance(v.get('index'), int):
-                    v['index'] = copy_tex(v['index'])
-                fix_tex(v)
-        elif isinstance(o, list):
-            for v in o:
-                fix_tex(v)
-
-    def copy_tex(ti):
-        if ti in maps['tex']:
-            return maps['tex'][ti]
-        t = dict(Jb['textures'][ti])
-        if 'source' in t:
-            si = t['source']
-            if si not in maps['img']:
-                im = dict(Jb['images'][si])
-                if 'bufferView' in im:
-                    im['bufferView'] = copy_view(Jd, Bd, Jb, Bb, im['bufferView'], maps['view'])
-                Jd.setdefault('images', []).append(im)
-                maps['img'][si] = len(Jd['images']) - 1
-            t['source'] = maps['img'][si]
-        if 'sampler' in t:
-            sa = t['sampler']
-            if sa not in maps['smp']:
-                Jd.setdefault('samplers', []).append(dict(Jb['samplers'][sa]))
-                maps['smp'][sa] = len(Jd['samplers']) - 1
-            t['sampler'] = maps['smp'][sa]
-        Jd.setdefault('textures', []).append(t)
-        maps['tex'][ti] = len(Jd['textures']) - 1
-        return maps['tex'][ti]
-
-    fix_tex(m)
+    fix_tex(m, lambda ti: copy_tex(Jd, Bd, Jb, Bb, ti, maps))
     m['name'] = (m.get('name') or 'body') + '_whole'
     Jd['materials'].append(m)
     maps['mat'][mi] = len(Jd['materials']) - 1
     return maps['mat'][mi]
+
+
+def copy_mesh(Bb, Bd, Jb, Jd, maps, nm):
+    md, mb = mesh(Jd, nm), mesh(Jb, nm)
+    if not md or not mb:
+        return
+    prims = []
+    for pb in mb['primitives']:
+        p = copy.deepcopy(pb)
+        p['attributes'] = {
+            k: copy_acc(Jd, Bd, Jb, Bb, v, maps['acc'], maps['view']) for k, v in pb['attributes'].items()
+        }
+        if 'indices' in pb:
+            p['indices'] = copy_acc(Jd, Bd, Jb, Bb, pb['indices'], maps['acc'], maps['view'])
+        if 'targets' in pb:
+            p['targets'] = [
+                {k: copy_acc(Jd, Bd, Jb, Bb, v, maps['acc'], maps['view']) for k, v in t.items()} for t in pb['targets']
+            ]
+        if 'material' in pb:
+            p['material'] = copy_mat(Jd, Bd, Jb, Bb, pb['material'], maps)
+        prims.append(p)
+    md['primitives'] = prims
+    if 'weights' in mb:
+        md['weights'] = list(mb['weights'])
+    if 'extras' in mb:
+        md['extras'] = copy.deepcopy(mb['extras'])
 
 
 def main():
@@ -178,30 +207,7 @@ def main():
         sys.exit(1 if bad else 0)
     maps = {'acc': {}, 'view': {}, 'mat': {}, 'tex': {}, 'img': {}, 'smp': {}}
     for nm in names:
-        md, mb = mesh(Jd, nm), mesh(Jb, nm)
-        if not md or not mb:
-            continue
-        prims = []
-        for pb in mb['primitives']:
-            p = copy.deepcopy(pb)
-            p['attributes'] = {
-                k: copy_acc(Jd, Bd, Jb, Bb, v, maps['acc'], maps['view']) for k, v in pb['attributes'].items()
-            }
-            if 'indices' in pb:
-                p['indices'] = copy_acc(Jd, Bd, Jb, Bb, pb['indices'], maps['acc'], maps['view'])
-            if 'targets' in pb:
-                p['targets'] = [
-                    {k: copy_acc(Jd, Bd, Jb, Bb, v, maps['acc'], maps['view']) for k, v in t.items()}
-                    for t in pb['targets']
-                ]
-            if 'material' in pb:
-                p['material'] = copy_mat(Jd, Bd, Jb, Bb, pb['material'], maps)
-            prims.append(p)
-        md['primitives'] = prims
-        if 'weights' in mb:
-            md['weights'] = list(mb['weights'])
-        if 'extras' in mb:
-            md['extras'] = copy.deepcopy(mb['extras'])
+        copy_mesh(Bb, Bd, Jb, Jd, maps, nm)
     while len(Bd) % 4:
         Bd.append(0)
     Jd['buffers'][0]['byteLength'] = len(Bd)

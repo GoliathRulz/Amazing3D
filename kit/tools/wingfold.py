@@ -84,6 +84,33 @@ if FS.get('panel') == 'painted':
                 o.vertex_groups.remove(g)
             if moved:
                 print('wingfold: %s, %d points off the %s wing bones onto %s' % (o.name, moved, s_, tgt))
+
+
+def add_slab_faces(B_, C_, F_, R_, shade):
+    def face(vs, sh_):
+        try:
+            f = bm.faces.new(vs)
+        except ValueError:
+            return
+        for lp in f.loops:
+            c = shade(sh_)
+            lp[col] = (base[0] * c, base[1] * c, base[2] * c, 1.0)
+
+    for i in range(R_ - 1):
+        for j in range(C_ - 1):
+            for VV, rev in ((F_, False), (B_, True)):
+                q = [VV[i, j], VV[i + 1, j], VV[i + 1, j + 1], VV[i, j + 1]]
+                face(list(reversed(q)) if rev else q, (i, j))
+    ring = (
+        [(0, j) for j in range(C_)]
+        + [(i, C_ - 1) for i in range(1, R_)]
+        + [(R_ - 1, j) for j in range(C_ - 2, -1, -1)]
+        + [(i, 0) for i in range(R_ - 2, 0, -1)]
+    )
+    for a0, b0 in zip(ring, ring[1:] + ring[:1]):
+        face([F_[a0], F_[b0], B_[b0], B_[a0]], a0)
+
+
 for side, sg in (('L', 1), ('R', -1)):
     pb = {nm: ao.pose.bones[nm + '.' + side] for nm in ('upper_arm', 'forearm', 'hand')}
     arm = [MW @ pb['upper_arm'].head, MW @ pb['forearm'].head, MW @ pb['hand'].head, MW @ pb['hand'].tail]
@@ -251,28 +278,7 @@ for side, sg in (('L', 1), ('R', -1)):
                 F_[i, j] = bm.verts.new(p + n * th)
                 B_[i, j] = bm.verts.new(p)
 
-        def face(vs, sh_):
-            try:
-                f = bm.faces.new(vs)
-            except ValueError:
-                return
-            for lp in f.loops:
-                c = shade(sh_)
-                lp[col] = (base[0] * c, base[1] * c, base[2] * c, 1.0)
-
-        for i in range(R_ - 1):
-            for j in range(C_ - 1):
-                for VV, rev in ((F_, False), (B_, True)):
-                    q = [VV[i, j], VV[i + 1, j], VV[i + 1, j + 1], VV[i, j + 1]]
-                    face(list(reversed(q)) if rev else q, (i, j))
-        ring = (
-            [(0, j) for j in range(C_)]
-            + [(i, C_ - 1) for i in range(1, R_)]
-            + [(R_ - 1, j) for j in range(C_ - 2, -1, -1)]
-            + [(i, 0) for i in range(R_ - 2, 0, -1)]
-        )
-        for a0, b0 in zip(ring, ring[1:] + ring[:1]):
-            face([F_[a0], F_[b0], B_[b0], B_[a0]], a0)
+        add_slab_faces(B_, C_, F_, R_, shade)
 
     PAINTED = FS.get('panel') == 'painted'
     if PAINTED:

@@ -131,6 +131,16 @@ def leg_gaps(across, home, bands):
     return out
 
 
+def drop_idle_turns(keys, scores, u, worth):
+    for group in HIDDEN:
+        for some in (group, *[(k,) for k in group]):
+            less = u.copy()
+            less[[keys.index(k) for k in some]] = 0
+            if (less != u).any() and worth(scores(u)) - worth(scores(less)) < WORTH * len(some) ** 0.5:
+                u = less
+    return u
+
+
 def fit(points, part, faces, arts, rounds, room=ROOM, stages=STAGES):
     """Search for the moves; returns them with the plan and the scores before and after, and a picture of each view."""
     m, keys = plan(points, part), list(MOST)
@@ -168,12 +178,7 @@ def fit(points, part, faces, arts, rounds, room=ROOM, stages=STAGES):
             got = search(lambda u: cost(u, soft), got[1], step, tries, 7 * go + 1)
         best = got if best is None or got[0] < best[0] else best
     u = best[1].copy()
-    for group in HIDDEN:
-        for some in (group, *[(k,) for k in group]):
-            less = u.copy()
-            less[[keys.index(k) for k in some]] = 0
-            if (less != u).any() and worth(scores(u)) - worth(scores(less)) < WORTH * len(some) ** 0.5:
-                u = less
+    u = drop_idle_turns(keys, scores, u, worth)
     was, now = (dict(zip(arts, np.round(scores(q), 3).tolist())) for q in (0 * u, u))
     pics = [arts[v].picture(shape(u, v)) for v in arts]
     return {**dict(zip(keys, np.round(u * most, 5).tolist())), **m, 'was': was, 'now': now}, pics

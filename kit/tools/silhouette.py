@@ -5,6 +5,9 @@ import bpy
 import numpy as np
 from PIL import Image
 
+VIEW_FILE = '%s-%s.png'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, cd, vbase, out = argv[:4]
 
@@ -65,7 +68,7 @@ def render(view):
 
 
 def paint_mask(view, shape):
-    im = np.asarray(Image.open('%s-%s.png' % (vbase, view)).convert('RGBA'))[:, :, 3] > 128
+    im = np.asarray(Image.open(VIEW_FILE % (vbase, view)).convert('RGBA'))[:, :, 3] > 128
     ys = np.nonzero(im.any(1))[0]
     im = im[ys.min() : ys.max() + 1]
     hh, ww = shape
@@ -130,12 +133,8 @@ for view in ('front', 'side'):
             '    %-8s z %.2f  painting %5.1f cm  model %5.1f cm  x%.2f %s'
             % (nm, b['z'], b['painting_cm'], b['model_cm'], b['ratio'], 'ok' if b['pass'] else '<- FAIL')
         )
-    img = np.asarray(Image.open('%s-%s.png' % (vbase, view)).convert('RGB'))
-    ys = np.nonzero(
-        np.asarray(Image.open('%s-%s.png' % (vbase, view)))[:, :, 3].any(1)
-        if False
-        else (np.asarray(Image.open('%s-%s.png' % (vbase, view)).convert('RGBA'))[:, :, 3] > 128).any(1)
-    )[0]
+    img = np.asarray(Image.open(VIEW_FILE % (vbase, view)).convert('RGB'))
+    ys = np.nonzero((np.asarray(Image.open(VIEW_FILE % (vbase, view)).convert('RGBA'))[:, :, 3] > 128).any(1))[0]
     img = img[ys.min() : ys.min() + M.shape[0], : M.shape[1]].astype(float) * 0.6
     img[over[: img.shape[0], : img.shape[1]]] = [230, 40, 40]
     img[under[: img.shape[0], : img.shape[1]]] = [60, 110, 240]

@@ -69,6 +69,17 @@ def covers(v, f, views):
     return {k: round(s, 4) for k, s in tf.overlap(drawn, views).items()}
 
 
+def score_agreement(first, height, rows):
+    skin = first and sm.seen(*first['mesh'], height)
+    for r in rows:
+        r.update(bulk(*r['mesh'], height))
+        r['cut'] = round(sum(first['over'].values()) / len(first['over']), 4) if first else 0.0
+        same = r is first or not first
+        r['agree'] = 0.0 if same else sm.match(sm.seen(*r['mesh'], height), skin, height)['near']
+    if first and len(rows) > 1:
+        first['agree'] = max(r['agree'] for r in rows if r is not first)
+
+
 def plain_tries(art, models, height, side_faces='left', top=3, cache=None, twin=None):
     """
     Builds the shape every plain way and returns one row for each: its signs, and its points and faces under `mesh`.
@@ -98,14 +109,7 @@ def plain_tries(art, models, height, side_faces='left', top=3, cache=None, twin=
         row['moved'] = round(float(np.linalg.norm(now - v, axis=1).mean() / height), 4)
         rows.append(row)
     first = next((r for r in rows if r['way'] == 'cut'), None)
-    skin = first and sm.seen(*first['mesh'], height)
-    for r in rows:
-        r.update(bulk(*r['mesh'], height))
-        r['cut'] = round(sum(first['over'].values()) / len(first['over']), 4) if first else 0.0
-        same = r is first or not first
-        r['agree'] = 0.0 if same else sm.match(sm.seen(*r['mesh'], height), skin, height)['near']
-    if first and len(rows) > 1:
-        first['agree'] = max(r['agree'] for r in rows if r is not first)
+    score_agreement(first, height, rows)
     return rows, faults
 
 

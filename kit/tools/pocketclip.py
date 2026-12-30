@@ -5,6 +5,12 @@ import numpy as np
 from mathutils import Vector as V
 from mathutils.bvhtree import BVHTree
 
+ARM_L = 'arm_1.L'
+ARM_R = 'arm_1.R'
+LEG_L = 'leg1_1.L'
+LEG_R = 'leg1_1.R'
+
+
 a = sys.argv[sys.argv.index('--') + 1 :]
 bpy.ops.wm.open_mainfile(filepath=a[0])
 PK = a[a.index('--pocket') + 1] if '--pocket' in a else 'pocket'
@@ -50,35 +56,35 @@ ARM = {sd: (_pick('arm_1.' + sd, 'upper_arm.' + sd), _pick('arm_2.' + sd, 'forea
 SP = _pick('spine', 'chest')
 NK = _pick('neck', 'head')
 for s in (-1, 1):
-    for leg in ('leg1_1.L', 'leg1_1.R'):
+    for leg in (LEG_L, LEG_R):
         P.append(('step %s %+d' % (leg, 40 * s), {leg: [40 * s, 0, 0], 'leg1_2' + leg[6:]: [max(0, -50 * s), 0, 0]}))
     P.append(
         (
             'walk %+d' % s,
             {
-                'leg1_1.L': [35 * s, 0, 0],
-                'leg1_1.R': [-35 * s, 0, 0],
+                LEG_L: [35 * s, 0, 0],
+                LEG_R: [-35 * s, 0, 0],
                 'spine': [0, 8 * s, 0],
-                'arm_1.L': [-30 * s, 0, 0],
-                'arm_1.R': [30 * s, 0, 0],
+                ARM_L: [-30 * s, 0, 0],
+                ARM_R: [30 * s, 0, 0],
             },
         )
     )
-    P.append(('sit %+d' % s, {'leg1_1.L': [80, 0, 0], 'leg1_1.R': [80, 0, 0], 'spine': [12 * s, 0, 0]}))
+    P.append(('sit %+d' % s, {LEG_L: [80, 0, 0], LEG_R: [80, 0, 0], 'spine': [12 * s, 0, 0]}))
     P.append(
         (
             'arms in %+d' % s,
-            {'arm_1.L': [0, 0, 50 * s], 'arm_1.R': [0, 0, -50 * s], 'arm_2.L': [0, 0, 60], 'arm_2.R': [0, 0, -60]},
+            {ARM_L: [0, 0, 50 * s], ARM_R: [0, 0, -50 * s], 'arm_2.L': [0, 0, 60], 'arm_2.R': [0, 0, -60]},
         )
     )
 _MAP = {
-    'leg1_1.L': LEG['L'][0],
+    LEG_L: LEG['L'][0],
     'leg1_2.L': LEG['L'][1],
-    'leg1_1.R': LEG['R'][0],
+    LEG_R: LEG['R'][0],
     'leg1_2.R': LEG['R'][1],
-    'arm_1.L': ARM['L'][0],
+    ARM_L: ARM['L'][0],
     'arm_2.L': ARM['L'][1],
-    'arm_1.R': ARM['R'][0],
+    ARM_R: ARM['R'][0],
     'arm_2.R': ARM['R'][1],
     'spine': SP,
     'neck': NK,

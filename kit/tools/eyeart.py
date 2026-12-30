@@ -78,25 +78,29 @@ def _fill_holes(fg):
     return ~_grow(bd & ~fg, ~fg)
 
 
+def read_eye_node(J, allp, b, eyes, i, n, par):
+    if 'mesh' not in n:
+        return
+    nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
+    for pr in J['meshes'][n['mesh']]['primitives']:
+        P = acc(J, b, pr['attributes']['POSITION'])
+        if 'skin' not in n:
+            M = world(J, i, par)
+            P = P @ M[:3, :3].T + M[:3, 3]
+        if any(s in nm for s in ('fire', 'flame', 'fluid', 'smoke', 'energy')):
+            continue
+        allp.append(P)
+        if 'eye' in nm and not any(
+            s in nm for s in NOT_EYE + ('pupil', 'iris', 'shine', 'glint', 'lash', 'brow', 'lid', 'socket')
+        ):
+            eyes.append((nm, P))
+
+
 def eyes_of(J, b):
     par = {c: i for i, n in enumerate(J.get('nodes', [])) for c in n.get('children', [])}
     eyes, allp = [], []
     for i, n in enumerate(J.get('nodes', [])):
-        if 'mesh' not in n:
-            continue
-        nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
-        for pr in J['meshes'][n['mesh']]['primitives']:
-            P = acc(J, b, pr['attributes']['POSITION'])
-            if 'skin' not in n:
-                M = world(J, i, par)
-                P = P @ M[:3, :3].T + M[:3, 3]
-            if any(s in nm for s in ('fire', 'flame', 'fluid', 'smoke', 'energy')):
-                continue
-            allp.append(P)
-            if 'eye' in nm and not any(
-                s in nm for s in NOT_EYE + ('pupil', 'iris', 'shine', 'glint', 'lash', 'brow', 'lid', 'socket')
-            ):
-                eyes.append((nm, P))
+        read_eye_node(J, allp, b, eyes, i, n, par)
     return eyes, np.concatenate(allp) if allp else np.zeros((0, 3))
 
 
@@ -113,6 +117,52 @@ def figure(im):
         fg = np.abs(rgb - bg).max(2) > 40
     fg = _fill_holes(fg)
     return rgb, fg
+
+
+def check_eye(em, fails, fg, lum, max_off, nm, out, ov, rgb):
+    rr, cc = np.nonzero(em)
+    r0, r1, c0, c1 = rr.min(), rr.max(), cc.min(), cc.max()
+    h, w = r1 - r0 + 1, c1 - c0 + 1
+    R0, R1, C0, C1 = max(0, r0 - h), min(fg.shape[0], r1 + h + 1), max(0, c0 - w), min(fg.shape[1], c1 + w + 1)
+    emw, fgw, lw = em[R0:R1, C0:C1], fg[R0:R1, C0:C1], lum[R0:R1, C0:C1]
+    ring = fgw & ~_dil(emw, max(2, int(0.3 * max(h, w))))
+    face = float(np.median(lw[ring])) if ring.any() else 128.0
+    rgbw = rgb[R0:R1, C0:C1]
+    fc = np.median(rgbw[ring], 0) if ring.any() else np.array([128.0, 128, 128])
+    dark = fgw & ((lw < min(70.0, 0.5 * face)) | (np.abs(rgbw - fc).max(2) > 90))
+    lab = _label(dark)
+    best = (0.0, 0, 0, 0)
+    st = max(1, max(h, w) // 20)
+    for dy in range(-int(0.6 * h), int(0.6 * h) + 1, st):
+        for dx in range(-int(0.6 * w), int(0.6 * w) + 1, st):
+            es = np.roll(np.roll(emw, dy, 0), dx, 1)
+            for lb in set(np.unique(lab[es])) - {0}:
+                sp = lab == lb
+                iou = float((sp & es).sum()) / float((sp | es).sum())
+                if iou > best[0]:
+                    best = (iou, dy, dx, lb)
+    if not best[3]:
+        out.append({'eye': nm, 'spot': 0})
+        return
+    iou, dy, dx, lb = best
+    sp = lab == lb
+    es = np.roll(np.roll(emw, dy, 0), dx, 1)
+    skin = np.abs(rgbw - fc).max(2) < 40
+    showing = float((sp & ~es).sum()) / float(sp.sum())
+    onskin = float((es & ~sp & skin).sum()) / float(es.sum())
+    r = {
+        'eye': nm,
+        'iou': round(iou, 2),
+        'spotShowing': round(showing, 2),
+        'eyeOnSkin': round(onskin, 2),
+        'slid_px': [int(dx), int(dy)],
+    }
+    out.append(r)
+    if showing > max_off or onskin > max_off:
+        fails.append(r)
+    sub = ov[R0:R1, C0:C1]
+    sub[sp] = 0.5 * sub[sp] + 0.5 * np.array([255, 0, 255])
+    sub[es & _dil(~es)] = [0, 255, 255]
 
 
 def check(glb, front, proj=None, max_off=0.15, png=None):
@@ -150,49 +200,7 @@ def check(glb, front, proj=None, max_off=0.15, png=None):
         em = _fill(hull, fg.shape)
         if em.sum() < 6:
             continue
-        rr, cc = np.nonzero(em)
-        r0, r1, c0, c1 = rr.min(), rr.max(), cc.min(), cc.max()
-        h, w = r1 - r0 + 1, c1 - c0 + 1
-        R0, R1, C0, C1 = max(0, r0 - h), min(fg.shape[0], r1 + h + 1), max(0, c0 - w), min(fg.shape[1], c1 + w + 1)
-        emw, fgw, lw = em[R0:R1, C0:C1], fg[R0:R1, C0:C1], lum[R0:R1, C0:C1]
-        ring = fgw & ~_dil(emw, max(2, int(0.3 * max(h, w))))
-        face = float(np.median(lw[ring])) if ring.any() else 128.0
-        rgbw = rgb[R0:R1, C0:C1]
-        fc = np.median(rgbw[ring], 0) if ring.any() else np.array([128.0, 128, 128])
-        dark = fgw & ((lw < min(70.0, 0.5 * face)) | (np.abs(rgbw - fc).max(2) > 90))
-        lab = _label(dark)
-        best = (0.0, 0, 0, 0)
-        st = max(1, max(h, w) // 20)
-        for dy in range(-int(0.6 * h), int(0.6 * h) + 1, st):
-            for dx in range(-int(0.6 * w), int(0.6 * w) + 1, st):
-                es = np.roll(np.roll(emw, dy, 0), dx, 1)
-                for lb in set(np.unique(lab[es])) - {0}:
-                    sp = lab == lb
-                    iou = float((sp & es).sum()) / float((sp | es).sum())
-                    if iou > best[0]:
-                        best = (iou, dy, dx, lb)
-        if not best[3]:
-            out.append({'eye': nm, 'spot': 0})
-            continue
-        iou, dy, dx, lb = best
-        sp = lab == lb
-        es = np.roll(np.roll(emw, dy, 0), dx, 1)
-        skin = np.abs(rgbw - fc).max(2) < 40
-        showing = float((sp & ~es).sum()) / float(sp.sum())
-        onskin = float((es & ~sp & skin).sum()) / float(es.sum())
-        r = {
-            'eye': nm,
-            'iou': round(iou, 2),
-            'spotShowing': round(showing, 2),
-            'eyeOnSkin': round(onskin, 2),
-            'slid_px': [int(dx), int(dy)],
-        }
-        out.append(r)
-        if showing > max_off or onskin > max_off:
-            fails.append(r)
-        sub = ov[R0:R1, C0:C1]
-        sub[sp] = 0.5 * sub[sp] + 0.5 * np.array([255, 0, 255])
-        sub[es & _dil(~es)] = [0, 255, 255]
+        check_eye(em, fails, fg, lum, max_off, nm, out, ov, rgb)
     if png:
         Image.fromarray(ov.astype(np.uint8)).save(png)
     return {'file': glb, 'eyes': len(out), 'measured': out, 'fails': fails}
@@ -208,6 +216,46 @@ def same_place(centres, radii):
         [j for j, d in enumerate(centres) if i == j or math.dist(c, d) < 0.5 * min(radii[i], radii[j])]
         for i, c in enumerate(centres)
     ]
+
+
+def match_spot(art, built, fails, left, max_off, r):
+    if not built.any() or not left:
+        r['spot'] = 0
+        return
+    size = max(np.ptp(np.nonzero(built)[0]), np.ptp(np.nonzero(built)[1])) + 1
+    best = (0.0, 0, 0, left[0])
+    st = max(1, size // 20)
+    for q in left:
+        for dy in range(-int(0.6 * size), int(0.6 * size) + 1, st):
+            for dx in range(-int(0.6 * size), int(0.6 * size) + 1, st):
+                b = np.roll(np.roll(built, dy, 0), dx, 1)
+                iou = float((art[q] & b).sum()) / float(max(1, (art[q] | b).sum()))
+                if iou > best[0]:
+                    best = (iou, dy, dx, q)
+    iou, dy, dx, q = best
+    if not iou:
+        r['spot'] = 0
+        return
+    left.remove(q)
+    b = np.roll(np.roll(built, dy, 0), dx, 1)
+    off = math.hypot(dx, dy) / size
+    r.update(
+        iou=round(iou, 2),
+        spotShowing=round(float((art[q] & ~b).sum()) / float(art[q].sum()), 2),
+        eyeOnSkin=round(float((b & ~art[q]).sum()) / float(b.sum()), 2),
+        off=round(off, 2),
+    )
+    r['why'] = [
+        w
+        for w, bad in (
+            ('leaves too much of the drawn eye uncovered', r['spotShowing'] > max_off),
+            ('reaches past the drawn eye', r['eyeOnSkin'] > max_off),
+            ('sits off the drawn eye', off > 0.3),
+        )
+        if bad
+    ]
+    if r['why']:
+        fails.append(r)
 
 
 def seen_check(seen, front, outline, proj=None, max_off=0.15, png=None):
@@ -246,43 +294,7 @@ def seen_check(seen, front, outline, proj=None, max_off=0.15, png=None):
         out.append(r)
         if len(over[i]) > 1:
             r['shares'] = [str(v['names'][j]) for j in over[i] if j != i]
-        if not built.any() or not left:
-            r['spot'] = 0
-            continue
-        size = max(np.ptp(np.nonzero(built)[0]), np.ptp(np.nonzero(built)[1])) + 1
-        best = (0.0, 0, 0, left[0])
-        st = max(1, size // 20)
-        for q in left:
-            for dy in range(-int(0.6 * size), int(0.6 * size) + 1, st):
-                for dx in range(-int(0.6 * size), int(0.6 * size) + 1, st):
-                    b = np.roll(np.roll(built, dy, 0), dx, 1)
-                    iou = float((art[q] & b).sum()) / float(max(1, (art[q] | b).sum()))
-                    if iou > best[0]:
-                        best = (iou, dy, dx, q)
-        iou, dy, dx, q = best
-        if not iou:
-            r['spot'] = 0
-            continue
-        left.remove(q)
-        b = np.roll(np.roll(built, dy, 0), dx, 1)
-        off = math.hypot(dx, dy) / size
-        r.update(
-            iou=round(iou, 2),
-            spotShowing=round(float((art[q] & ~b).sum()) / float(art[q].sum()), 2),
-            eyeOnSkin=round(float((b & ~art[q]).sum()) / float(b.sum()), 2),
-            off=round(off, 2),
-        )
-        r['why'] = [
-            w
-            for w, bad in (
-                ('leaves too much of the drawn eye uncovered', r['spotShowing'] > max_off),
-                ('reaches past the drawn eye', r['eyeOnSkin'] > max_off),
-                ('sits off the drawn eye', off > 0.3),
-            )
-            if bad
-        ]
-        if r['why']:
-            fails.append(r)
+        match_spot(art, built, fails, left, max_off, r)
     if png:
         Image.fromarray(np.stack([v['seen'] * 255, np.any(art, 0) * 255, v['seen'] * 0], 2).astype(np.uint8)).save(png)
     return {'file': seen, 'eyes': len(out), 'measured': out, 'fails': fails}

@@ -7,6 +7,11 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+BROW = 'brow.'
+CHEEK = 'cheek.'
+LIP_CORNER = 'lip_corner.'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src = argv[0]
 rest_ = argv[1:]
@@ -189,7 +194,7 @@ elif 'jaw' in EB:
     M['front'] = t_.copy()
     M['w'] = 0.25 * (t_ - h_).length
 for sd in ('L', 'R'):
-    cp_h, _ = over('lip_corner.' + sd)
+    cp_h, _ = over(LIP_CORNER + sd)
     if cp_h is not None:
         M[sd] = cp_h
         if 'front' in M:
@@ -241,36 +246,36 @@ for sd in ('L', 'R'):
         shell = shell * LID_SKIN
     add('lid_up.' + sd, 'head', C, C + n * r, shell * sm(h / (0.35 * r)), ['head'])
     add('lid_low.' + sd, 'head', C, C + n * r, shell * sm(-h / (0.35 * r)), ['head'])
-    bp, bR = over('brow.' + sd)
+    bp, bR = over(BROW + sd)
     if bp is None:
         bp = nearest_skin(C + ue * 1.5 * r + n * 0.6 * r)
         bR = 1.25 * r
     if bp is not None:
         hb = (P - np.array(C)) @ np.array(ue)
-        add('brow.' + sd, 'head', bp, bp + FW * r, ball(bp, bR) * sm((hb - 0.9 * r) / (0.4 * r)), ['head'])
+        add(BROW + sd, 'head', bp, bp + FW * r, ball(bp, bR) * sm((hb - 0.9 * r) / (0.4 * r)), ['head'])
     else:
-        missing.append('brow.' + sd)
+        missing.append(BROW + sd)
     cp_ = M.get(sd)
     if cp_ is not None:
         mw_ = M.get('w', 2.0 * r)
         add(
-            'lip_corner.' + sd,
+            LIP_CORNER + sd,
             'head',
             cp_,
             cp_ + FW * mw_ * 0.5,
             ball(cp_, max(0.6 * mw_, 1.5 * r)),
             ['head', 'jaw'],
         )
-        kp, kR = over('cheek.' + sd)
+        kp, kR = over(CHEEK + sd)
         if kp is None:
             m_ = (C + cp_) / 2
             out_ = Vector((1 if sd == 'L' else -1, 0, 0))
             kp = nearest_skin(m_ + out_ * 2 * r)
             kR = 0.45 * (C - cp_).length
         hk = (P - np.array(C)) @ np.array(ue)
-        add('cheek.' + sd, 'head', kp, kp + FW * r, ball(kp, kR) * sm((-hk - 0.7 * r) / (0.4 * r)), ['head'])
+        add(CHEEK + sd, 'head', kp, kp + FW * r, ball(kp, kR) * sm((-hk - 0.7 * r) / (0.4 * r)), ['head'])
     else:
-        missing += ['lip_corner.' + sd, 'cheek.' + sd]
+        missing += [LIP_CORNER + sd, CHEEK + sd]
 if 'front' in M:
     F_ = M['front']
     w_ = M['w']

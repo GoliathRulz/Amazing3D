@@ -28,16 +28,20 @@ import subprocess
 import sys
 import tempfile
 
+MODEL_IN = '{glb}'
+MODEL_OUT = '{out}'
+
+
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
 
 FIXES = {
     'hind': {
-        'run': [PY, 'tools/hindcheck.py', '{glb}'],
+        'run': [PY, 'tools/hindcheck.py', MODEL_IN],
         'fixes': [
             {
                 'when': 'separate piece',
-                'run': [PY, 'tools/limbjoin.py', '--', '{out}', '{in}', '--limbs', 'auto'],
+                'run': [PY, 'tools/limbjoin.py', '--', MODEL_OUT, '{in}', '--limbs', 'auto'],
                 'tries': [[], ['--band', '0.24', '--smooth', '80']],
                 'lesson': 'L1210',
                 'after': 'cut the PC and Phone versions again keeping the hip ring (lod.mjs --keep-join)',
@@ -46,11 +50,21 @@ FIXES = {
         ],
     },
     'legs': {
-        'run': [PY, 'tools/hindcheck.py', '{glb}', '--every'],
+        'run': [PY, 'tools/hindcheck.py', MODEL_IN, '--every'],
         'fixes': [
             {
                 'when': 'separate piece',
-                'run': [PY, 'tools/limbjoin.py', '--', '{out}', '{in}', '--limbs', 'auto', '--limb-bones', r'^leg\d+_'],
+                'run': [
+                    PY,
+                    'tools/limbjoin.py',
+                    '--',
+                    MODEL_OUT,
+                    '{in}',
+                    '--limbs',
+                    'auto',
+                    '--limb-bones',
+                    r'^leg\d+_',
+                ],
                 'tries': [[], ['--sink', '0.006'], ['--sink', '0.006', '--band', '0.10']],
                 'lesson': 'L1222',
                 'after': 'cut the PC and Phone versions again keeping each leg ring (lod.mjs --keep-join)',
@@ -59,18 +73,18 @@ FIXES = {
         ],
     },
     'holes': {
-        'run': [PY, 'tools/skinholes.py', '{glb}', '--skin', 'auto'],
+        'run': [PY, 'tools/skinholes.py', MODEL_IN, '--skin', 'auto'],
         'fixes': [
-            {'when': 'hole', 'run': ['node', 'tools/glbfix.mjs', '{in}', '{out}'], 'lesson': 'L242'},
+            {'when': 'hole', 'run': ['node', 'tools/glbfix.mjs', '{in}', MODEL_OUT], 'lesson': 'L242'},
             {'when': '', 'step': 'tools/holefill.py on the carve before paint', 'lesson': 'L1163'},
         ],
     },
     'loose': {
-        'run': [PY, 'tools/loosecheck.py', '--', '{glb}'],
+        'run': [PY, 'tools/loosecheck.py', '--', MODEL_IN],
         'fixes': [{'when': '', 'step': 'tools/dropbits.py on the carve after holefill', 'lesson': 'L1193'}],
     },
     'stretch': {
-        'run': [PY, 'tools/stretchcheck.py', '--', '{glb}'],
+        'run': [PY, 'tools/stretchcheck.py', '--', MODEL_IN],
         'fixes': [{'when': '', 'step': 'tools/handsolid.py on rigged.blend, then export again', 'lesson': 'L1186'}],
     },
 }
@@ -101,7 +115,7 @@ def run(cmd, timeout):
 
 def check(name, glb, timeout):
     """Run one check on a file; return (pass, n/a, fault or error, its words)."""
-    code, said = run([x.replace('{glb}', glb) for x in FIXES[name]['run']], timeout)
+    code, said = run([x.replace(MODEL_IN, glb) for x in FIXES[name]['run']], timeout)
     if code is None or 'Traceback (most recent call last)' in said:
         return 'error', said[-600:]
     return VERDICT.get(code, 'fault'), said[-600:]
@@ -120,7 +134,7 @@ def try_fix(name, fix, cur, passed, work, timeout):
 def try_once(name, cmd, cur, passed, work, timeout):
     """Apply one file fix; return the new file when its check passes and no passed check fails on it, else None."""
     new = os.path.join(work, '%s-%d.glb' % (name, len(os.listdir(work))))
-    code, said = run([x.replace('{in}', cur).replace('{out}', new) for x in cmd], timeout)
+    code, said = run([x.replace('{in}', cur).replace(MODEL_OUT, new) for x in cmd], timeout)
     if code != 0 or not os.path.isfile(new):
         return None, 'the fix did not run: ' + said[-300:]
     got, words = check(name, new, timeout)
@@ -132,15 +146,31 @@ def try_once(name, cmd, cur, passed, work, timeout):
     return new, 'fixed'
 
 
-def main():
-    """Check, fix what has a file fix, check again, write out.glb and the record; exit as the usage says."""
-    args = sys.argv[1:]
-    if len(args) < 2 or args[0].startswith('--'):
-        print(__doc__)
-        sys.exit(2)
-    src, out = os.path.abspath(args[0]), os.path.abspath(args[1])
-    if not os.path.isfile(src) or not src.lower().endswith('.glb'):
-        fail('no such .glb: ' + args[0])
+def fix_fault(cur, n, passed, row, said, timeout, work):
+    for fix in FIXES[n]['fixes']:
+        if fix['when'] not in said:
+            continue
+        if 'step' in fix:
+            row.update({'after': 'fault', 'fix': fix['step'], 'lesson': fix['lesson'], 'applied': False})
+            break
+        new, how = try_fix(n, fix, cur, passed, work, timeout)
+        row.update(
+            {
+                'fix': next(x for x in fix['run'] if x.endswith(('.py', '.mjs'))),
+                'lesson': fix['lesson'],
+                'result': how,
+            }
+        )
+        if new:
+            cur = new
+            row.update({'after': 'pass', 'applied': True})
+            if fix.get('after'):
+                row['then'] = fix['after']
+            break
+    return cur
+
+
+def repair_model(args, out, src):
     if os.path.realpath(src) == os.path.realpath(out):
         fail('the output must be a new file: the input is never written over')
     names = [x for x in opt(args, '--checks', ','.join(FIXES)).split(',') if x]
@@ -155,26 +185,7 @@ def main():
             got, said = check(n, cur, timeout)
             row = {'check': n, 'before': got, 'said': said.splitlines()[-4:]}
             if got == 'fault':
-                for fix in FIXES[n]['fixes']:
-                    if fix['when'] not in said:
-                        continue
-                    if 'step' in fix:
-                        row.update({'after': 'fault', 'fix': fix['step'], 'lesson': fix['lesson'], 'applied': False})
-                        break
-                    new, how = try_fix(n, fix, cur, passed, work, timeout)
-                    row.update(
-                        {
-                            'fix': next(x for x in fix['run'] if x.endswith(('.py', '.mjs'))),
-                            'lesson': fix['lesson'],
-                            'result': how,
-                        }
-                    )
-                    if new:
-                        cur = new
-                        row.update({'after': 'pass', 'applied': True})
-                        if fix.get('after'):
-                            row['then'] = fix['after']
-                        break
+                cur = fix_fault(cur, n, passed, row, said, timeout, work)
             row.setdefault('after', got)
             broke = broke or got == 'error'
             if row['after'] in ('pass', 'n/a'):
@@ -192,6 +203,18 @@ def main():
         )
     print('repair: %s (%s)' % ('clear' if not left else 'left: ' + ', '.join(r['check'] for r in left), record))
     sys.exit(1 if broke else 3 if left else 0)
+
+
+def main():
+    """Check, fix what has a file fix, check again, write out.glb and the record; exit as the usage says."""
+    args = sys.argv[1:]
+    if len(args) < 2 or args[0].startswith('--'):
+        print(__doc__)
+        sys.exit(2)
+    src, out = os.path.abspath(args[0]), os.path.abspath(args[1])
+    if not os.path.isfile(src) or not src.lower().endswith('.glb'):
+        fail('no such .glb: ' + args[0])
+    repair_model(args, out, src)
 
 
 if __name__ == '__main__':

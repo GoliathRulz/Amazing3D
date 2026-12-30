@@ -10,6 +10,9 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from PIL import Image
 
+COLOUR_FILE = 'color.jpg'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 spec_f, out = argv[0], argv[1]
 
@@ -52,7 +55,7 @@ BONES = {b['name'] for b in S['bones']}
 
 def lib_dir(lib):
     d = os.path.join(KIT, 'library', 'maps', lib, '1k')
-    if not os.path.exists(os.path.join(d, 'color.jpg')):
+    if not os.path.exists(os.path.join(d, COLOUR_FILE)):
         subprocess.run(
             [
                 sys.executable if 'python' in os.path.basename(sys.executable) else 'python3',
@@ -62,7 +65,7 @@ def lib_dir(lib):
             ],
             check=False,
         )
-        if not os.path.exists(os.path.join(d, 'color.jpg')):
+        if not os.path.exists(os.path.join(d, COLOUR_FILE)):
             subprocess.run(
                 [shutil.which('python3') or 'python3', os.path.join(KIT, 'tools', 'library.py'), 'fetch', lib],
                 check=True,
@@ -112,7 +115,7 @@ def make_mat(name, m):
         return mt
     d = lib_dir(m['lib'])
     sz = int(m.get('size', TEX))
-    c = np.asarray(Image.open(os.path.join(d, 'color.jpg')).convert('RGB').resize((sz, sz), Image.LANCZOS)).astype(
+    c = np.asarray(Image.open(os.path.join(d, COLOUR_FILE)).convert('RGB').resize((sz, sz), Image.LANCZOS)).astype(
         np.float32
     )
     mean = c.reshape(-1, 3).mean(0)
@@ -445,20 +448,7 @@ def b_tube(P):
     return bm
 
 
-def b_flag(P):
-    bm = bm_new()
-    w, h, nu, nv = P['w'], P['h'], 12, 10
-    sag = P.get('sag', 0.0)
-    t = P.get('t', 0.004)
-    V = {}
-    for side in (0, 1):
-        for i in range(nu + 1):
-            for j in range(nv + 1):
-                u, v = i / nu, j / nv
-                x = (u - 0.5) * w
-                z = -v * h
-                y = sag * math.sin(math.pi * u) * (0.4 + 0.6 * v) + (t / 2 if side else -t / 2)
-                V[side, i, j] = bm.verts.new((x, y, z))
+def close_flag(V, bm, nu, nv):
     for i in range(nu):
         for j in range(nv):
             q = (V[0, i, j], V[0, i + 1, j], V[0, i + 1, j + 1], V[0, i, j + 1])
@@ -478,14 +468,35 @@ def b_flag(P):
                 if i == 0
                 else (V[0, i, j], V[1, i, j], V[1, i, j + 1], V[0, i, j + 1])
             )
+
+
+def flag_uvs(P, f, h, uv, w):
+    for lo in f.loops:
+        co = lo.vert.co
+        u = co.x / w + 0.5
+        v = 1 + co.z / h
+        lo[uv].uv = (1 - u if P.get('mirror_back') and lo.vert.co.y > 0 else u, v)
+
+
+def b_flag(P):
+    bm = bm_new()
+    w, h, nu, nv = P['w'], P['h'], 12, 10
+    sag = P.get('sag', 0.0)
+    t = P.get('t', 0.004)
+    V = {}
+    for side in (0, 1):
+        for i in range(nu + 1):
+            for j in range(nv + 1):
+                u, v = i / nu, j / nv
+                x = (u - 0.5) * w
+                z = -v * h
+                y = sag * math.sin(math.pi * u) * (0.4 + 0.6 * v) + (t / 2 if side else -t / 2)
+                V[side, i, j] = bm.verts.new((x, y, z))
+    close_flag(V, bm, nu, nv)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     uv = bm.loops.layers.uv.new('UVMap')
     for f in bm.faces:
-        for lo in f.loops:
-            co = lo.vert.co
-            u = co.x / w + 0.5
-            v = 1 + co.z / h
-            lo[uv].uv = (1 - u if P.get('mirror_back') and lo.vert.co.y > 0 else u, v)
+        flag_uvs(P, f, h, uv, w)
     return bm
 
 

@@ -12,6 +12,9 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
 from formula import formula
 
+CARVE_FILE = 'carve.obj'
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
 ap.add_argument('out')
@@ -27,7 +30,7 @@ A = ap.parse_args()
 P = json.load(open(os.path.join(A.src, 'proj.json')))
 H = P['H']
 ART = dict(a_.split('=', 1) for a_ in A.art)
-m = trimesh.load(os.path.join(A.src, 'carve.obj'), process=False)
+m = trimesh.load(os.path.join(A.src, CARVE_FILE), process=False)
 Vo = m.vertices.copy()
 V = np.stack([Vo[:, 0], -Vo[:, 2], Vo[:, 1]], 1)
 F = m.faces
@@ -145,9 +148,9 @@ for nm in names:
     rep[nm]['after'] = layover(silhouette(V, k, c, right, art), art)
 os.makedirs(A.out, exist_ok=True)
 for f in os.listdir(A.src):
-    if f != 'carve.obj' and os.path.isfile(os.path.join(A.src, f)):
+    if f != CARVE_FILE and os.path.isfile(os.path.join(A.src, f)):
         shutil.copy2(os.path.join(A.src, f), os.path.join(A.out, f))
-trimesh.Trimesh(np.stack([V[:, 0], V[:, 2], -V[:, 1]], 1), F, process=False).export(os.path.join(A.out, 'carve.obj'))
+trimesh.Trimesh(np.stack([V[:, 0], V[:, 2], -V[:, 1]], 1), F, process=False).export(os.path.join(A.out, CARVE_FILE))
 json.dump(rep, open(os.path.join(A.out, 'outlinefit.json'), 'w'), indent=1)
 for nm in names:
     print(

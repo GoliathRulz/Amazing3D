@@ -52,6 +52,29 @@ def both_sides(rel):
     return [rel.replace('{s}', 'l'), rel.replace('{s}', 'r')] if '{s}' in rel else [rel]
 
 
+def add_build(add, base, g, heights, k, p, props):
+    for e, we in heights.items():
+        add('macrodetails/height/%s-%sheight' % (base, e), k * we)
+    for e, we in props.items():
+        add('macrodetails/proportions/%s-%sproportions' % (base, e), k * we)
+    if g == 'female':
+        for c_, wc in ends(p['breast_size']).items():
+            for f_, wf in ends(p['breast_firmness']).items():
+                add('breast/%s-%scup-%sfirmness' % (base, c_, f_), k * wc * wf)
+
+
+def add_mix(add, g, heights, muscle, p, props, weight, wg):
+    for a, wa in ages(p['age']).items():
+        for race, wr in p['race'].items():
+            add('macrodetails/%s-%s-%s' % (race, g, a), wr * wg * wa)
+        for m, wm in muscle.items():
+            for w_, ww in weight.items():
+                base = '%s-%s-%smuscle-%sweight' % (g, a, m, w_)
+                k = wg * wa * wm * ww
+                add('macrodetails/universal-' + base, k)
+                add_build(add, base, g, heights, k, p, props)
+
+
 class Body:
     """The base mesh and its targets, read from one CC0 data folder."""
 
@@ -135,22 +158,7 @@ class Body:
         heights = {'min': max(0.0, 1 - 2 * h), 'max': max(0.0, 2 * h - 1)}
         props = {'ideal': max(0.0, 2 * q - 1), 'uncommon': max(0.0, 1 - 2 * q)}
         for g, wg in genders.items():
-            for a, wa in ages(p['age']).items():
-                for race, wr in p['race'].items():
-                    add('macrodetails/%s-%s-%s' % (race, g, a), wr * wg * wa)
-                for m, wm in muscle.items():
-                    for w_, ww in weight.items():
-                        base = '%s-%s-%smuscle-%sweight' % (g, a, m, w_)
-                        k = wg * wa * wm * ww
-                        add('macrodetails/universal-' + base, k)
-                        for e, we in heights.items():
-                            add('macrodetails/height/%s-%sheight' % (base, e), k * we)
-                        for e, we in props.items():
-                            add('macrodetails/proportions/%s-%sproportions' % (base, e), k * we)
-                        if g == 'female':
-                            for c_, wc in ends(p['breast_size']).items():
-                                for f_, wf in ends(p['breast_firmness']).items():
-                                    add('breast/%s-%scup-%sfirmness' % (base, c_, f_), k * wc * wf)
+            add_mix(add, g, heights, muscle, p, props, weight, wg)
         for rel, w in p['detail'].items():
             for r in both_sides(rel):
                 add(r, w)

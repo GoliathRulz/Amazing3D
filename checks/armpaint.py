@@ -114,6 +114,85 @@ def group(names, keys):
     return np.array([any(k in n.lower() for k in keys) for n in names])
 
 
+def trunk_band_flags(H, above, allref, bd, lo, m, reach, spare):
+    col, cen = m['col'], m['cen']
+    band = ((cen[:, 1] - lo[1]) / max(H, 1e-6) * 25).astype(int)
+    flag = np.zeros(len(col), bool)
+    if reach:
+        top, bottom = reach
+        bd = bd & (cen[:, 1] < top) & (cen[:, 1] > bottom)
+    for bb in np.unique(band[bd]):
+        sel = bd & (np.abs(band - bb) <= 1)
+        x0 = np.median(cen[sel, 0])
+        half = max(np.percentile(np.abs(cen[sel, 0] - x0), 95), 1e-6)
+        mid = sel & (np.abs(cen[:, 0] - x0) < 0.3 * half)
+        if mid.sum() < 6:
+            continue
+        zc = np.median(cen[mid, 2])
+        gar = [np.median(col[mid & (cen[:, 2] >= zc)], 0), np.median(col[mid & (cen[:, 2] < zc)], 0)]
+        gar = [g for g in gar if np.all(np.isfinite(g))]
+        ref = allref[np.min([np.linalg.norm(allref - g, axis=1) for g in gar], 0) > 60]
+        if not len(ref):
+            continue
+        zf, zb = np.percentile(cen[mid, 2], 98), np.percentile(cen[mid, 2], 2)
+        pad = 0.15 * (zf - zb)
+        side = (
+            (band == bb) & bd & (np.abs(cen[:, 0] - x0) > 0.55 * half) & (cen[:, 2] < zf + pad) & (cen[:, 2] > zb - pad)
+        )
+        dg = np.min([np.linalg.norm(col - g, axis=1) for g in gar], 0)
+        ds = np.min(np.linalg.norm(col[:, None, :] - ref[None], axis=2), 1)
+        flag |= side & (dg > 60) & (ds < 45) & (ds < 0.5 * dg)
+    if above is not None:
+        flag &= cen[:, 1] > lo[1] + above * H
+    for sp in spare or []:
+        flag &= np.linalg.norm(cen - np.array(sp[:3]), axis=1) > sp[3]
+    return bd, flag
+
+
+def read_painted_part(b, j, meshes, nd):
+    if 'mesh' not in nd or 'skin' not in nd:
+        return
+    names = [j['nodes'][x].get('name', '') for x in j['skins'][nd['skin']]['joints']]
+    for _pi, pr in enumerate(j['meshes'][nd['mesh']]['primitives']):
+        at = pr['attributes']
+        if 'TEXCOORD_0' not in at or 'JOINTS_0' not in at or pr.get('material') is None:
+            continue
+        imi, img = image_of(j, b, pr['material'])
+        if img is None:
+            continue
+        P = acc(j, b, at['POSITION']).astype(float)
+        UV = acc(j, b, at['TEXCOORD_0']).astype(float)
+        J = acc(j, b, at['JOINTS_0']).astype(int)
+        W = acc(j, b, at['WEIGHTS_0']).astype(float)
+        T = acc(j, b, pr['indices']).reshape(-1, 3) if 'indices' in pr else np.arange(len(P)).reshape(-1, 3)
+        part = lambda keys: (W * group(names, keys)[J]).sum(1) / np.maximum(W.sum(1), 1e-9)
+        arm, head = part(ARM), part(HEAD)
+        px = np.array(img)
+        h, w = px.shape[:2]
+        c = UV[T].mean(1)
+        col = px[
+            np.clip((c[:, 1] % 1) * (h - 1), 0, h - 1).astype(int),
+            np.clip((c[:, 0] % 1) * (w - 1), 0, w - 1).astype(int),
+        ].astype(float)
+        cen = P[T].mean(1)
+        area = 0.5 * np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
+        tail = part(('tail',))
+        meshes.append(
+            dict(
+                node=nd.get('name'),
+                imi=imi,
+                img=img,
+                T=T,
+                UV=UV,
+                col=col,
+                cen=cen,
+                area=area,
+                body=(arm[T].max(1) < 0.3) & (head[T].max(1) < 0.3) & (tail[T].max(1) < 0.3),
+                limb=(arm[T].max(1) > 0.5) | (head[T].min(1) > 0.6),
+            )
+        )
+
+
 def scan(path, share_max=0.004, above=None, spare=None):
     """Find skin-coloured patches on each skinned mesh's clothed trunk: returns the report and what the fix needs."""
     j, b = load(path)
@@ -121,47 +200,7 @@ def scan(path, share_max=0.004, above=None, spare=None):
     work = []
     meshes = []
     for _ni, nd in enumerate(j.get('nodes', [])):
-        if 'mesh' not in nd or 'skin' not in nd:
-            continue
-        names = [j['nodes'][x].get('name', '') for x in j['skins'][nd['skin']]['joints']]
-        for _pi, pr in enumerate(j['meshes'][nd['mesh']]['primitives']):
-            at = pr['attributes']
-            if 'TEXCOORD_0' not in at or 'JOINTS_0' not in at or pr.get('material') is None:
-                continue
-            imi, img = image_of(j, b, pr['material'])
-            if img is None:
-                continue
-            P = acc(j, b, at['POSITION']).astype(float)
-            UV = acc(j, b, at['TEXCOORD_0']).astype(float)
-            J = acc(j, b, at['JOINTS_0']).astype(int)
-            W = acc(j, b, at['WEIGHTS_0']).astype(float)
-            T = acc(j, b, pr['indices']).reshape(-1, 3) if 'indices' in pr else np.arange(len(P)).reshape(-1, 3)
-            part = lambda keys: (W * group(names, keys)[J]).sum(1) / np.maximum(W.sum(1), 1e-9)
-            arm, head = part(ARM), part(HEAD)
-            px = np.array(img)
-            h, w = px.shape[:2]
-            c = UV[T].mean(1)
-            col = px[
-                np.clip((c[:, 1] % 1) * (h - 1), 0, h - 1).astype(int),
-                np.clip((c[:, 0] % 1) * (w - 1), 0, w - 1).astype(int),
-            ].astype(float)
-            cen = P[T].mean(1)
-            area = 0.5 * np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
-            tail = part(('tail',))
-            meshes.append(
-                dict(
-                    node=nd.get('name'),
-                    imi=imi,
-                    img=img,
-                    T=T,
-                    UV=UV,
-                    col=col,
-                    cen=cen,
-                    area=area,
-                    body=(arm[T].max(1) < 0.3) & (head[T].max(1) < 0.3) & (tail[T].max(1) < 0.3),
-                    limb=(arm[T].max(1) > 0.5) | (head[T].min(1) > 0.6),
-                )
-            )
+        read_painted_part(b, j, meshes, nd)
     if not meshes:
         rep['fails'].append('no skinned, textured mesh with arm bones: nothing could be judged')
         return rep, None
@@ -179,41 +218,7 @@ def scan(path, share_max=0.004, above=None, spare=None):
         bd = m['body']
         if bd.sum() < 50:
             continue
-        col, cen = m['col'], m['cen']
-        band = ((cen[:, 1] - lo[1]) / max(H, 1e-6) * 25).astype(int)
-        flag = np.zeros(len(col), bool)
-        if reach:
-            top, bottom = reach
-            bd = bd & (cen[:, 1] < top) & (cen[:, 1] > bottom)
-        for bb in np.unique(band[bd]):
-            sel = bd & (np.abs(band - bb) <= 1)
-            x0 = np.median(cen[sel, 0])
-            half = max(np.percentile(np.abs(cen[sel, 0] - x0), 95), 1e-6)
-            mid = sel & (np.abs(cen[:, 0] - x0) < 0.3 * half)
-            if mid.sum() < 6:
-                continue
-            zc = np.median(cen[mid, 2])
-            gar = [np.median(col[mid & (cen[:, 2] >= zc)], 0), np.median(col[mid & (cen[:, 2] < zc)], 0)]
-            gar = [g for g in gar if np.all(np.isfinite(g))]
-            ref = allref[np.min([np.linalg.norm(allref - g, axis=1) for g in gar], 0) > 60]
-            if not len(ref):
-                continue
-            zf, zb = np.percentile(cen[mid, 2], 98), np.percentile(cen[mid, 2], 2)
-            pad = 0.15 * (zf - zb)
-            side = (
-                (band == bb)
-                & bd
-                & (np.abs(cen[:, 0] - x0) > 0.55 * half)
-                & (cen[:, 2] < zf + pad)
-                & (cen[:, 2] > zb - pad)
-            )
-            dg = np.min([np.linalg.norm(col - g, axis=1) for g in gar], 0)
-            ds = np.min(np.linalg.norm(col[:, None, :] - ref[None], axis=2), 1)
-            flag |= side & (dg > 60) & (ds < 45) & (ds < 0.5 * dg)
-        if above is not None:
-            flag &= cen[:, 1] > lo[1] + above * H
-        for sp in spare or []:
-            flag &= np.linalg.norm(cen - np.array(sp[:3]), axis=1) > sp[3]
+        bd, flag = trunk_band_flags(H, above, allref, bd, lo, m, reach, spare)
         flag = keep_patches(flag, m['T'], 12)
         a = float(m['area'][flag].sum()) / float(max(m['area'][bd].sum(), 1e-9))
         rep['meshes'].append(
@@ -454,19 +459,7 @@ def self_test():
     print('armpaint: self-test passes')
 
 
-def main(a):
-    """Check one model, optionally fix it, and return the exit code."""
-
-    def opt(k):
-        """Return the value after an option, or None."""
-        return a[a.index(k) + 1] if k in a else None
-
-    if '--self-test' in a:
-        self_test()
-        return 0
-    spare = [[float(v) for v in a[i + 1].split(',')] for i, x in enumerate(a) if x == '--spare']
-    rep, w = scan(a[0], float(opt('--share') or 0.004), float(opt('--above')) if opt('--above') else None, spare)
-    rep['spare'] = spare or None
+def write_outputs(a, opt, rep, w):
     rep['above'] = float(opt('--above')) if opt('--above') else None
     if opt('--png') and w and w[2]:
         marks(w[2], opt('--png'))
@@ -485,6 +478,22 @@ def main(a):
             + ' '
             + json.dumps(rep['meshes'])
         )
+
+
+def main(a):
+    """Check one model, optionally fix it, and return the exit code."""
+
+    def opt(k):
+        """Return the value after an option, or None."""
+        return a[a.index(k) + 1] if k in a else None
+
+    if '--self-test' in a:
+        self_test()
+        return 0
+    spare = [[float(v) for v in a[i + 1].split(',')] for i, x in enumerate(a) if x == '--spare']
+    rep, w = scan(a[0], float(opt('--share') or 0.004), float(opt('--above')) if opt('--above') else None, spare)
+    rep['spare'] = spare or None
+    write_outputs(a, opt, rep, w)
     return 1 if rep['fails'] and not ('--looked' in a and '--record' in a) else 0
 
 

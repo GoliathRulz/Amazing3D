@@ -6,13 +6,16 @@ the art's profile by the marked profile points, scores it, keeps the best and ha
     python3 tools/facetune.py <spec.json> <built.blend> <art_side.png> <side_marks.json> <fit.json> <out_dir>
         --box x0,y0,x1,y1 --facing left|right [--tag right] [--yaw 90] [--hair mask.png] [--pose pose.json]
         [--start start.json] [--step 0.4] [--rounds 8] [--size 768] [--samples 16] [--light] [--python python3]
+        [--front art,marks,seg --mp python --landmarker task] [--quarter art,marks,seg,yaw ... --segmenter tflite]
 
 spec.json is the spec the head was built from (its "tune:" keys are the dials); art_side.png is the art's profile, cut out (clear round the figure); side_marks.json is {"pts": {"4": [x, y], ...}}
 (its profile points by MediaPipe number, in that picture's pixels, as for tools/facefit.py); fit.json is
 tools/facefit.py's answer (its "idx" ties each face point to a body vertex); --box is the face on the art (fractions)
 and --facing the way its nose points. --light adds the three light dials of rig/tunerender.py (and, with --front, the
 front render's own three), set first to the art's light and shade and then held while the shape is tuned (L1379); --python runs Blender's Python (a python with the bpy module); --start begins from an
-earlier answer's dials.
+earlier answer's dials. Each --quarter (L1431) renders every set at that turn too and scores its parts and far
+outline bands (tools/quartercheck.py, its points and classes read by tools/mpbatch.py): a set's score is the lowest
+of its views', and each view's parts count in its value, so a side bought with a three-quarter cheek is refused.
 Flow: start from --start (or no dials), then round by round. Scoring: tools/facelike.py --view side --skin-only --side-marks (features and profile points) is the score; the
 outline must pass tools/faceshape.py --view side --tol 0.05 and every profile point must sit within POINT_LIMIT of the
 art's, or the set is refused whatever its score; a refused set costs more the farther past the limit it lies, so a
@@ -27,7 +30,8 @@ LEARN_RUNS tunes, a new one starts from the median of the dials most earlier tun
 here), and its rounds try the LEARN_TOP dials that earned most, every EXPLORE_EVERY-th round and any round they find
 nothing trying every dial, so a face unlike the others is still found.
 Works with: rig/tunerender.py (the renders), tools/facefit.py (the fit and its face points), tools/facelike.py and
-tools/faceshape.py (the checks), rig/human.py (builds the head with its dials).
+tools/faceshape.py (the checks), rig/human.py (builds the head with its dials), tools/quartercheck.py and
+tools/mpbatch.py (the three-quarter views).
 """
 
 import argparse
@@ -44,19 +48,34 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation, binary_erosion, binary_fill_holes, binary_opening, label
 
+SETS_FILE = '/sets.json'
+EYE_PLACE = 'eye place'
+FRONT_ONLY = 'front:'
+LIGHT = 'light:'
+LIGHT_FILL = 'light:fill'
+LIGHT_TILT = 'light:tilt'
+LIGHT_YAW = 'light:yaw'
+SIDE_ONLY = 'side:'
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
+TUNERENDER = os.path.join(RIG, 'tunerender.py')
+Q_MARKS, Q_SEG = '/marks.json', '/seg.npz'
+sys.path.insert(0, HERE)
+import quartercheck
+
 POINT_LIMIT = 0.04
 PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
 KEEP_WEIGHT = 3.0
-SIDE_PARTS = ('likeness', 'eye', 'eye place', 'nose', 'bridge', 'lips', 'mouth corner', 'lip fold', 'chin', 'throat')
+SIDE_PARTS = ('likeness', 'eye', EYE_PLACE, 'nose', 'bridge', 'lips', 'mouth corner', 'lip fold', 'chin', 'throat')
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
-LIGHTS = ['light:yaw', 'light:tilt', 'light:fill']
-LIGHT0 = {'light:yaw': 0.333, 'light:tilt': 0.714, 'light:fill': 0.2}
+LIGHTS = [LIGHT_YAW, LIGHT_TILT, LIGHT_FILL]
+LIGHT0 = {LIGHT_YAW: 0.333, LIGHT_TILT: 0.714, LIGHT_FILL: 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SIDE_GAZE = ['side:gaze-in']
 EYE_DIALS = ['eye:forward']
@@ -73,7 +92,7 @@ FINE_DIALS = {
 LIGHT_ROUNDS = 4
 LIGHT_YAWS, LIGHT_FILLS = (0.0, 0.25, 0.5, 0.75, 1.0), (0.2, 0.6, 1.0)
 LIGHT_TILTS = (0.714, 0.4)
-LIGHT_BLIND = ('eye', 'eye place')
+LIGHT_BLIND = ('eye', EYE_PLACE)
 TONE_GRID, TONE_CELL = 4, 200
 LEARN_RUNS = 3
 LEARN_TOP = 24
@@ -104,6 +123,15 @@ def parse(argv):
     p.add_argument(
         '--front', help='art.png,art_marks.json,seg.npz: also score a front render, the value the lower of both'
     )
+    p.add_argument(
+        '--quarter',
+        action='append',
+        default=[],
+        help='art.png,art_marks.json,art_seg.npz,yaw: also score a three-quarter render at that turn (L1431); repeatable',
+    )
+    p.add_argument(
+        '--segmenter', help='selfie_multiclass_256x256.tflite, for the three-quarter renders (with --quarter)'
+    )
     p.add_argument('--mp', help='a python with mediapipe, for tools/mpmarks.py on each front render (with --front)')
     p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpmarks.py (with --front)')
     p.add_argument('--bar', type=float, default=0.95, help='the fit level every part is tuned toward (L1370)')
@@ -130,7 +158,7 @@ def learned(store, dials):
     seed = {}
     for k in dials:
         vals = sorted(r['dials'][k] for r in rows if k in r['dials'])
-        if rows and len(vals) >= SEED_SHARE * len(rows) and not k.startswith(('light:', 'front:', 'side:')):
+        if rows and len(vals) >= SEED_SHARE * len(rows) and not k.startswith((LIGHT, FRONT_ONLY, SIDE_ONLY)):
             seed[k] = vals[len(vals) // 2]
     return len(rows), gain, seed
 
@@ -146,7 +174,7 @@ def remember(store, a, log):
     with open(a.art, 'rb') as f:
         tag = hashlib.sha256(f.read()).hexdigest()[:12]
     row = {'run': tag, 'start': log[0]['score'], 'end': log[-1]['score'], 'dials': {}, 'gains': gains}
-    row['dials'] = {k: v for k, v in log[-1]['x'].items() if not k.startswith(('light:', 'front:', 'side:')) and v}
+    row['dials'] = {k: v for k, v in log[-1]['x'].items() if not k.startswith((LIGHT, FRONT_ONLY, SIDE_ONLY)) and v}
     with open(store, 'a', encoding='utf-8') as f:
         f.write(json.dumps(row) + '\n')
 
@@ -325,6 +353,23 @@ def bridge_bend(A, M, pts, facing, h):
     return round(max(0.0, 1 - BRIDGE_K * float(np.percentile(np.abs(left), BRIDGE_CUT)) / h), 3)
 
 
+def row_gaps(A, M, facing, gaps, k0, pts, y1):
+    for y in range(int(pts[k0][1]), min(y1, A.shape[0] - 1) + 1):
+        xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
+        if len(xa) and len(xm):
+            gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
+
+
+def score_spans(A, M, facing, h, out, pts, spans):
+    for name, k0, k1, under in spans:
+        if k0 not in pts or (k1 and k1 not in pts):
+            continue
+        gaps = []
+        y1 = int(pts[k1 or k0][1] + under * h)
+        row_gaps(A, M, facing, gaps, k0, pts, y1)
+        out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+
+
 def profile_parts(art, mod, pts, facing, mpts=None):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
@@ -337,16 +382,7 @@ def profile_parts(art, mod, pts, facing, mpts=None):
     if '17' in pts and '152' in pts:
         spans.append(('lip fold', '17', None, (pts['152'][1] - pts['17'][1]) / 2 / h))
         spans.append(('throat', '152', None, THROAT))
-    for name, k0, k1, under in spans:
-        if k0 not in pts or (k1 and k1 not in pts):
-            continue
-        gaps = []
-        y1 = int(pts[k1 or k0][1] + under * h)
-        for y in range(int(pts[k0][1]), min(y1, A.shape[0] - 1) + 1):
-            xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
-            if len(xa) and len(xm):
-                gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
-        out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
+    score_spans(A, M, facing, h, out, pts, spans)
     if (
         mpts and '61' in pts and '61' in mpts
     ):
@@ -361,9 +397,9 @@ def profile_parts(art, mod, pts, facing, mpts=None):
             hm, lm = em[1] - em[0] + 1, abs(em[3] - em[2]) + 1
             out['eye'] = round(max(0.0, 1 - (abs(hm - ha) / ha + abs(lm - la) / la) / 2), 3)
             off = np.mean([abs((em[0] + em[1]) - (ea[0] + ea[1])) / 2, abs((em[2] + em[3]) - (ea[2] + ea[3])) / 2])
-            out['eye place'] = round(max(0.0, 1 - PROFILE_K * float(off) / h), 3)
+            out[EYE_PLACE] = round(max(0.0, 1 - PROFILE_K * float(off) / h), 3)
         else:
-            out['eye'] = out['eye place'] = 0.0
+            out['eye'] = out[EYE_PLACE] = 0.0
     return out
 
 
@@ -478,48 +514,120 @@ def shortfall(parts, bar, kept=()):
     return sum((KEEP_WEIGHT if k in kept else 1.0) * max(0.0, bar - v) for k, v in parts.items())
 
 
+def weigh_light(a, r, skin):
+    if a.tone:
+        r['value'] += -r.get('tone', 1.0) - (max(0.0, a.bar - skin) if a.front else 0.0)
+
+
+QUARTER_ART = {}
+
+
+def quarter_renders(a, sets, work, env):
+    """Each set rendered at each --quarter turn (one Blender run a view, the set's view:yaw), then every render's
+    points and classes read in one MediaPipe run (tools/mpbatch.py). Returns each view's work folder."""
+    dirs, items = [], []
+    for j, q in enumerate(a.quarter):
+        qw = os.path.join(work, 'q%d' % j)
+        os.makedirs(qw)
+        with open(os.path.join(qw, 'sets.json'), 'w', encoding='utf-8') as fo:
+            json.dump([{**s, 'view:yaw': float(q.split(',')[3])} for s in sets], fo)
+        cmd = [a.python, TUNERENDER, '--', a.blend, qw, str(a.size), 'quarter', '0']
+        subprocess.run(cmd + [os.path.join(qw, 'sets.json')], env=env, capture_output=True, check=False)
+        dirs.append(qw)
+        for i in range(len(sets)):
+            d = os.path.join(qw, str(i))
+            items.append({'pic': d + '/quarter.png', 'marks': d + Q_MARKS, 'seg': d + Q_SEG})
+    items = [it for it in items if os.path.exists(it['pic'])]
+    if items:
+        with open(os.path.join(work, 'quarters.json'), 'w', encoding='utf-8') as fo:
+            json.dump(items, fo)
+        cmd = [a.mp, os.path.join(HERE, 'mpbatch.py'), os.path.join(work, 'quarters.json')]
+        cmd += ['--landmarker', a.landmarker, '--segmenter', a.segmenter]
+        subprocess.run(cmd, capture_output=True, check=False)
+    return dirs
+
+
+def quarter_art(q):
+    """A three-quarter art's points and classes, read once a tune."""
+    art, marks, seg = q.split(',')[:3]
+    if art not in QUARTER_ART:
+        QUARTER_ART[art] = (np.array(json.load(open(marks))['pts'], float), np.squeeze(np.load(seg)['cat']))
+    return QUARTER_ART[art]
+
+
+def quarter_score(a, dirs, i):
+    """One set's three-quarter parts and outline bands (tools/quartercheck.py at each view's fixed turn), named
+    "3/4 <view> <part>"; a view whose render has no face points or classes scores 0."""
+    out = {}
+    for j, q in enumerate(a.quarter):
+        A, acat = quarter_art(q)
+        d = os.path.join(dirs[j], str(i))
+        if not (os.path.exists(d + Q_MARKS) and os.path.exists(d + Q_SEG)):
+            out['3/4 %d' % j] = 0.0
+            continue
+        Rp = np.array(json.load(open(d + Q_MARKS))['pts'], float)
+        fit = quartercheck.steady_miss(A, Rp)[1]
+        res = quartercheck.measure(A, acat, Rp, np.squeeze(np.load(d + Q_SEG)['cat']), fit)[0]
+        out.update({'3/4 %d %s' % (j, k): v for k, v in res.items()})
+    return out
+
+
+def hold_quarters(a, r, held, qdirs, i):
+    """Each three-quarter view's parts held with the set's others (L1431): the set's score is its views' lowest."""
+    qp = quarter_score(a, qdirs, i)
+    r['quarter'] = min(qp.values()) if qp else 0.0
+    r['score'] = min(r['score'], r['quarter'])
+    held.update(qp or {'3/4': 0.0})
+
+
 def render(a, sets, work, idx, art, pts):
     """Renders every set of dials in one Blender run and scores each. A set's value is less the more its parts fall
     short of the bar, all told (L1370), and a refused set's is lower still. With --front each set is rendered from the
     front too: its score is the lower of the side's and the front's, and the front's parts count in its value."""
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    json.dump(sets, open(work + '/sets.json', 'w'))
+    json.dump(sets, open(work + SETS_FILE, 'w'))
     env = dict(os.environ, SAMPLES=str(a.samples), **({'POSE': a.pose} if a.pose else {}))
-    cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, work, str(a.size), a.tag, str(a.yaw)]
-    subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True, check=False)
+    cmd = [a.python, TUNERENDER, '--', a.blend, work, str(a.size), a.tag, str(a.yaw)]
+    subprocess.run(cmd + [work + SETS_FILE], env=env, capture_output=True, check=False)
     if a.front:
         fwork = os.path.join(work, 'front')
-        cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, fwork, str(a.size), 'front', '0']
-        subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True, check=False)
-    out = []
-    for i in range(len(sets)):
-        r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
-        held = {k: r[k] for k in SIDE_PARTS if k in r} or {'side': r['score']}
-        if a.tone:
-            held = {k: v for k, v in held.items() if k not in LIGHT_BLIND} or {'side': r['score']}
-        skin = 0.0
-        if a.front:
-            r['side'] = r['score']
-            fp = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
-            skin = fp.pop('skin colour', 0.0)
-            r['front'] = min(fp.values()) if fp else 0.0
-            r['score'] = min(r['side'], r['front'])
-            held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
-        r['parts'] = {k: round(v, 4) for k, v in held.items()}
-        r['short'] = round(shortfall(held, a.bar, a.kept), 4)
-        r['passing'] = sorted(k for k, v in held.items() if v >= a.bar)
-        r['refused'] = refused(r)
-        r['value'] = -r['short'] - r['refused']
-        if a.tone:
-            r['value'] += -r.get('tone', 1.0) - (max(0.0, a.bar - skin) if a.front else 0.0)
-        out.append(r)
-    return out
+        cmd = [a.python, TUNERENDER, '--', a.blend, fwork, str(a.size), 'front', '0']
+        subprocess.run(cmd + [work + SETS_FILE], env=env, capture_output=True, check=False)
+    qdirs = quarter_renders(a, sets, work, env) if a.quarter else []
+    fwork = os.path.join(work, 'front')
+    return [score_set(a, i, work, fwork, qdirs, (idx, art, pts)) for i in range(len(sets))]
+
+
+def score_set(a, i, work, fwork, qdirs, side):
+    """One rendered set's score: the side's parts, the front's and each three-quarter view's held together; its value
+    is less the more they fall short of the bar, all told, and a refused set's is lower still."""
+    r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), *side)
+    held = {k: r[k] for k in SIDE_PARTS if k in r} or {'side': r['score']}
+    if a.tone:
+        held = {k: v for k, v in held.items() if k not in LIGHT_BLIND} or {'side': r['score']}
+    skin = 0.0
+    if a.front:
+        r['side'] = r['score']
+        fp = front_score(a, os.path.join(fwork, str(i)), os.path.join(work, 's%d' % i))
+        skin = fp.pop('skin colour', 0.0)
+        r['front'] = min(fp.values()) if fp else 0.0
+        r['score'] = min(r['side'], r['front'])
+        held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
+    if a.quarter:
+        hold_quarters(a, r, held, qdirs, i)
+    r['parts'] = {k: round(v, 4) for k, v in held.items()}
+    r['short'] = round(shortfall(held, a.bar, a.kept), 4)
+    r['passing'] = sorted(k for k, v in held.items() if v >= a.bar)
+    r['refused'] = refused(r)
+    r['value'] = -r['short'] - r['refused']
+    weigh_light(a, r, skin)
+    return r
 
 
 def light_text(x):
     """The light dials' values, for the log line."""
-    return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith(('light:', 'front:', 'side:')))
+    return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith((LIGHT, FRONT_ONLY, SIDE_ONLY)))
 
 
 def trades_away(r, best):
@@ -529,26 +637,13 @@ def trades_away(r, best):
     return drop > PART_DROP and r['value'] - best['value'] < TRADE_GAIN
 
 
-def step_round(a, x, best, step, dials, work, idx, art, pts):
-    """One round: every one-dial step either way (half steps too on a moved dial), then the best three together;
-    returns the new dials and best."""
-    sets = []
-    for k in dials:
-        f = FINE_DIALS.get(k, 1.0)
-        tries = (step * f, -step * f) + ((step * f * HALF, -step * f * HALF) if x.get(k, 0) else ())
-        for s in tries:
-            v = round(x.get(k, 0) + s, 3)
-            o = other_end(k)
-            if s > 0 and any(w in k for w in LIDS) and x.get(k, 0) + s > LID_CAP + 1e-6:
-                continue
-            if s > 0 and o and x.get(o, 0) > 0:
-                c = one_end({**x, k: v})
-            elif 0 <= v <= 1 and v != x.get(k, 0):
-                c = {**x, k: v}
-            else:
-                continue
-            if c != x and c not in sets:
-                sets.append(c)
+def note_moves(c, moved, x):
+    for k, v in c.items():
+        if x.get(k) != v and k not in moved:
+            moved[k] = v
+
+
+def best_of_round(a, art, best, idx, pts, sets, work, x):
     res = render(a, sets, work, idx, art, pts)
     top = [
         q
@@ -559,9 +654,7 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
         return x, best, False
     moved = {}
     for _, c in top[:3]:
-        for k, v in c.items():
-            if x.get(k) != v and k not in moved:
-                moved[k] = v
+        note_moves(c, moved, x)
     if len(moved) > 1:
         both = one_end({**x, **moved})
         rb = render(a, [both], work, idx, art, pts)[0]
@@ -570,26 +663,153 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
     return top[0][1], top[0][0], True
 
 
-def main(argv):
-    """Runs the search and writes its answers."""
-    a = parse(argv)
-    held_fit = json.load(open(a.laid)) if a.laid else None
-    a.tone, a.kept, a.laid = False, (), None
-    if held_fit:
-        a.laid = (held_fit['scale'], held_fit['turn'], np.array(held_fit['model']), np.array(held_fit['art']))
-    for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()):
-        if not os.path.exists(f):
-            print('facetune: no file %s' % f)
-            return 1
-    os.makedirs(a.out, exist_ok=True)
-    idx = json.load(open(a.fit))['idx']
-    art = Image.open(a.art).convert('RGBA')
-    mk = json.load(open(a.marks))
-    pts = {**mk['pts'], **mk.get('extra', {})}
+def dial_steps(k, sets, step, x):
+    f = FINE_DIALS.get(k, 1.0)
+    tries = (step * f, -step * f) + ((step * f * HALF, -step * f * HALF) if x.get(k, 0) else ())
+    for s in tries:
+        v = round(x.get(k, 0) + s, 3)
+        o = other_end(k)
+        if s > 0 and any(w in k for w in LIDS) and x.get(k, 0) + s > LID_CAP + 1e-6:
+            continue
+        if s > 0 and o and x.get(o, 0) > 0:
+            c = one_end({**x, k: v})
+        elif 0 <= v <= 1 and v != x.get(k, 0):
+            c = {**x, k: v}
+        else:
+            continue
+        if c != x and c not in sets:
+            sets.append(c)
+
+
+def step_round(a, x, best, step, dials, work, idx, art, pts):
+    """One round: every one-dial step either way (half steps too on a moved dial), then the best three together;
+    returns the new dials and best."""
+    sets = []
+    for k in dials:
+        dial_steps(k, sets, step, x)
+    return best_of_round(a, art, best, idx, pts, sets, work, x)
+
+
+def start_dials(a):
     lights = (LIGHTS + (FRONT_LIGHTS if a.front else [])) if a.light else []
     dials = dials_of(a.spec) + lights + SIDE_GAZE + EYE_DIALS
-    front0 = {'front:' + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
+    front0 = {FRONT_ONLY + k[6:]: v for k, v in LIGHT0.items()} if a.light and a.front else {}
     x = one_end({**(LIGHT0 if a.light else {}), **front0, **(json.load(open(a.start)) if a.start else {})})
+    return dials, lights, x
+
+
+def report_round(a, before, best, flat, rnd, step):
+    if a.laid:
+        s, t, mc, ac = a.laid
+        fit = {'scale': s, 'turn': t, 'model': [float(v) for v in mc], 'art': [float(v) for v in ac]}
+        json.dump(fit, open(os.path.join(a.out, 'laid.json'), 'w'), indent=1)
+    both = ' (side %.3f, front %.3f)' % (best['side'], best['front']) if a.front else ''
+    both += ', 3/4 %.3f' % best['quarter'] if a.quarter else ''
+    both += ', short of the bar by %.3f in all' % best['short']
+    print(
+        'facetune: round %d score %.3f%s worst point %.3f step %.2f'
+        % (rnd, best['score'], both, best['worst_point'], step),
+        flush=True,
+    )
+    flat = flat + 1 if best['value'] - before < ROUND_GAIN else 0
+    return flat
+
+
+def finish(a, best, log):
+    if a.learn and not best['refused'] and len(log) > 1:
+        remember(a.learn, a, log)
+    if best['refused']:
+        print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
+        return 2
+    return 0
+
+
+def report_start(a, best, dials, gain, log, steer):
+    top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
+    a.kept = tuple(best.get('passing', ()))
+    parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
+    print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
+    if best['refused']:
+        print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
+    if not a.rounds:
+        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
+    return top
+
+
+def tune_light(a, art, idx, lights, log, pts, step, work, x):
+    a.tone = True
+    looks = [x] + [
+        {**x, LIGHT_YAW: yw, LIGHT_FILL: fl, LIGHT_TILT: tl}
+        for tl in LIGHT_TILTS
+        for yw in LIGHT_YAWS
+        for fl in LIGHT_FILLS
+    ]
+    front, a.front, quarter, a.quarter = a.front, False, a.quarter, []
+    res = render(a, looks, work, idx, art, pts)
+    a.front, a.quarter = front, quarter
+    x = looks[max(range(len(looks)), key=lambda j: res[j]['value'])]
+    best = render(a, [x], work, idx, art, pts)[0]
+    for _rnd in range(LIGHT_ROUNDS):
+        x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
+        step = step if moved else round(step / 2, 3)
+        if step < SMALLEST:
+            break
+    a.tone, step = False, a.step
+    best = render(a, [x], work, idx, art, pts)[0]
+    log.append({'round': 'light', 'step': step, 'x': x, **best})
+    print('facetune: light set (%s), lightness gap %.3f' % (light_text(x), best['tone']), flush=True)
+    return x, best, step
+
+
+def tuned_out(step, flat):
+    if step < SMALLEST:
+        return True
+    if flat >= STALL_ROUNDS:
+        print('facetune: %d rounds in a row gained under %.3f: stopping' % (flat, ROUND_GAIN), flush=True)
+        return True
+    return False
+
+
+def spent(wide, gain):
+    return wide and gain < WIDE_GAIN
+
+
+def explores(rnd, wide_done):
+    return rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1 and not wide_done
+
+
+def tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x):
+    log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
+    if lights:
+        x, best, step = tune_light(a, art, idx, lights, log, pts, step, work, x)
+        dials = [k for k in dials if k not in lights]
+    top = report_start(a, best, dials, gain, log, steer)
+    flat, last_wide = 0, False
+    wide_done = False
+    for rnd in range(a.rounds):
+        t0, before = time.time(), best['value']
+        wide = not steer or explores(rnd, wide_done)
+        x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
+        was_wide, last_wide = last_wide, wide
+        if not moved and not wide and not was_wide:
+            x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
+        step = step if moved else round(step / 2, 3)
+        a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
+        log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
+        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
+        json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
+        flat = report_round(a, before, best, flat, rnd, step)
+        wide_done = wide_done or spent(steer and wide, best['value'] - before)
+        if tuned_out(step, flat):
+            break
+    shutil.rmtree(work, ignore_errors=True)
+    return finish(a, best, log)
+
+
+def tune_face(a, art, idx):
+    mk = json.load(open(a.marks))
+    pts = {**mk['pts'], **mk.get('extra', {})}
+    dials, lights, x = start_dials(a)
     work = os.path.join(a.out, 'work')
     runs, gain, seed = learned(a.learn, dials)
     steer = runs >= LEARN_RUNS
@@ -601,80 +821,28 @@ def main(argv):
         print('facetune: learned from %d tunes; the learned start %s' % (runs, 'kept' if kept else 'not better, left'))
     else:
         best = render(a, [x], work, idx, art, pts)[0]
-    log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
-    if lights:
-        a.tone = True
-        looks = [x] + [
-            {**x, 'light:yaw': yw, 'light:fill': fl, 'light:tilt': tl}
-            for tl in LIGHT_TILTS
-            for yw in LIGHT_YAWS
-            for fl in LIGHT_FILLS
-        ]
-        front, a.front = a.front, False
-        res = render(a, looks, work, idx, art, pts)
-        a.front = front
-        x = looks[max(range(len(looks)), key=lambda j: res[j]['value'])]
-        best = render(a, [x], work, idx, art, pts)[0]
-        for _rnd in range(LIGHT_ROUNDS):
-            x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
-            step = step if moved else round(step / 2, 3)
-            if step < SMALLEST:
-                break
-        a.tone, step = False, a.step
-        best = render(a, [x], work, idx, art, pts)[0]
-        log.append({'round': 'light', 'step': step, 'x': x, **best})
-        print('facetune: light set (%s), lightness gap %.3f' % (light_text(x), best['tone']), flush=True)
-        dials = [k for k in dials if k not in lights]
-    top = sorted(dials, key=lambda k: -gain[k])[:LEARN_TOP] if steer else dials
-    a.kept = tuple(best.get('passing', ()))
-    parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
-    print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
-    if best['refused']:
-        print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
-    if not a.rounds:
-        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
-    flat, last_wide = (
-        0,
-        False,
-    )
-    wide_done = False
-    for rnd in range(a.rounds):
-        t0, before = time.time(), best['value']
-        wide = not steer or (rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1 and not wide_done)
-        x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
-        was_wide, last_wide = last_wide, wide
-        if not moved and not wide and not was_wide:
-            x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
-        step = step if moved else round(step / 2, 3)
-        a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
-        log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
-        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
-        json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
-        if a.laid:
-            s, t, mc, ac = a.laid
-            fit = {'scale': s, 'turn': t, 'model': [float(v) for v in mc], 'art': [float(v) for v in ac]}
-            json.dump(fit, open(os.path.join(a.out, 'laid.json'), 'w'), indent=1)
-        both = ' (side %.3f, front %.3f)' % (best['side'], best['front']) if a.front else ''
-        both += ', short of the bar by %.3f in all' % best['short']
-        print(
-            'facetune: round %d score %.3f%s worst point %.3f step %.2f'
-            % (rnd, best['score'], both, best['worst_point'], step),
-            flush=True,
-        )
-        flat = flat + 1 if best['value'] - before < ROUND_GAIN else 0
-        wide_done = wide_done or (steer and wide and best['value'] - before < WIDE_GAIN)
-        if step < SMALLEST:
-            break
-        if flat >= STALL_ROUNDS:
-            print('facetune: %d rounds in a row gained under %.3f: stopping' % (flat, ROUND_GAIN), flush=True)
-            break
-    shutil.rmtree(work, ignore_errors=True)
-    if a.learn and not best['refused'] and len(log) > 1:
-        remember(a.learn, a, log)
-    if best['refused']:
-        print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
-        return 2
-    return 0
+    return tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x)
+
+
+def main(argv):
+    """Runs the search and writes its answers."""
+    a = parse(argv)
+    held_fit = json.load(open(a.laid)) if a.laid else None
+    a.tone, a.kept, a.laid = False, (), None
+    if held_fit:
+        a.laid = (held_fit['scale'], held_fit['turn'], np.array(held_fit['model']), np.array(held_fit['art']))
+    if a.quarter and not (a.mp and a.landmarker and a.segmenter):
+        print('facetune: --quarter needs --mp, --landmarker and --segmenter')
+        return 1
+    qfiles = tuple(f for q in a.quarter for f in q.split(',')[:3])
+    for f in (a.spec, a.blend, a.art, a.marks, a.fit) + ((a.hair,) if a.hair else ()) + qfiles:
+        if not os.path.exists(f):
+            print('facetune: no file %s' % f)
+            return 1
+    os.makedirs(a.out, exist_ok=True)
+    idx = json.load(open(a.fit))['idx']
+    art = Image.open(a.art).convert('RGBA')
+    return tune_face(a, art, idx)
 
 
 if __name__ == '__main__':

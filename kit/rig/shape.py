@@ -5,6 +5,14 @@ import bpy
 import numpy as np
 from mathutils import Vector, kdtree
 
+FOREARM_L = 'forearm.L'
+FOREARM_R = 'forearm.R'
+THIGH_L = 'thigh.L'
+THIGH_R = 'thigh.R'
+UPPER_ARM_L = 'upper_arm.L'
+UPPER_ARM_R = 'upper_arm.R'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, J, out = argv[0], json.load(open(argv[1])), argv[2]
 
@@ -72,10 +80,10 @@ zc, zs, zw, zh = jn('chest', 0)[2], jn('spine', 0)[2], (jn('spine', 0)[2] + jn('
 cy = float(np.median(y[(np.abs(z - zw) < 0.02) & (np.abs(x) < 0.2) & isb]))
 ztop = jn('chest', 1)[2]
 zcm = zc + 0.45 * (ztop - zc)
-arms_w = on('upper_arm.L', 'upper_arm.R', 'forearm.L', 'forearm.R', 'hand.L', 'hand.R')
+arms_w = on(UPPER_ARM_L, UPPER_ARM_R, FOREARM_L, FOREARM_R, 'hand.L', 'hand.R')
 sh = np.clip((0.26 - np.abs(x)) / 0.06, 0, 1)
 torso = (
-    on('chest', 'spine', 'pelvis', 'thigh.L', 'thigh.R') * sh * (1 - arms_w)
+    on('chest', 'spine', 'pelvis', THIGH_L, THIGH_R) * sh * (1 - arms_w)
 )
 
 
@@ -106,9 +114,7 @@ side = np.sign(x)
 
 
 def build():
-    d = limb(
-        ['upper_arm.L', 'upper_arm.R', 'forearm.L', 'forearm.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'neck'], 0.15
-    )
+    d = limb([UPPER_ARM_L, UPPER_ARM_R, FOREARM_L, FOREARM_R, THIGH_L, THIGH_R, 'shin.L', 'shin.R', 'neck'], 0.15)
     return d + 0.15 * (on('chest', 'spine', 'pelvis') * sh * (1 - arms_w))[:, None] * across(1, 1)
 
 
@@ -122,7 +128,7 @@ SL = {
             0.05
             * g(z, ztop - 0.03, 0.06)
             * np.clip(np.abs(x) / 0.12, 0, 1)
-            * on('chest', 'upper_arm.L', 'upper_arm.R', 'neck')
+            * on('chest', UPPER_ARM_L, UPPER_ARM_R, 'neck')
         )[:, None]
         * np.c_[side, np.zeros(nV), np.zeros(nV)]
     ),
@@ -147,9 +153,9 @@ SL = {
     'belly': lambda: (
         (0.035 * g(x, 0, 0.07) * g(z, zw - 0.02, 0.06) * (y < cy) * torso)[:, None] * np.array([0, -1.0, 0])
     ),
-    'arms': lambda: limb(['upper_arm.L', 'upper_arm.R', 'forearm.L', 'forearm.R'], 0.2),
-    'legs': lambda: limb(['thigh.L', 'thigh.R', 'shin.L', 'shin.R'], 0.2),
-    'thighs': lambda: limb(['thigh.L', 'thigh.R'], 0.22, False),
+    'arms': lambda: limb([UPPER_ARM_L, UPPER_ARM_R, FOREARM_L, FOREARM_R], 0.2),
+    'legs': lambda: limb([THIGH_L, THIGH_R, 'shin.L', 'shin.R'], 0.2),
+    'thighs': lambda: limb([THIGH_L, THIGH_R], 0.22, False),
     'neck': lambda: limb(['neck'], 0.25),
 }
 D = {k: f() for k, f in SL.items()}

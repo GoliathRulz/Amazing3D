@@ -28,6 +28,9 @@ import numpy as np
 import bpy
 from mathutils import Vector
 
+CARVE_FILE = 'carve.obj'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :] if '--' in sys.argv else []
 pos = [
     a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--views', '--samples'))
@@ -44,7 +47,7 @@ def flag(n, d=None):
 
 
 mpj = os.path.join(src, 'meshprep.json')
-if not os.path.exists(mpj) or not os.path.exists(os.path.join(src, 'carve.obj')):
+if not os.path.exists(mpj) or not os.path.exists(os.path.join(src, CARVE_FILE)):
     print('%s needs carve.obj and meshprep.json: run tools/meshprep.py first' % src, file=sys.stderr)
     sys.exit(2)
 M = json.load(open(mpj))
@@ -56,7 +59,7 @@ def obj(p):
     return np.c_[V[:, 0], -V[:, 2], V[:, 1]]
 
 
-CV = obj(os.path.join(src, 'carve.obj'))
+CV = obj(os.path.join(src, CARVE_FILE))
 H = float(np.ptp(CV[:, 2]))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -91,7 +94,7 @@ if look:
     body.data.vertices.foreach_get('co', co)
     P = co.reshape(-1, 3)
 else:
-    bpy.ops.wm.obj_import(filepath=os.path.join(src, 'carve.obj'))
+    bpy.ops.wm.obj_import(filepath=os.path.join(src, CARVE_FILE))
     body = bpy.context.selected_objects[0]
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -117,7 +120,7 @@ except ImportError:
 far = float(d.max()) / H if len(d) else 1.0
 print(
     'meshblend: %d points from %s, farthest %.2f mm from carve.obj (%.3f%% of the height)'
-    % (len(P), os.path.basename(model) if look else 'carve.obj', far * H * 1000, far * 100)
+    % (len(P), os.path.basename(model) if look else CARVE_FILE, far * H * 1000, far * 100)
 )
 if far > 0.001:
     print(

@@ -27,6 +27,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+BASE_COLOUR = 'Base Color'
+
+
 a = sys.argv[sys.argv.index('--') + 1 :]
 src = a[0]
 
@@ -70,13 +73,9 @@ if not eyes or not skin:
 UNREAD = []
 
 
-def skin_samples(o):
-    """Each skin point's world place and texture colour, from the first picture the base colour reads."""
-    m = o.active_material
-    b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.use_nodes else None
-    img = None
-    if b and b.inputs['Base Color'].is_linked:
-        todo, seen = [b.inputs['Base Color'].links[0].from_node], set()
+def picture_behind(b, img):
+    if b and b.inputs[BASE_COLOUR].is_linked:
+        todo, seen = [b.inputs[BASE_COLOUR].links[0].from_node], set()
         while todo and img is None:
             nd = todo.pop(0)
             if nd.name in seen:
@@ -86,13 +85,22 @@ def skin_samples(o):
                 img = nd.image
                 break
             todo += [l.from_node for i in nd.inputs if i.is_linked for l in i.links]
+    return img
+
+
+def skin_samples(o):
+    """Each skin point's world place and texture colour, from the first picture the base colour reads."""
+    m = o.active_material
+    b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.use_nodes else None
+    img = None
+    img = picture_behind(b, img)
     me = o.data
     uv = me.uv_layers.active
     P = world_points(o)
     if img is None or uv is None:
-        if b and b.inputs['Base Color'].is_linked:
+        if b and b.inputs[BASE_COLOUR].is_linked:
             UNREAD.append(o.name)
-        base = np.array(b.inputs['Base Color'].default_value[:3]) if b else np.array([0.5, 0.5, 0.5])
+        base = np.array(b.inputs[BASE_COLOUR].default_value[:3]) if b else np.array([0.5, 0.5, 0.5])
         col = np.tile(
             np.array(me.attributes['COLOR_0'].data[0].color[:3]) if 'COLOR_0' in me.attributes else base, (len(P), 1)
         )

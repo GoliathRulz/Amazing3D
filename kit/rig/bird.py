@@ -6,6 +6,12 @@ import bpy
 import bmesh
 import numpy as np
 
+BASE_COLOUR = 'Base Color'
+SHADER = 'Principled BSDF'
+FOOT = 'foot.'
+VIEW_MAP = 'proj.json'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 mode = argv[0]
 
@@ -57,8 +63,8 @@ def mat(name, rgb, rough=0.42, coat=0.25, bump=0.25):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
-    bs = nt.nodes['Principled BSDF']
-    bs.inputs['Base Color'].default_value = srgb(rgb)
+    bs = nt.nodes[SHADER]
+    bs.inputs[BASE_COLOUR].default_value = srgb(rgb)
     bs.inputs['Roughness'].default_value = rough
     bs.inputs['Coat Weight'].default_value = coat
     bs.inputs['Subsurface Weight'].default_value = 0.12
@@ -83,9 +89,96 @@ def mat(name, rgb, rough=0.42, coat=0.25, bump=0.25):
     gm.inputs[1].default_value = 0.45
     nt.links.new(nz.outputs['Fac'], gm.inputs[0])
     nt.links.new(gm.outputs[0], mx.inputs['Factor'])
-    nt.links.new(mx.outputs[2], bs.inputs['Base Color'])
+    nt.links.new(mx.outputs[2], bs.inputs[BASE_COLOUR])
     m.name = 'painted_tex_' + name
     return m
+
+
+def shape_bill_tip(bm, upper):
+    if upper and B.get('nostril'):
+        ny, nzz = B['nostril']
+        for v in bm.verts:
+            for sx in (-1, 1):
+                d = (
+                    math.hypot((v.co.x - sx * 0.35 * it(W, ny)) / 0.009, (v.co.y - ny) / 0.016, (v.co.z - nzz) / 0.01)
+                    if hasattr(math, 'hypot')
+                    else 9
+                )
+                if d < 1:
+                    v.co.z -= 0.003 * (1 - d) ** 2
+
+
+def close_bill(NC, bm, rings):
+    for i in range(len(rings) - 1):
+        for j in range(NC):
+            bm.faces.new((rings[i][j], rings[i][(j + 1) % NC], rings[i + 1][(j + 1) % NC], rings[i + 1][j]))
+    tv = bm.verts.new((0, tip, sum(v.co.z for v in rings[-1]) / NC))
+    for j in range(NC):
+        bm.faces.new((rings[-1][j], rings[-1][(j + 1) % NC], tv))
+
+
+def bill_width(y):
+    s = 1.0 if y <= cut + 0.015 else 1 - 0.45 * (y - cut - 0.015) / 0.035
+    if y < tip + rnd:
+        s = math.sqrt(max(0.0, 1 - ((tip + rnd - y) / rnd) ** 2))
+    return s
+
+
+def bill_from_path(Pp, name, prof, upper):
+    seg_ = np.linalg.norm(np.diff(Pp, axis=0), axis=1)
+    s_ = np.r_[0, np.cumsum(seg_)] / max(seg_.sum(), 1e-6)
+    Pr = np.array(prof, float)
+    NC = int(B.get('around', 24))
+    NR = int(B.get('rings', 40))
+    bm = bmesh.new()
+    rings = []
+    for k in range(NR + 1):
+        t = k / NR
+        y = float(np.interp(t, s_, Pp[:, 0]))
+        z = float(np.interp(t, s_, Pp[:, 1]))
+        t0, t1 = max(t - 0.02, 0), min(t + 0.02, 1)
+        tg = np.array(
+            [
+                np.interp(t1, s_, Pp[:, 0]) - np.interp(t0, s_, Pp[:, 0]),
+                np.interp(t1, s_, Pp[:, 1]) - np.interp(t0, s_, Pp[:, 1]),
+            ]
+        )
+        tg /= max(np.linalg.norm(tg), 1e-9)
+        nm_ = np.array([-tg[1], tg[0]])
+        if nm_[1] < 0:
+            nm_ = -nm_
+        hw = float(np.interp(t, Pr[:, 0], Pr[:, 1]))
+        hh = float(np.interp(t, Pr[:, 0], Pr[:, 2]))
+        if t > 1 - 0.08:
+            f_ = math.sqrt(max(0.0, 1 - ((t - 0.92) / 0.08) ** 2))
+            hw *= max(f_, 0.15)
+            hh *= max(f_, 0.15)
+        ring = []
+        for j in range(NC):
+            a = 2 * math.pi * j / NC
+            c, sn = math.cos(a), math.sin(a)
+            tw = 1 - (tp * (sn + 1) / 2 if upper else 0.1)
+            x = hw * tw * np.sign(c) * abs(c) ** (2 / n)
+            h_ = hh * np.sign(sn) * abs(sn) ** (2 / n)
+            ring.append(bm.verts.new((x, y + nm_[0] * h_, z + nm_[1] * h_)))
+        rings.append(ring)
+    for i in range(len(rings) - 1):
+        for j in range(NC):
+            bm.faces.new((rings[i][j], rings[i][(j + 1) % NC], rings[i + 1][(j + 1) % NC], rings[i + 1][j]))
+    e_ = Pp[-1]
+    tv = bm.verts.new((0, float(e_[0]), float(e_[1])))
+    for j in range(NC):
+        bm.faces.new((rings[-1][j], rings[-1][(j + 1) % NC], tv))
+    bm.faces.new(list(reversed(rings[0])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    mm = bpy.data.meshes.new(name)
+    bm.to_mesh(mm)
+    bm.free()
+    o = bpy.data.objects.new(name, mm)
+    bpy.context.scene.collection.objects.link(o)
+    mm.polygons.foreach_set('use_smooth', [True] * len(mm.polygons))
+    mm.materials.append(mat(name, col if upper else [max(0, c - 12) for c in col]))
+    return o
 
 
 if mode == 'bill':
@@ -107,7 +200,7 @@ if mode == 'bill':
     if not col and carve:
         from PIL import Image
 
-        P = json.load(open(os.path.join(carve, 'proj.json')))
+        P = json.load(open(os.path.join(carve, VIEW_MAP)))
         ks, cs = P['side'][0], P['side'][1]
         H = P['H']
         im = np.asarray(Image.open(os.path.join(carve, 'side.png')).convert('RGB')).astype(int)
@@ -229,9 +322,7 @@ if mode == 'bill':
             zt_, zb_, zm = it(T, yy), it(Bo, yy), it(M, yy)
             a, b = (zt_, zm + gap) if upper else (zm - gap, zb_)
             zc, hh = (a + b) / 2, max((a - b) / 2, 0.002)
-            s = 1.0 if y <= cut + 0.015 else 1 - 0.45 * (y - cut - 0.015) / 0.035
-            if y < tip + rnd:
-                s = math.sqrt(max(0.0, 1 - ((tip + rnd - y) / rnd) ** 2))
+            s = bill_width(y)
             ring = []
             for j in range(NC):
                 t = 2 * math.pi * j / NC
@@ -241,27 +332,10 @@ if mode == 'bill':
                 z = hh * s * np.sign(sn) * abs(sn) ** (2 / (n + 0.6 if upper else n))
                 ring.append(bm.verts.new((x, y, zc + z)))
             rings.append(ring)
-        for i in range(len(rings) - 1):
-            for j in range(NC):
-                bm.faces.new((rings[i][j], rings[i][(j + 1) % NC], rings[i + 1][(j + 1) % NC], rings[i + 1][j]))
-        tv = bm.verts.new((0, tip, sum(v.co.z for v in rings[-1]) / NC))
-        for j in range(NC):
-            bm.faces.new((rings[-1][j], rings[-1][(j + 1) % NC], tv))
+        close_bill(NC, bm, rings)
         bm.faces.new(list(reversed(rings[0])))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        if upper and B.get('nostril'):
-            ny, nzz = B['nostril']
-            for v in bm.verts:
-                for sx in (-1, 1):
-                    d = (
-                        math.hypot(
-                            (v.co.x - sx * 0.35 * it(W, ny)) / 0.009, (v.co.y - ny) / 0.016, (v.co.z - nzz) / 0.01
-                        )
-                        if hasattr(math, 'hypot')
-                        else 9
-                    )
-                    if d < 1:
-                        v.co.z -= 0.003 * (1 - d) ** 2
+        shape_bill_tip(bm, upper)
         mm = bpy.data.meshes.new(name)
         bm.to_mesh(mm)
         bm.free()
@@ -281,59 +355,7 @@ if mode == 'bill':
         hooked bill (an owl's, a hawk's, a parrot's) curls down and back under itself, which a section per y cannot
         draw (a bird's beak came out a vertical lump with a flat plate under it, 2026-11-14, L272)."""
         Pp = np.array(path, float)
-        seg_ = np.linalg.norm(np.diff(Pp, axis=0), axis=1)
-        s_ = np.r_[0, np.cumsum(seg_)] / max(seg_.sum(), 1e-6)
-        Pr = np.array(prof, float)
-        NC = int(B.get('around', 24))
-        NR = int(B.get('rings', 40))
-        bm = bmesh.new()
-        rings = []
-        for k in range(NR + 1):
-            t = k / NR
-            y = float(np.interp(t, s_, Pp[:, 0]))
-            z = float(np.interp(t, s_, Pp[:, 1]))
-            t0, t1 = max(t - 0.02, 0), min(t + 0.02, 1)
-            tg = np.array(
-                [
-                    np.interp(t1, s_, Pp[:, 0]) - np.interp(t0, s_, Pp[:, 0]),
-                    np.interp(t1, s_, Pp[:, 1]) - np.interp(t0, s_, Pp[:, 1]),
-                ]
-            )
-            tg /= max(np.linalg.norm(tg), 1e-9)
-            nm_ = np.array([-tg[1], tg[0]])
-            if nm_[1] < 0:
-                nm_ = -nm_
-            hw = float(np.interp(t, Pr[:, 0], Pr[:, 1]))
-            hh = float(np.interp(t, Pr[:, 0], Pr[:, 2]))
-            if t > 1 - 0.08:
-                f_ = math.sqrt(max(0.0, 1 - ((t - 0.92) / 0.08) ** 2))
-                hw *= max(f_, 0.15)
-                hh *= max(f_, 0.15)
-            ring = []
-            for j in range(NC):
-                a = 2 * math.pi * j / NC
-                c, sn = math.cos(a), math.sin(a)
-                tw = 1 - (tp * (sn + 1) / 2 if upper else 0.1)
-                x = hw * tw * np.sign(c) * abs(c) ** (2 / n)
-                h_ = hh * np.sign(sn) * abs(sn) ** (2 / n)
-                ring.append(bm.verts.new((x, y + nm_[0] * h_, z + nm_[1] * h_)))
-            rings.append(ring)
-        for i in range(len(rings) - 1):
-            for j in range(NC):
-                bm.faces.new((rings[i][j], rings[i][(j + 1) % NC], rings[i + 1][(j + 1) % NC], rings[i + 1][j]))
-        e_ = Pp[-1]
-        tv = bm.verts.new((0, float(e_[0]), float(e_[1])))
-        for j in range(NC):
-            bm.faces.new((rings[-1][j], rings[-1][(j + 1) % NC], tv))
-        bm.faces.new(list(reversed(rings[0])))
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        mm = bpy.data.meshes.new(name)
-        bm.to_mesh(mm)
-        bm.free()
-        o = bpy.data.objects.new(name, mm)
-        bpy.context.scene.collection.objects.link(o)
-        mm.polygons.foreach_set('use_smooth', [True] * len(mm.polygons))
-        mm.materials.append(mat(name, col if upper else [max(0, c - 12) for c in col]))
+        o = bill_from_path(Pp, name, prof, upper)
         o['bone'] = 'bill' if upper else 'jaw'
         if int(B.get('subsurf', 1)) > 0:
             sub = o.modifiers.new('sub', 'SUBSURF')
@@ -356,7 +378,7 @@ if mode == 'bill':
         from scipy import ndimage
         from mathutils import Vector
 
-        P = json.load(open(os.path.join(carve, 'proj.json')))
+        P = json.load(open(os.path.join(carve, VIEW_MAP)))
         kf, cf = P['front'][0], P['front'][1]
         H = P['H']
         im = np.asarray(Image.open(os.path.join(carve, 'front.png')).convert('RGB')).astype(int)
@@ -408,12 +430,12 @@ if mode == 'bill':
             em = bpy.data.materials.new('eyes')
             em.use_nodes = True
             nt = em.node_tree
-            bs = nt.nodes['Principled BSDF']
+            bs = nt.nodes[SHADER]
             bs.inputs['Roughness'].default_value = 0.08
             bs.inputs['Coat Weight'].default_value = 1.0
             tx = nt.nodes.new('ShaderNodeTexImage')
             tx.image = img
-            nt.links.new(tx.outputs['Color'], bs.inputs['Base Color'])
+            nt.links.new(tx.outputs['Color'], bs.inputs[BASE_COLOUR])
             for sx, nm in ((1, 'eye.L'), (-1, 'eye.R')):
                 near_ = np.nonzero((np.abs(P_[:, 0] - sx * ex) < 0.012) & (np.abs(P_[:, 2] - ez) < 0.012))[0]
                 if not len(near_):
@@ -599,16 +621,16 @@ elif mode == 'feet':
             for f_ in nf:
                 f_.material_index = 1
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        mm = bpy.data.meshes.new('foot.' + side)
+        mm = bpy.data.meshes.new(FOOT + side)
         bm.to_mesh(mm)
         bm.free()
         mm.polygons.foreach_set('use_smooth', [True] * len(mm.polygons))
-        o = bpy.data.objects.new('foot.' + side, mm)
+        o = bpy.data.objects.new(FOOT + side, mm)
         bpy.context.scene.collection.objects.link(o)
         mm.materials.append(fm)
         if not web:
             mm.materials.append(mat('claw', F.get('claw', [62, 60, 66]), rough=0.3, coat=0.5, bump=0.1))
-        o['bone'] = 'foot.' + side
+        o['bone'] = FOOT + side
         print(
             'bird: foot.%s %.0f mm long, toes spread %.0f degrees, pointing %.0f degrees out'
             % (side, 1000 * L, 2 * spread, sg * math.degrees(math.atan2(d[0], -d[1])))
@@ -623,7 +645,7 @@ elif mode == 'wings':
     jfile, out = argv[3], argv[4]
     carve = flag('--carve')
     J = json.load(open(jfile))
-    P = json.load(open(os.path.join(carve, 'proj.json')))
+    P = json.load(open(os.path.join(carve, VIEW_MAP)))
     H = P['H']
     WS = spec.get('wings', {})
     step = int(WS.get('step', 6))
@@ -690,11 +712,11 @@ elif mode == 'wings':
         mt = bpy.data.materials.new(name)
         mt.use_nodes = True
         nt = mt.node_tree
-        bs = nt.nodes['Principled BSDF']
+        bs = nt.nodes[SHADER]
         tx = nt.nodes.new('ShaderNodeTexImage')
         tx.image = im_
         tx.interpolation = 'Cubic'
-        nt.links.new(tx.outputs['Color'], bs.inputs['Base Color'])
+        nt.links.new(tx.outputs['Color'], bs.inputs[BASE_COLOUR])
         bs.inputs['Roughness'].default_value = 0.6
         bs.inputs['Sheen Weight'].default_value = 0.15
         return mt
