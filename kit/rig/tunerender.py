@@ -39,6 +39,9 @@ J = json.load(
 )
 h, t = Vector(J['head'][0]), Vector(J['head'][1])
 c = h + (t - h) * 0.3
+ORTHO_HAIR, HAIR_DROP = 0.6, 0.15
+if os.environ.get('HAIR'):
+    ORTHO, c = ORTHO_HAIR, c - Vector((0, 0, HAIR_DROP))
 sc.render.engine = 'CYCLES'
 sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
 sc.cycles.device = 'CPU'

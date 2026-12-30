@@ -62,6 +62,7 @@ STEPS = [
     'tune',
     'gaze',
     'tone',
+    'hair',
     'gate',
 ]
 HAIR_TALL, HAIR_LONG, HAIR_BOB, HAIR_TIED, HAIR_TAIL = 0.7, 0.6, -0.15, 0.12, 0.28
@@ -69,6 +70,7 @@ LASHES = 'mindfront_eyelashes_05'
 HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponytail01', 'short': 'short02'}
 LEVEL = 'realistic'
 TONE_PASSES = 2
+HAIR_PASSES = 2
 GAZE_PASSES = 2
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
 BEARD_ROUGH = 2.0
@@ -468,8 +470,8 @@ def front_check(P, w, blend, out):
 
 
 def blend_of(w):
-    """The blend the gate shows: the newest of the toned skin, the turned eyes and the painted build."""
-    for d in ('toned', 'gazed', 'build'):
+    """The blend the gate shows: the newest of the toned hair, the toned skin, the turned eyes and the painted build."""
+    for d in ('haired', 'toned', 'gazed', 'build'):
         if os.path.exists(w(d + '/painted.blend')):
             return w(d + '/painted.blend')
     return w('build/painted.blend')
@@ -536,6 +538,24 @@ def hair_check(P, w, blend, out):
     cmd += [os.path.join(out, 'check'), '--bar', str(P['bar'])] + box
     must(cmd, 'hair check', ok=(0, 1))
     return json.load(open(os.path.join(out, 'check', 'hair.json')))['parts']
+
+
+def step_hair(P, w):
+    """The hair brought to the art's colour (L1416): measured with it on (hair_check) and toned (rig/hairtone.py)."""
+    shutil.rmtree(w('haired'), ignore_errors=True)
+    for n in range(HAIR_PASSES):
+        src = blend_of(w)
+        hair_check(P, w, src, w('hair-%d' % n))
+        tmp = w('haired-new')
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        for f in os.listdir(os.path.dirname(src)):
+            if f.endswith('.json'):
+                shutil.copy(os.path.join(os.path.dirname(src), f), tmp)
+        cmd = [P['bpy'], os.path.join(KIT, 'rig', 'hairtone.py'), '--', src, w('hair-%d/check/hair.json' % n)]
+        must(cmd + [os.path.join(tmp, 'painted.blend')], 'hair tone')
+        shutil.rmtree(w('haired'), ignore_errors=True)
+        os.rename(tmp, w('haired'))
 
 
 def step_gate(P, w):

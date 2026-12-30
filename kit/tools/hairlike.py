@@ -12,8 +12,9 @@ Flow: four parts, each 1 when it matches the art:
   hair shape: the hair masks' overlap (intersection over union), with the hair's band out to the shoulders;
   hairline: the face skin's top at the middle of the brow, over the eye line to chin height, against the art's;
   hair colour: the hair's median colour against the art's (Lab difference);
-  dark patches: the share of the hair darker than the art's own darkest tenth, past that tenth.
-Writes out_dir/hair.json ({"parts": {...}, "bar": b}) and out_dir/hair.png (art and render, masks drawn) and prints
+  grey patches: the share of the hair with no colour (GREY_SPAN), past the art's own share (L1416).
+Only where both pictures have pixels counts (a tail below the render's frame is not held against it).
+Writes out_dir/hair.json ({"parts": {...}, "bar": b, "colour_art", "colour_render": the medians, sRGB}) and out_dir/hair.png (art and render, masks drawn) and prints
 the parts. Exit 0 when every part reaches the bar, 1 when one does not, 2 when a file is missing.
 
 Works with: rig/tunerender.py (HAIR=1), tools/mpmarks.py, tools/hairseg.py, tools/facemake.py (the gate).
@@ -35,7 +36,7 @@ HAIR_CUT = 0.5
 CHIN, BROW_MID = 152, 9
 HAIRLINE_K = 4.0
 COLOUR_DE = 50.0
-DARK_TENTH, DARK_K = 0.10, 2.0
+GREY_SPAN, GREY_K = 30.0, 5.0
 
 
 def frame(marks):
@@ -90,7 +91,7 @@ def main(argv):
     bar = float(argv[argv.index('--bar') + 1]) if '--bar' in argv else 0.95
     out = pos[6]
     os.makedirs(out, exist_ok=True)
-    pics, hairs, lines = [], [], []
+    pics, hairs, lines, seen = [], [], [], []
     box = [int(v) for v in argv[argv.index('--box') + 1].split(',')] if '--box' in argv else None
     for k, (pic, mk, seg) in enumerate((pos[0:3], pos[3:6])):
         P, s, corner = frame(mk)
@@ -104,22 +105,23 @@ def main(argv):
         hair, face = masks(seg, s, corner)
         hair, face = hair & inside, face & inside
         im[~inside] = 0
+        seen.append(inside & (np.asarray(square(Image.new('L', whole.size, 255), s, corner, Image.NEAREST)) > 127))
         pics.append(im)
         hairs.append(hair)
         lines.append(hairline(face, P, s, corner))
-    (ia, ir), (ha, hr) = pics, hairs
+    both = seen[0] & seen[1]
+    (ia, ir), (ha, hr) = pics, [h & both for h in hairs]
     if not ha.any() or not hr.any():
         same = float(ha.any() == hr.any())
-        parts = {'hair shape': same, 'hairline': same, 'hair colour': same, 'dark patches': same}
+        parts = {'hair shape': same, 'hairline': same, 'hair colour': same, 'grey patches': same}
     else:
-        light_art, light_ren = ia[ha].mean(1), ir[hr].mean(1)
-        dark = np.percentile(light_art, 100 * DARK_TENTH)
+        grey = [float((np.ptp(im[h], 1) < GREY_SPAN).mean()) for im, h in ((ia, ha), (ir, hr))]
         de = float(np.linalg.norm(lab(np.median(ia[ha], 0)) - lab(np.median(ir[hr], 0))))
         parts = {
             'hair shape': float((ha & hr).sum() / (ha | hr).sum()),
             'hairline': max(0.0, 1 - HAIRLINE_K * abs(lines[1] - lines[0])),
             'hair colour': max(0.0, 1 - de / COLOUR_DE),
-            'dark patches': max(0.0, 1 - DARK_K * max(0.0, float((light_ren < dark).mean()) - DARK_TENTH)),
+            'grey patches': max(0.0, 1 - GREY_K * max(0.0, grey[1] - grey[0])),
         }
     parts = {k: round(v, 3) for k, v in parts.items()}
     sheet = Image.new('RGB', (SIZE * 2, SIZE))
@@ -132,7 +134,12 @@ def main(argv):
     ImageDraw.Draw(sheet).text((10, 10), 'art | render: ' + ', '.join('%s %.2f' % kv for kv in parts.items()))
     sheet.save(os.path.join(out, 'hair.png'))
     with open(os.path.join(out, 'hair.json'), 'w', encoding='utf-8') as fo:
-        json.dump({'parts': parts, 'bar': bar, 'hairline': [round(v, 3) for v in lines]}, fo)
+        med = [np.median(im[h], 0).round(1).tolist() if h.any() else [0.0, 0.0, 0.0] for im, h in zip(pics, hairs)]
+        json.dump(
+            {'parts': parts, 'bar': bar, 'hairline': [round(v, 3) for v in lines]}
+            | dict(zip(('colour_art', 'colour_render'), med)),
+            fo,
+        )
     print('hairlike: ' + ', '.join('%s %.3f' % kv for kv in parts.items()))
     return 0 if min(parts.values()) >= bar else 1
 
