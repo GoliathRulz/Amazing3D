@@ -8,7 +8,8 @@ window names the version; write the rest for the person deciding whether to inst
 - **More pictures, a more exact face from every angle**: Make a person now takes three more pictures, all optional:
   the face turned a little one way, turned a little the other way, and the head from its other side. The face is held
   to each one you give: it is tuned against the turned pictures every round, and checked against both sides before it
-  counts as made. A picture added, changed or taken away starts a new face.
+  counts as made. A picture added, changed or taken away starts a new face, and so does the first Make after this
+  update.
 - **The hair step says what it is doing** while it runs, and the finished person now always carries the hairstyle
   picked for it.
 
