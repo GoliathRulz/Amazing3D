@@ -4,7 +4,7 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.47 (2026-12-30)
 
-- Rules from Character Rig Kit commit dc4b9e1: 1249 rules.
+- Rules from Character Rig Kit commit c4aadc9: 1250 rules.
   - Make a person paints again. On 1.17.46 every face stopped at the paint step with an error, before any tuning:
     two things in `facebake.py` shared one name. The paint now matches the paint from before that change pixel for
     pixel (L1433). Update from 1.17.46 before making a person.
@@ -13,6 +13,9 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
     fit moves the brow, not the skull, and the hair check reads the brows where they are.
   - The hair step runs. Since 1.17.41 it stopped with an error after all the tuning, as it named its folder wrongly
     (`facemake.py`, L1435).
+  - The hair picked keeps the face's paint. The head with the picked hair lost its skin paint when its folder was
+    copied, so the last check scored a face with no paint; the pictures now travel inside it, and a render that finds
+    a picture missing stops and says so (`hairswap.py`, `tunerender.py`, L1436).
 
 ## 1.17.46 (2026-12-30)
 
