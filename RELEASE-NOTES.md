@@ -2,6 +2,17 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.40 (2026-12-29)
+
+- Rules from Character Rig Kit commit 18b31cb: 1220 rules.
+  - Make a person: the catchlight is found in the brightest 3% of the art's iris, so a pale iris keeps its glint
+    (`irispaint.py`, L1413).
+  - Make a person: the eye socket seen past the eyeball's outer corner is a wet pink, not a black sliver
+    (`applyface.py`, L1414).
+  - Make a person: the hair is scored from the front with it on (shape, hairline, colour, dark patches) and held to
+    the level at the gate (new `hairlike.py`, `facemake.py`, `tunerender.py` HAIR=1, L1415). A face whose hair is
+    unlike the art's now fails the gate.
+
 ## 1.17.39 (2026-12-29)
 
 - Rules from Character Rig Kit commit c233554: 1217 rules.

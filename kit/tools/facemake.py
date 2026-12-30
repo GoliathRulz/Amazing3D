@@ -520,8 +520,26 @@ def side_check(P, w):
     return json.load(open(w('gate-side/tune.json')))[-1]['score']
 
 
+def hair_check(P, w, blend, out):
+    """The hair scored with it on (L1415): a front render of blend with the hair kept (rig/tunerender.py HAIR=1), its
+    face points and hair (tools/mpmarks.py, tools/hairseg.py), and tools/hairlike.py's parts against the art's."""
+    env = dict(os.environ, POSE=w('pose.json'), HAIR='1')
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, '1024', 'front', '0']
+    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env)
+    if p.returncode:
+        raise Stop('hair render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
+    pic, marks, seg = os.path.join(out, '0', 'front.png'), os.path.join(out, 'marks.json'), os.path.join(out, 'seg.npz')
+    must([P['mp'], tool('mpmarks.py'), pic, marks, '--model', P['landmarker']], 'hair render points')
+    must([P['mp'], tool('hairseg.py'), pic, seg, '--model', P['segmenter']], 'hair render hair')
+    cmd = [P['bpy'], tool('hairlike.py'), P['front']['art'], w('art-marks.json'), w('seg.npz'), pic, marks, seg]
+    box = ['--box', ','.join(str(int(v)) for v in P['front']['box'])] if P['front'].get('box') else []
+    cmd += [os.path.join(out, 'check'), '--bar', str(P['bar'])] + box
+    must(cmd, 'hair check', ok=(0, 1))
+    return json.load(open(os.path.join(out, 'check', 'hair.json')))['parts']
+
+
 def step_gate(P, w):
-    """The gate: every front part (tools/frontcheck.py) on the finished head, and its side (side_check, L1386; the
+    """The gate: every front part (tools/frontcheck.py) and the hair (hair_check) on the finished head, and its side (side_check, L1386; the
     tuner's last row for an older tune). Returns the worst front part, the side score and the parts."""
     parts = front_check(P, w, blend_of(w), w('gate'))
     shutil.rmtree(w('front'), ignore_errors=True)
@@ -532,6 +550,7 @@ def step_gate(P, w):
         rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
         side = rows[-1].get('side', rows[-1]['score'])
     shown = gate_scores(parts)
+    shown.update(hair_check(P, w, blend_of(w), w('gate-hair')))
     return min(shown.values()), side, shown
 
 

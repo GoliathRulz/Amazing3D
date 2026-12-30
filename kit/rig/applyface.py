@@ -23,6 +23,7 @@ import numpy as np
 EYE_SHINE = 0.0
 SOCKET_SEED = (0.129, 0.590)
 SOCKET = (205, 196, 190)
+SOCKET_GLOW, SOCKET_GLOW_STRENGTH = (0.55, 0.32, 0.30), 0.6
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, tex, out = a[:3]
@@ -118,6 +119,8 @@ if body is not None and body.data.uv_layers.active:
         bs.inputs['Roughness'].default_value = 1.0
         bs.inputs['Specular IOR Level'].default_value = 0.0
         bs.inputs['Subsurface Weight'].default_value = 0.0
+        bs.inputs['Emission Color'].default_value = list(SOCKET_GLOW) + [1]
+        bs.inputs['Emission Strength'].default_value = SOCKET_GLOW_STRENGTH
         body.data.materials.append(sm)
         k = len(body.data.materials) - 1
         for i in hit:
