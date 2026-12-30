@@ -788,7 +788,7 @@ def pick_hair(P, w):
         return
     src, rows = blend_of(w), []
     for pack, st, credit in hair_styles(S):
-        d = w('hairpick', st)
+        d = os.path.join(w('hairpick'), st)
         if not os.path.exists(os.path.join(d, 'build', 'rigged.blend')):
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, 'spec.json'), 'w', encoding='utf-8') as fo:

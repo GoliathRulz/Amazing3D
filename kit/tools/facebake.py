@@ -475,11 +475,11 @@ def main(argv):
     A = np.array(json.load(open(a.marks))['pts'])[:, :2]
     X = V[idx][:, :2] * [1, -1]
     mx, ma = X.mean(0), A.mean(0)
-    s = np.sum((X - mx) * (A - ma)) / np.sum((X - mx) ** 2)
+    scale = np.sum((X - mx) * (A - ma)) / np.sum((X - mx) ** 2)
 
     def to_art(p):
         """A body point in the art's pixels, front view."""
-        return (p[..., :2] * [1, -1] - mx) * s + ma
+        return (p[..., :2] * [1, -1] - mx) * scale + ma
 
     print(
         'facebake: face points %.1f px rms off after alignment' % np.sqrt(np.mean(np.sum((to_art(V[idx]) - A) ** 2, 1)))
