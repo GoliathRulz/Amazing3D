@@ -914,7 +914,6 @@ json.dump(
 print('verts', len(vs), 'faces', len(fs))
 
 if A.tail_carve and A.tail_below > 0:
-
     def clean(T):
         T = ndimage.binary_fill_holes(T)
         To = ndimage.binary_opening(T, iterations=max(2, T.shape[0] // 300))

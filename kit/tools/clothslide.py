@@ -189,7 +189,7 @@ def through(M, piece, w, depth=DEPTH, reach=REACH):
     inbox = own & np.all((Xb > lo) & (Xb < hi), 1)
     tri = b['I'][own[b['I']].all(1) & inbox[b['I']].any(1)]
     out = []
-    idx = np.where(inbox)[0]
+    idx = np.nonzero(inbox)[0]
     fn = lambda X, I, f: np.cross(X[I[f, 1]] - X[I[f, 0]], X[I[f, 2]] - X[I[f, 0]])
     t, f, _, _ = rays(Xb[idx], -Nb[idx], Xc, c['I'], reach)
     for i, d, ff, nb_ in zip(idx, t, f, -Nb[idx]):
@@ -448,7 +448,7 @@ def together(M, near=0.0025, log=print):
     could cover it at every slider. Middle-line points closer than `near` take the mean of their shapes."""
     b = M.meshes['body']
     P = b['P']
-    idx = np.where(np.abs(P[:, 0]) < near)[0]
+    idx = np.nonzero(np.abs(P[:, 0]) < near)[0]
     groups = 0
     seen = set()
     for i in idx:
@@ -475,7 +475,7 @@ def soften(M, lo, hi, half=0.03, passes=4, log=print):
     P = b['P']
     key = {}
     wid = np.array([key.setdefault(tuple(np.round(x * 2000).astype(int)), i) for i, x in enumerate(P)])
-    reg = np.where((np.abs(P[:, 0]) < half) & (P[:, 1] > lo) & (P[:, 1] < hi))[0]
+    reg = np.nonzero((np.abs(P[:, 0]) < half) & (P[:, 1] > lo) & (P[:, 1] < hi))[0]
     nb = neighbours(wid[b['I']], len(P))
     for T in b['T']:
         for _ in range(passes):
@@ -715,7 +715,7 @@ def fix(path, clear=CLEAR, log=print):
         n = len(P)
         skin = (M.J['meshes'][c['index']].get('extras') or {}).get('fromSkin')
         own = under(M, piece)
-        cand = np.where(own)[0]
+        cand = np.nonzero(own)[0]
         Bp = b['P'][cand]
         k3 = np.zeros((n, 3), int)
         w3 = np.zeros((n, 3))
@@ -781,7 +781,7 @@ def fix(path, clear=CLEAR, log=print):
                                     push[q] += out_dir(Nb[i], Nc[q]) * (d + clear) * max(bw, 0.34)
                     moved = np.linalg.norm(push, axis=1) > 0
                     sm = push.copy()
-                    for i in np.where(moved)[0]:
+                    for i in np.nonzero(moved)[0]:
                         for q in nb[i]:
                             if not moved[q]:
                                 sm[q] += push[i] * 0.5 / max(1, len(nb[i]))
@@ -821,7 +821,7 @@ def fix(path, clear=CLEAR, log=print):
                                     )
                 mv = np.linalg.norm(push, axis=1) > 0
                 sm = push.copy()
-                for i in np.where(mv)[0]:
+                for i in np.nonzero(mv)[0]:
                     for q in nb[i]:
                         if not mv[q]:
                             sm[q] += push[i] * 0.5 / max(1, len(nb[i]))
@@ -831,7 +831,7 @@ def fix(path, clear=CLEAR, log=print):
                 break
         hem = open_edge(c['P'], c['I'])
         Nh = normals(c['P'], c['I'])
-        for i in np.where(hem)[0]:
+        for i in np.nonzero(hem)[0]:
             d = np.sqrt(((Bp - c['P'][i]) ** 2).sum(1)).min()
             if d < HEM_CLEAR:
                 c['P'][i] = c['P'][i] + Nh[i] * (HEM_CLEAR - d)
@@ -1031,7 +1031,7 @@ def push(path, pushes, log=print):
         nb = neighbours(c['I'], n)
         sm = d.copy()
         moved = np.linalg.norm(d, axis=1) > 0
-        for i in np.where(moved)[0]:
+        for i in np.nonzero(moved)[0]:
             for q in nb[i]:
                 if not moved[q]:
                     sm[q] += d[i] * 0.5 / max(1, len(nb[i]))
@@ -1075,7 +1075,7 @@ def bend(path, fit, log=print):
                 d = Nr * (np.minimum(dn, 0) if piece == 'body' else np.maximum(dn, 0))[:, None]
             moved = np.linalg.norm(d, axis=1) > 0
             sm = d.copy()
-            for i in np.where(moved)[0]:
+            for i in np.nonzero(moved)[0]:
                 for q in nb[i]:
                     if not moved[q]:
                         sm[q] += d[i] * 0.5 / max(1, len(nb[i]))

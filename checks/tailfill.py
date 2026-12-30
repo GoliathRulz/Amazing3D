@@ -130,7 +130,7 @@ def run():
     tails = [limb for limb in json.load(open(SPEC)).get('limbs', []) if limb.get('name', '').startswith('tail')]
     if not tails:
         print('tailfill: no tail limbs in', SPEC)
-        return 0
+        return
     pal = None
     for view in sorted(VIEWS, key=lambda v: v != 'back'):
         pth = os.path.join(OF, view + '.png')
@@ -166,8 +166,7 @@ def run():
             sh[m] = sh[m] * 0.4 + np.array([255, 0, 0]) * 0.6
             Image.fromarray(sh.astype(np.uint8)).save(opt('--show').replace('.png', '-%s.png' % view))
         print('tailfill: %s: %d px of the art tail off the built tail filled' % (view, m.sum()))
-    return 0
 
 
 if __name__ == '__main__':
-    sys.exit(run())
+    run()

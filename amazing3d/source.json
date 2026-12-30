@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "112cab9",
+    "commit": "501aeba",
     "copied": "2026-12-30"
   },
   "rules": {
-    "kept": 1236,
+    "kept": 1239,
     "leftOut": 74,
     "checklistKept": 23
   },
@@ -15,8 +15,8 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "29298b97d1c0ef01b61c764f2683b60eee287e2a17827fcd70927f46afa0e78d",
-    "artaudit": "c16343a47787daecce0dc81e8cb57adae99fab236e18937fd72f2c76e321aa34",
+    "rules": "839a5bb0f9aba970279a83847a97916bfa59b2d0f70d50bdfec21323df388346",
+    "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
     "selfrun-fit.mjs": "487680a03b08a426e49cd39d7e4da002587fade72708280779a32acf8e037106",
@@ -90,8 +90,8 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "02e6f44e2a61deb4d28c05f428fb60d041222f9e56e02ebbfa4c02d49f83d017",
-    "artaudit.mjs": "6270569b3380c30ffd7aaef131c5e5e2028278d3c16dfb304083d214d0047c75",
+    "rules.json": "4d2e487a3420e1a8493f354a5e50823e027eb29c1e0308247c767fd865a18d4a",
+    "artaudit.mjs": "c3cfc81878cd9b13b67c28ace00e5c110dbe198e7490ffd6c98e95b523c00248",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
     "selfrun.mjs": "97d31fdda0ecfe5e0c66f0893432727c05aa1489e4bff23b2d0d5b43dc530f0e",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "af5d1d7ba275da6088c6432909cf7ad0b4ad29af15ca2434657b5abc00e68e91",
-    "studio/kit-source.js": "f69aca341f36f7f8d8fe7810144e6a4fdd831278139ce8972c0e7cf8313f0411"
+    "studio/rules.js": "b2a96d1b8b237045760df4946b080eee1919f00a582c64979be3258268ae9eec",
+    "studio/kit-source.js": "7f550b01586652d7797f530e645e1a120fe954c750c4de5a848a3d6af5bc7d9a"
   }
 }

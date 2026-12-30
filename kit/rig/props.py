@@ -89,8 +89,7 @@ def tube(name, pts, r, cyclic=False):
 
 
 def twisted(name, pts, r, cyclic=False, strands=3):
-    """a laid rope: `strands` strands twisted round the path, each a tube; a plain tube read as a hose, not a rope (the owner
-    11-11 08:06Z: "The rope is not really looking like a wrap of rope")"""
+    """a laid rope: `strands` strands twisted round the path, each a tube; a plain tube read as a hose, not a rope"""
     P_ = np.array(pts, float)
     if cyclic:
         P_ = np.vstack([P_, P_[:1]])

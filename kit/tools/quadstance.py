@@ -115,7 +115,7 @@ def leg_bands(points, part, m):
     up, out = (points[:, 1] - m['floor']) / m['hip'], []
     for k in ('fore', 'hind'):
         for low in np.arange(0, 0.8, 0.1):
-            out.append(np.where((part[k] > 0.8) & (up > low) & (up <= low + 0.1))[0])
+            out.append(np.nonzero((part[k] > 0.8) & (up > low) & (up <= low + 0.1))[0])
     return out
 
 

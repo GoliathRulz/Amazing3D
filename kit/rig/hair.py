@@ -43,7 +43,7 @@ def scalp_mask(P, L, Wf, hl=None, N=None):
 def strand_texture(path, root, tip, shine, seed, n=(512, 1024), root_shade=0.35):
     """a lock's picture (RGBA): fine strands running its length (v), each its own shade and length, see-through between
     them and at the wispy tip, darker at the root, with a soft highlight band where light catches the lock's curve.
-    Real hair reads as strands, not a solid noodle (the owner 11-14 12:15Z, the reference photo)"""
+    Real hair reads as strands, not a solid noodle (the reference photo)"""
     from PIL import Image
 
     rng = np.random.default_rng(seed)
@@ -459,7 +459,7 @@ def build(pc, K):
             cen = np.array([GRn[lab == c].mean(0) if np.any(lab == c) else cen[c] for c in range(nc)])
         paths = []
         for c in range(nc):
-            gs = [resample(guides[i], 24)[0] for i in np.where(lab == c)[0]]
+            gs = [resample(guides[i], 24)[0] for i in np.nonzero(lab == c)[0]]
             if not gs:
                 paths.append(None)
                 continue
@@ -527,7 +527,7 @@ def build(pc, K):
         wn = np.clip(1 - wh - wc, 0, 1)
         for bn, w in (('head', wh), ('neck', wn), ('chest', wc)):
             g = ob.vertex_groups.new(name=bn)
-            for i in np.where(w > 0.001)[0]:
+            for i in np.nonzero(w > 0.001)[0]:
                 g.add([int(i)], float(w[i]), 'REPLACE')
     K['bind'](ob)
     ob['hair'] = 1
@@ -542,7 +542,7 @@ def outside(P, N, sel, tree, Vector):
     """only the scalp points seen from outside: a ray out along the normal meets no skin (the mouth's inside, the
     tongue and the back of the throat ride the head bone and passed every test of place, 11-14)"""
     keep = sel.copy()
-    for i in np.where(sel)[0]:
+    for i in np.nonzero(sel)[0]:
         if tree.ray_cast(Vector(P[i] + N[i] * 0.002), Vector(N[i]), 0.4)[0] is not None:
             keep[i] = False
     return keep
@@ -556,7 +556,7 @@ def coverage(P, N, sel, objs, bpy, Vector, reach=0.09):
     dg = bpy.context.evaluated_depsgraph_get()
     trees = [BVHTree.FromObject(o, dg) for o in objs]
     miss = []
-    for i in np.where(sel)[0]:
+    for i in np.nonzero(sel)[0]:
         p, n = Vector(P[i] - N[i] * 0.0005), Vector(N[i])
         if not any(t.ray_cast(p, n, reach)[0] is not None for t in trees):
             miss.append(i)

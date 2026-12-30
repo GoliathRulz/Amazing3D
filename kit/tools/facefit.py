@@ -124,7 +124,7 @@ def tie_points(rest, verts, cam, marks):
     c, osc, res = cam['centre'], cam['ortho'], cam['res']
     kx = c[0] + (marks[:, 0] / res - 0.5) * osc
     kz = c[2] - (marks[:, 1] / res - 0.5) * osc
-    head = np.where(rest[:, 2] > c[2] - 0.15)[0]
+    head = np.nonzero(rest[:, 2] > c[2] - 0.15)[0]
     out = []
     for x, z in zip(kx, kz):
         d = np.hypot(rest[head, 0] - x, rest[head, 2] - z)
@@ -148,7 +148,7 @@ def profile_rows(side):
         figure = ~((a[..., 1] > a[..., 0] + 25) & (a[..., 1] > a[..., 2] + 25))
     (x0, x1), rows = side['x'], {}
     for y in range(side['y'][0], side['y'][1]):
-        xs = np.where(figure[y, x0:x1])[0]
+        xs = np.nonzero(figure[y, x0:x1])[0]
         if len(xs):
             rows[y] = x0 + (xs.max() if side['facing'] > 0 else xs.min())
     edge = x1 - 1 if side['facing'] > 0 else x0
@@ -190,7 +190,7 @@ def side_terms(side, body, names, cols_full, Vb, idx, first, n, place=None):
     s1, ty1 = place if place else (first[n], first[n + 2])
     skin = np.array(sorted({i for f, g in body.faces if g == 'body' for i in f}))
     eye_y = Vw[body.group('helper-l-eye'), 1].mean()
-    mid = np.intersect1d(np.where((Vw[:, 1] > eye_y - 2.2) & (np.abs(Vw[:, 0]) < 0.03))[0], skin)
+    mid = np.intersect1d(np.nonzero((Vw[:, 1] > eye_y - 2.2) & (np.abs(Vw[:, 0]) < 0.03))[0], skin)
     rows = []
     for y, xa in profile_rows(side).items():
         band = mid[np.abs(Vw[mid, 1] - (-y * s1 + ty1)) < 0.02]

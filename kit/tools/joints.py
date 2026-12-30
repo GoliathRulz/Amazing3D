@@ -189,9 +189,9 @@ for s_ in 'LR':
 for b_ in ('thigh', 'shin', 'foot'):
     if b_ + '.L' in J and b_ + '.R' in J:
         for e in (0, 1):
-            m = round((J[b_ + '.L'][e][0] - J[b_ + '.R'][e][0]) / 2, 3)
-            J[b_ + '.L'][e][0] = m
-            J[b_ + '.R'][e][0] = -m
+            left, right = J[b_ + '.L'][e], J[b_ + '.R'][e]
+            m = round((left[0] - right[0]) / 2, 3)
+            left[0], right[0] = m, -m
 for nm, z0, z1 in (
     ('pelvis', hip, hip + (neck - hip) * 0.25),
     ('spine', hip + (neck - hip) * 0.25, hip + (neck - hip) * 0.55),

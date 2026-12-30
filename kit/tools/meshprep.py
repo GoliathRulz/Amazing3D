@@ -2,7 +2,7 @@
 sculpt) is stood in the kit's frame and written as a carve folder, so tools/joints.py, rig/skel.py and the rest of the
 rig run on it as on a carve.
 
-the owner 2026-12-02 (queued), approved 2026-12-11 12:51Z as phase 3 of the Amazing3D scope plan: a rigging studio that
+Part of the rigging studio (phase 3 of the Amazing3D scope plan), which
 "rigs any Amazing3D model", down to the fingers, with added bones and moves. Every rigging tool in the kit read
 carve.obj, written by tools/carve.py in one frame; a model from anywhere else could not be rigged. This is step one.
 

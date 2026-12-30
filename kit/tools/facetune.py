@@ -78,6 +78,7 @@ TONE_GRID, TONE_CELL = 4, 200
 LEARN_RUNS = 3
 LEARN_TOP = 24
 EXPLORE_EVERY = 3
+WIDE_GAIN = 0.02
 SEED_SHARE = 0.5
 
 
@@ -276,7 +277,7 @@ def side_eye(im, pts, facing):
         return None
     groups = [g for g in range(1, n + 1) if (seen & (near == g)).sum() >= EYE_MIN_PATCH] or [1]
     pick = max(groups, key=lambda g: float((L[seen & (near == g)] ** 2).sum()))
-    ys, xs = np.where(seen & (near == pick))
+    ys, xs = np.nonzero(seen & (near == pick))
     top, foot = ys.min(), ys.max()
     front, rear = (xs.min(), xs.max()) if facing == 'left' else (xs.max(), xs.min())
     front = iris_front(w, L, inside, skin_rg, top, foot, front, facing, (R, G, B))
@@ -314,7 +315,7 @@ def bridge_bend(A, M, pts, facing, h):
     part scores, is taken out), and the BRIDGE_CUT percentile of what is left, so a hump or a dip shows."""
     ys, gaps = [], []
     for y in range(int(pts['33'][1]), min(int(pts['4'][1]), A.shape[0] - 1) + 1):
-        xa, xm = np.where(A[y])[0], np.where(M[y])[0]
+        xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
         if len(xa) and len(xm):
             ys.append(y)
             gaps.append(float(xa.min() - xm.min()) if facing == 'left' else float(xa.max() - xm.max()))
@@ -342,7 +343,7 @@ def profile_parts(art, mod, pts, facing, mpts=None):
         gaps = []
         y1 = int(pts[k1 or k0][1] + under * h)
         for y in range(int(pts[k0][1]), min(y1, A.shape[0] - 1) + 1):
-            xa, xm = np.where(A[y])[0], np.where(M[y])[0]
+            xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
             if len(xa) and len(xm):
                 gaps.append(abs((xa.min() - xm.min()) if facing == 'left' else (xa.max() - xm.max())))
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
@@ -428,7 +429,7 @@ def tone_gap(art, mod, ignore, box):
     if not both.any():
         return 1.0
     la, lm = A[..., :3].mean(2), M[..., :3].mean(2)
-    ys, xs = np.where(both)
+    ys, xs = np.nonzero(both)
     yl = np.linspace(ys.min(), ys.max() + 1, TONE_GRID + 1).astype(int)
     xl = np.linspace(xs.min(), xs.max() + 1, TONE_GRID + 1).astype(int)
     gaps = []
@@ -636,9 +637,10 @@ def main(argv):
         0,
         False,
     )
+    wide_done = False
     for rnd in range(a.rounds):
         t0, before = time.time(), best['value']
-        wide = not steer or rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1
+        wide = not steer or (rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1 and not wide_done)
         x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
         was_wide, last_wide = last_wide, wide
         if not moved and not wide and not was_wide:
@@ -660,6 +662,7 @@ def main(argv):
             flush=True,
         )
         flat = flat + 1 if best['value'] - before < ROUND_GAIN else 0
+        wide_done = wide_done or (steer and wide and best['value'] - before < WIDE_GAIN)
         if step < SMALLEST:
             break
         if flat >= STALL_ROUNDS:

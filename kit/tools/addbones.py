@@ -2,7 +2,7 @@
 character needs and the body plan did not give it (a tail, ears, a jaw, wings, a second pair of arms), and a side the
 guess got wrong is mirrored from the side it got right.
 
-the owner 2026-12-02 (queued) and 2026-12-11 (phase 3 of the approved Amazing3D scope plan): the rigging studio rigs any
+Part of the rigging studio (phase 3 of the Amazing3D scope plan), which rigs any
 model and lets bones be added, such as a tail, as Hyper3D's prompt-edited skeletons do. Ours reads words offline from a
 fixed list (no AI is asked), so the same words always give the same bones and anything it does not know is said back.
 

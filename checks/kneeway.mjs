@@ -37,6 +37,16 @@ export function foldOf([x, y, z, w]) {
   return long < 1e-9 ? 0 : (((s * x) / long) * 2 * Math.atan2(long, s * w) * 180) / Math.PI;
 }
 
+function foldsPerClip(g, bin, folds, wrong) {
+  for (const clip of g.animations || []) {
+    let least = 0;
+    for (const c of clip.channels) {
+      if (c.target.path !== 'rotation' || !folds.test(g.nodes[c.target.node]?.name || '')) continue;
+      for (const q of turns(g, bin, clip.samplers[c.sampler].output)) least = Math.min(least, foldOf(q));
+    }
+    if (least < -PRESS) wrong.push([clip.name, Math.round(-least)]);
+  }
+}
 export function kneeWay(buf) {
   const { g, bin } = open(buf) || {};
   if (!g) return { joint: 'none', wrong: [] };
@@ -65,14 +75,7 @@ export function kneeWay(buf) {
   if (mid[1] >= OF_HIP * high('leg2_1L') || mid[1] >= (whole ? OF_ELBOW : OF_TOP) * top[1] || stands > ELBOW_STANDS)
     return { joint: 'elbow', wrong: [] };
   const wrong = [];
-  for (const clip of g.animations || []) {
-    let least = 0;
-    for (const c of clip.channels) {
-      if (c.target.path !== 'rotation' || !folds.test(g.nodes[c.target.node]?.name || '')) continue;
-      for (const q of turns(g, bin, clip.samplers[c.sampler].output)) least = Math.min(least, foldOf(q));
-    }
-    if (least < -PRESS) wrong.push([clip.name, Math.round(-least)]);
-  }
+  foldsPerClip(g, bin, folds, wrong);
   return { joint: 'knee', wrong };
 }
 
@@ -150,6 +153,15 @@ const AT_THE_ELBOW = {
   'lantern-keeper': [0.75, 0.42],
 };
 
+function testPaws(bad, paws) {
+  for (const [name, bytes, paw, fails] of paws) {
+    const ok = failsKnee(kneeWay(bytes), paw) === fails;
+    if (!ok) bad++;
+    console.log((ok ? 'ok    ' : 'FAIL  ') + name + (fails ? ' fails' : ' passes'));
+  }
+  console.log(bad ? `kneeway self-test: ${bad} wrong` : 'kneeway self-test: pass');
+  process.exit(bad ? 1 : 0);
+}
 function selfTest() {
   const cases = [
     ['a knee that folds the lower leg back', sample(0.45, 0, 80), 'knee', 0],
@@ -175,13 +187,7 @@ function selfTest() {
     ...Object.entries(AT_THE_KNEE).map(([n, [top, mid]]) => [n, sample(mid, 0, 80, top), false, false]),
     ...Object.entries(AT_THE_ELBOW).map(([n, [top, mid]]) => [n, sample(mid, 0, -80, top), false, true]),
   ];
-  for (const [name, bytes, paw, fails] of paws) {
-    const ok = failsKnee(kneeWay(bytes), paw) === fails;
-    if (!ok) bad++;
-    console.log((ok ? 'ok    ' : 'FAIL  ') + name + (fails ? ' fails' : ' passes'));
-  }
-  console.log(bad ? `kneeway self-test: ${bad} wrong` : 'kneeway self-test: pass');
-  process.exit(bad ? 1 : 0);
+  testPaws(bad, paws);
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -193,11 +199,12 @@ else if (isMain) {
     const { joint, wrong } = kneeWay(fs.readFileSync(file));
     const failed = failsKnee({ joint, wrong }, paw);
     if (failed) bad++;
+    const bend = failed
+      ? 'FAIL a hoofed animal folds at the knee: set the middle joint at the knee it shows (--paw for paws)'
+      : 'pass';
     const said = wrong.length
       ? 'FAIL the front knees fold backwards: ' + wrong.map(([c, d]) => `${c} ${d} degrees`).join(', ')
-      : failed
-        ? 'FAIL a hoofed animal folds at the knee: set the middle joint at the knee it shows (--paw for paws)'
-        : 'pass';
+      : bend;
     console.log(
       `${path.basename(file)}: ${joint === 'none' ? 'no front legs of that kind' : 'bends at the ' + joint}, ${said}`,
     );

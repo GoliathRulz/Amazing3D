@@ -104,8 +104,8 @@ def fit_art(art_rgb, shot, align='centre', flip=False, mmask=None):
 
 
 def gaps(artm, mask, shot, known=None, close_frac=0.012, min_frac=0.00004):
-    """(L890) background inside the model where the art is solid: a toe standing free of its foot, an ear off its skull.
-    The model's
+    """(L890) background inside the model where the art is solid: a toe standing free of its foot, an ear off its skull
+    . The model's
     outline is closed by a small disc (`close_frac` of its height): what that closing fills but the model leaves empty,
     and the art has solid, is a gap. Returns [(area m2, h, z, width m)] largest first, each over `min_frac` of the figure's
     height squared."""
@@ -167,7 +167,7 @@ def run_span(mask, shot, p, q):
     ok = (us >= 0) & (us < mask.shape[1]) & (vs >= 0) & (vs < mask.shape[0])
     on = np.zeros(n, bool)
     on[ok] = mask[vs[ok], us[ok]]
-    i = np.where(on)[0]
+    i = np.nonzero(on)[0]
     return 0.0 if not len(i) else (i[-1] - i[0] + 1) * math.hypot(q[0] - p[0], q[1] - p[1]) / max(1, n - 1)
 
 
@@ -204,8 +204,8 @@ def across(mask, shot, j0, j1, reach):
 
 def figure(mask, shot):
     """the figure's middle (h) and ground (z) and height in metres, from its mask"""
-    rows = np.where(mask.any(1))[0]
-    cols = np.where(mask.any(0))[0]
+    rows = np.nonzero(mask.any(1))[0]
+    cols = np.nonzero(mask.any(0))[0]
     if not len(rows):
         return 0.0, 0.0, 1.0
     top = shot.to_m(0, rows[0])[1]

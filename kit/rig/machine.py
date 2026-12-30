@@ -355,8 +355,7 @@ def b_gear(P):
         a0 = 2 * math.pi * k / N
         step = 2 * math.pi / N
         for fa, rad in ((-0.5, rr), (-0.28, ro), (0.28, ro), (0.5, rr)):
-            for _sub in [0] if fa not in (-0.5,) else [0]:
-                o.append((rad * math.cos(a0 + fa * step * 1.0), rad * math.sin(a0 + fa * step * 1.0)))
+            o.append((rad * math.cos(a0 + fa * step * 1.0), rad * math.sin(a0 + fa * step * 1.0)))
     pts = []
     for p in o:
         if not pts or (abs(p[0] - pts[-1][0]) + abs(p[1] - pts[-1][1])) > 1e-6:

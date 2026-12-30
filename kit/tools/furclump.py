@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import json
@@ -28,7 +29,7 @@ AMP, SIZE, SEED, SHADE, MAT = (
 )
 SINK = float(opt('--sink', 0.5))
 STRANDS = float(opt('--strands', 'nan'))
-STRANDS = None if STRANDS != STRANDS else STRANDS
+STRANDS = None if math.isnan(STRANDS) else STRANDS
 
 b = open(IN, 'rb').read()
 jl = struct.unpack('<I', b[12:16])[0]

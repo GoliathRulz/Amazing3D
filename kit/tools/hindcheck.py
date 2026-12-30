@@ -431,7 +431,7 @@ def block_animal(path, broken, cloak=False):
     if cloak:
         Q = np.concatenate([P * 1.04 + [0, 0.004 * k, 0] for k in range(3)])
         U = np.concatenate([T + len(P) * k for k in range(3)])
-        top = np.array([np.isin(t, np.where(np.tile(P[:, 1], 3) > 0.47)[0]).all() for t in U])
+        top = np.array([np.isin(t, np.nonzero(np.tile(P[:, 1], 3) > 0.47)[0]).all() for t in U])
         hold = np.zeros((len(Q), 4), np.float32)
         hold[:, 0] = 1
         ids = [g.add(Q), g.add(np.tile(joints, (3, 1)), 5123, 'VEC4'), g.add(hold), g.add(U[top].reshape(-1, 1), 5125)]

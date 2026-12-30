@@ -63,7 +63,7 @@ def horn(V, at, tall):
     """The points of the slim end of what stands highest between the ears; none when that is no horn."""
     mid, out = (at['ear.L'] + at['ear.R']) / 2, at['ear.L'] - at['ear.R']
     off = np.abs((V - mid) @ (out / np.linalg.norm(out)))
-    line = np.where((off < LINE * tall) & (V[:, 1] > mid[1]) & (V[:, 2] > at['head'][2]))[0]
+    line = np.nonzero((off < LINE * tall) & (V[:, 1] > mid[1]) & (V[:, 2] > at['head'][2]))[0]
     if not len(line):
         return line
     away = np.linalg.norm(V - at['head'], axis=1)
@@ -74,7 +74,7 @@ def horn(V, at, tall):
     ring = (np.abs(along - DOWN * tall) < 0.012 * tall) & (wide < 0.1 * tall)
     if not ring.any() or wide[ring].max() > SLIM * tall:
         return line[:0]
-    return np.where((along > -0.01 * tall) & (along < LONG * tall) & (wide < SLIM * tall))[0]
+    return np.nonzero((along > -0.01 * tall) & (along < LONG * tall) & (wide < SLIM * tall))[0]
 
 
 def ears_own(share):
@@ -113,7 +113,7 @@ def parts_on_head(animal):
         if len(spike):
             out.append((f'horn ({name})', V[spike], W[spike]))
         for p in np.unique(piece[W[:, ears].sum(1) > 1e-3]):
-            on = np.where(piece == p)[0]
+            on = np.nonzero(piece == p)[0]
             centre, wide = (V[on].min(0) + V[on].max(0)) / 2, np.ptp(V[on], 0).max()
             lid = wide < 0.1 * tall and any(np.linalg.norm(centre - e) < EYE * tall for e in eyes)
             if p == main or lid or ears_own(W[on][:, ears]):
