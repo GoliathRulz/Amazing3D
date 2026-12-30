@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.54 (2026-12-30)
+
+- Rules from Character Rig Kit commit 7b62820: 1268 rules.
+  - Make a person: the braid is solid, with fat teardrop lobes bulging past its edge, one bundle leaving the tie,
+    thin round bands snug to the head (a band colour can be given), and a tuft that tapers. The cap lifts as one
+    piece, so its sheets keep together, and the hairline over the face stays put (L1455).
+
 ## 1.17.53 (2026-12-30)
 
 - Rules from Character Rig Kit commit 7e6ba9b: 1267 rules.
