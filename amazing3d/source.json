@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "da682d4",
+    "commit": "670b6a4",
     "copied": "2026-12-30"
   },
   "rules": {
-    "kept": 1270,
+    "kept": 1271,
     "leftOut": 75,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "ef5108a7380c2cc32dfad9750efa1bdba21607660f640d8cbb3f5e49f39797d5",
+    "rules": "1b3e5ab65f70efd2109a2b69f4eb3eea71c2f249c3a18d5a5ef51ecc5cf21c42",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "b044847be02957acfb5c29e9d65431b2ab312b0ab15948665e5465f328ec9916",
+    "rules.json": "84cb054d9b60365f8b5e3286deeb48f6802638c120267ad37416048222031406",
     "artaudit.mjs": "c3cfc81878cd9b13b67c28ace00e5c110dbe198e7490ffd6c98e95b523c00248",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "4036512836365514c74b2630179f19704728a4e3b3069be1c969167c163c5ffd",
-    "studio/kit-source.js": "256e49ef42740363287572bbd8ce0d7f4fba1c37969d35bd885cee98885d8198"
+    "studio/rules.js": "ce4d9ea6afccb5f804dd50496a60fa4bb00af891656497789db07137c24a28e2",
+    "studio/kit-source.js": "7dbfa9ccccd307fc4dce45a682291023fab7e6b63b133929a474a1a1d6da9ceb"
   }
 }

@@ -53,6 +53,7 @@ from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fitlevel import bar as level_bar, rounds as level_rounds
+from bandread import read_band
 from quartercheck import TURN_NEAR, facing as quarter_facing, steady_miss
 
 JSON = '.json'
@@ -917,6 +918,17 @@ def median_rgb(art, mask):
     return ','.join('%d' % c for c in np.median(art[mask], 0))
 
 
+def art_band(P, w):
+    """The braid's tie colour read from the art's side picture (tools/bandread.py, L1458), or None."""
+    art = np.asarray(Image.open(w(SIDE_CROP)).convert('RGB'))
+    mask = np.asarray(Image.open(w(SIDE_HAIR)).convert('L')) > 127
+    if art.shape[:2] != mask.shape:
+        return None
+    band = read_band(art, mask, json.load(open(w(SIDE_MARKS)))['pts'], P['side']['facing'])
+    print("facemake: the braid's band read from the art: %s" % (band or 'none'))
+    return band
+
+
 def plait(P, w, d, on, st):
     """The style on the head in on/ with its tail plaited into one braid (rig/braid.py, L1450), in d/braided/, or
     None when it would not plait."""
@@ -927,8 +939,9 @@ def plait(P, w, d, on, st):
             shutil.copy(os.path.join(on, f), bon)
     cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--', os.path.join(on, PAINTED_NAME)]
     cmd += [os.path.join(bon, PAINTED_NAME), '--fit', w(FIT_FILE)] + braid_size(w)
-    if P.get('band'):
-        cmd += ['--band', ','.join(str(int(c)) for c in P['band'])]
+    band = P.get('band') or art_band(P, w)
+    if band:
+        cmd += ['--band', ','.join(str(int(c)) for c in band)]
     code, said = run(cmd)
     if code:
         print('facemake: hair style %s not braided: %s' % (st, said.strip().splitlines()[-1:]))

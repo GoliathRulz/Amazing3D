@@ -4,10 +4,12 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.55 (2026-12-30)
 
-- Rules from Character Rig Kit commit da682d4: 1270 rules.
+- Rules from Character Rig Kit commit 670b6a4: 1271 rules.
   - Make a person: the braid's top lies on the head and starts inside the cap, so no open end or knob shows; its
     strands are smooth, the tip keeps its colour, and the tuft ends in fine uneven points (L1456).
   - Make a person: person.json takes an optional "band" colour, r, g, b of 0 to 255, for the braid's tie (L1457).
+  - Make a person: the braid's tie colour is read from the side picture, as a strip darker than the hair on both
+    sides of it, when person.json gives none (L1458).
 
 ## 1.17.54 (2026-12-30)
 
