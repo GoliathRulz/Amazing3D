@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.46 (2026-12-30)
+
+- Rules from Character Rig Kit commit 08a4ac5: 1246 rules.
+  - Make a person: every profile the art has. Give a person `"sides": [{"art": picture, "facing": "right"}]` and the
+    gate scores each other profile as it scores the side, and the side passes only if all of them do (`facemake.py`,
+    L1432). No face is the same on both sides.
+
 ## 1.17.45 (2026-12-30)
 
 - Rules from Character Rig Kit commit 9ab4971: 1245 rules.
