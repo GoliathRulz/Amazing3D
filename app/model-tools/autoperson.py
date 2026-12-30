@@ -8,7 +8,9 @@
 # Works with: person.rs (runs it with the model tools' Python), personsetup.py (where the person tools are),
 # shapesteps.py (progress, Stop and running a program), kit/tools/facemake.py and kit/tools/persontiers.py.
 # Usage: autoperson.py <kit folder> <person tools folder> <art folder> <woman|man> <age> <level> <left|right> <out>
-# The art folder holds face.png (the face from the front) and side.png (the head from the side, facing left or right).
+# The art folder holds face.png (the face from the front) and side.png (the head from the side, facing left or right),
+# and may hold quarter-left.png and quarter-right.png (the face turned a little either way) and side-other.png (the head
+# from its other side): the face is held to each one given, and tuned against the three-quarter views.
 # Writes person.glb, person.pc.glb, person.phone.glb, compare.png (the art, the model and where they differ) and
 # report.json in out. The last line printed is what the person reads.
 # Exit 0 made, 3 not made: short of the level, a picture it cannot read, or stopped; 1 anything else.
@@ -44,9 +46,14 @@ STEP_WORDS = {
     'tune': 'Tuning the face: the longest part',
     'gaze': 'Turning the eyes to look where the pictures do',
     'tone': 'Matching the skin and lash colour',
+    'hair': 'Picking the hairstyle and matching its colour',
     'gate': 'Checking the face against your level',
 }
 
+
+# The pictures a person may add: three-quarter views (facemake.py "quarters") and the other profile ("sides").
+QUARTERS = ('quarter-left.png', 'quarter-right.png')
+OTHER_SIDE = 'side-other.png'
 
 SHEET_KIND = 'clear'  # how the sheet is laid: a face made on the older black sheet is made again
 
@@ -93,10 +100,22 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
         'level': level,
         'learn': os.path.join(tools, 'learned-faces.jsonl'),
     }
+    person.update(more_views(art, facing))
     path = os.path.join(work, 'person.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(person, f, indent=1)
     return path
+
+
+def more_views(art, facing):
+    """The added pictures in the person file: each three-quarter view, and the other profile facing the other way."""
+    more = {}
+    quarters = [os.path.join(art, n) for n in QUARTERS if os.path.isfile(os.path.join(art, n))]
+    if quarters:
+        more['quarters'] = [{'art': p} for p in quarters]
+    if os.path.isfile(os.path.join(art, OTHER_SIDE)):
+        more['sides'] = [{'art': os.path.join(art, OTHER_SIDE), 'facing': 'left' if facing == 'right' else 'right'}]
+    return more
 
 
 def where_now(said):
@@ -118,10 +137,11 @@ def main():
     work = os.path.join(tools, 'work')
     os.makedirs(work, exist_ok=True)
     os.makedirs(out, exist_ok=True)
-    pics = [os.path.join(art, n) for n in ('face.png', 'side.png')]
+    pics = [os.path.join(art, n) for n in ('face.png', 'side.png', *QUARTERS, OTHER_SIDE)]
     # the pictures are named by what is in them: the page writes both again on every Make, so a time would always
     # differ and throw the finished tuning away
-    pics = [hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.isfile(p)]
+    # an added picture, or one taken away, starts a new face: the tune is held to every picture given
+    pics = [os.path.basename(p) + hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.isfile(p)]
     # a new rules pack can find other marks and scores, so its tools are part of what was asked
     made = sorted(glob.glob(os.path.join(kit, 'tools', '*.py')))
     rules = hashlib.sha256(b''.join(open(p, 'rb').read() for p in made)).hexdigest()
@@ -166,7 +186,7 @@ def main():
     say(tools, 'Making the Original, PC and Phone versions')
     blend = next(
         os.path.join(face, d, 'painted.blend')
-        for d in ('toned', 'gazed', 'build')
+        for d in ('haired', 'toned', 'gazed', 'build')  # the newest: the hair step's head carries the hair picked
         if os.path.isfile(os.path.join(face, d, 'painted.blend'))
     )
     cmd = [sys.executable, os.path.join(kit, 'tools', 'persontiers.py'), blend, os.path.join(face, 'tune', 'best.json')]

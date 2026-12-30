@@ -3,6 +3,15 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.10 (2026-12-30)
+
+- **More pictures, a more exact face from every angle**: Make a person now takes three more pictures, all optional:
+  the face turned a little one way, turned a little the other way, and the head from its other side. The face is held
+  to each one you give: it is tuned against the turned pictures every round, and checked against both sides before it
+  counts as made. A picture added, changed or taken away starts a new face.
+- **The hair step says what it is doing** while it runs, and the finished person now always carries the hairstyle
+  picked for it.
+
 ## 1.11.9 (2026-12-30)
 
 - **The hair credits are back in NOTICE**: the rules release after 1.11.7 rewrote NOTICE from an older copy and

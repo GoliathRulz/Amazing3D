@@ -119,7 +119,10 @@ up) builds a realistic person from two close-up pictures, with no AI service and
    the fingerprint the app carries before it is kept. **Stop** ends it; pressing Set up again goes on from there.
 2. Pick **Face from the front** and **Head from the side**: `.png` close-ups of the same adult, the whole head in
    view. Say which way the nose points in the side picture, pick **woman** or **man**, give the **Age**, and pick the
-   **Fit level**: Realistic (0.95, the one for realistic people), Normal (0.90) or Lite (0.80).
+   **Fit level**: Realistic (0.95, the one for realistic people), Normal (0.90) or Lite (0.80). For a face that is
+   exact from every angle, also pick the optional pictures: the face **turned a little** each way (three-quarter
+   views) and the **head from the other side**. The face is tuned against the turned ones and checked against each
+   one given; a box left empty is not used.
 3. Press **Make the person**. The first run takes hours on a laptop: it reads the face, builds and paints it, and
    tunes it against both pictures until every part of the face meets the level. The step it is on shows under it,
    and the studio stays usable.
