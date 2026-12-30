@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "501aeba",
+    "commit": "abda3fe",
     "copied": "2026-12-30"
   },
   "rules": {
-    "kept": 1239,
+    "kept": 1240,
     "leftOut": 74,
     "checklistKept": 23
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "839a5bb0f9aba970279a83847a97916bfa59b2d0f70d50bdfec21323df388346",
+    "rules": "3903fdc5df6cb75ca0b4dc0c2b8f849d6dff27f9f1b2a627daea51896ac53533",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "4d2e487a3420e1a8493f354a5e50823e027eb29c1e0308247c767fd865a18d4a",
+    "rules.json": "6eb15aa7d09ffefc591f96e267ce4ab509c12e2ae8d078661370b33148977197",
     "artaudit.mjs": "c3cfc81878cd9b13b67c28ace00e5c110dbe198e7490ffd6c98e95b523c00248",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "b2a96d1b8b237045760df4946b080eee1919f00a582c64979be3258268ae9eec",
-    "studio/kit-source.js": "7f550b01586652d7797f530e645e1a120fe954c750c4de5a848a3d6af5bc7d9a"
+    "studio/rules.js": "c7ffddde2f41e48adb54e450ef70f5cf1eae39f1cf2cdd7073e65af3a8c61905",
+    "studio/kit-source.js": "bc2ca84acaf333aa8a6bc768774738fffeab704cc1b2098ad4047d3ed0891269"
   }
 }
