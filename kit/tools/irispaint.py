@@ -28,6 +28,11 @@ from PIL import Image
 NR = 64
 STOCK = {'size': 1024, 'pupil': 38.0, 'limbus': 118.0, 'centres': ((722, 302), (294, 724))}
 IRIS_SIDES = np.radians(np.r_[np.arange(-35, 36, 3), np.arange(145, 216, 3)])
+IRIS_LOW = np.radians(np.arange(55, 126, 3))
+LOW_GAIN = (1.0, 1.5)
+GLINT_K, GLINT_MIN = 1.6, 170.0
+GLINT_AGREE = 0.25
+GLINT_R = (0.06, 0.25)
 
 
 def art_profile(art, A):
@@ -49,8 +54,49 @@ def art_profile(art, A):
     return np.mean(prof, 0)
 
 
-def paint(E, P):
-    """The stock texture E with each iris recoloured by the profile P, its fibres and a limbal ring kept."""
+def low_gain(art, A):
+    """How much lighter the art's irises are below the pupil than at their sides (L1412), both eyes, within LOW_GAIN."""
+    gains = []
+    for c, ring in ((468, (469, 470, 471, 472)), (473, (474, 475, 476, 477))):
+        r = np.mean([np.linalg.norm(A[k] - A[c]) for k in ring])
+        cx, cy = A[c]
+        light = []
+        for angles in (IRIS_SIDES, IRIS_LOW):
+            vals = []
+            for rr in np.linspace(0.4, 0.9, 6) * r:
+                yi = np.clip((cy + rr * np.sin(angles)).round().astype(int), 0, art.shape[0] - 1)
+                xi = np.clip((cx + rr * np.cos(angles)).round().astype(int), 0, art.shape[1] - 1)
+                vals.extend(art[yi, xi].mean(1))
+            light.append(np.median(vals))
+        gains.append(light[1] / max(light[0], 1.0))
+    return float(np.clip(np.mean(gains), *LOW_GAIN))
+
+
+def glint(art, A):
+    """The art's catchlight as (dx, dy, radius, colour) in shares of the iris radius (L1412), or None when the art
+    has none or the two eyes' do not agree (a light patch in one eye only is paint, not a reflection)."""
+    found = []
+    for c, ring in ((468, (469, 470, 471, 472)), (473, (474, 475, 476, 477))):
+        r = np.mean([np.linalg.norm(A[k] - A[c]) for k in ring])
+        cx, cy = A[c]
+        ys, xs = np.mgrid[int(cy - r) : int(cy + r) + 1, int(cx - r) : int(cx + r) + 1]
+        px = art[ys.clip(0, art.shape[0] - 1), xs.clip(0, art.shape[1] - 1)]
+        d, L = np.hypot(xs - cx, ys - cy) / r, px.mean(2)
+        hot = (d < 0.95) & (L > max(GLINT_K * np.median(L[(d > 0.35) & (d < 0.9)]), GLINT_MIN))
+        if not hot.any():
+            return None
+        found.append(
+            ((xs[hot].mean() - cx) / r, (ys[hot].mean() - cy) / r, np.sqrt(hot.sum() / np.pi) / r, px[hot].mean(0))
+        )
+    (x0, y0, r0, c0), (x1, y1, r1, c1) = found
+    if np.hypot(x0 - x1, y0 - y1) > GLINT_AGREE:
+        return None
+    return (x0 + x1) / 2, (y0 + y1) / 2, float(np.clip((r0 + r1) / 2, *GLINT_R)), (c0 + c1) / 2
+
+
+def paint(E, P, gain=1.0, shine=None):
+    """The stock texture E with each iris recoloured by the profile P, its fibres and a limbal ring kept, its lower
+    half lifted by gain and the art's catchlight painted on (L1412). The texture's up is the eye's up."""
     T = E.copy()
     n = STOCK['size']
     ys, xs = np.mgrid[:n, :n]
@@ -69,8 +115,14 @@ def paint(E, P):
         sums, cnt = np.bincount(db[m], L[m], 201), np.bincount(db[m], None, 201)
         rel = np.clip(L[m] / np.maximum(sums[db[m]] / np.maximum(cnt[db[m]], 1), 1), 0.6, 1.5)[:, None]
         lim = 1 - 0.45 * np.clip((d[m] - (RI - 16)) / 16, 0, 1)[:, None]
-        new = np.clip(col * (0.55 + 0.45 * rel) * lim, 0, 255)
-        new[d[m] < RP + 1] = (12, 10, 10)
+        below = np.clip((ys[m] - cy) / np.maximum(d[m], 1), 0, 1)[:, None]
+        new = np.clip(col * (0.55 + 0.45 * rel) * lim * (1 + (gain - 1) * below), 0, 255)
+        if shine is not None:
+            gx, gy, gr, gc = shine
+            gd = np.hypot(xs[m] - cx - gx * RI, ys[m] - cy - gy * RI) / (gr * RI)
+            g = np.clip(1.5 - gd, 0, 1)[:, None]
+            new = g * gc + (1 - g) * new
+        new[(d[m] < RP + 1) & (g[:, 0] == 0 if shine is not None else True)] = (12, 10, 10)
         a = (np.clip((d[m] - RP + 2) / 4, 0, 1) * np.clip((RI + 6 - d[m]) / 8, 0, 1))[:, None]
         T[m, :3] = a * new + (1 - a) * E[m, :3]
     return T
@@ -93,9 +145,13 @@ def main(argv):
             return 1
     A = np.array(json.load(open(pos[1]))['pts'])[:, :2]
     P = art_profile(np.asarray(Image.open(pos[0]).convert('RGB')).astype(np.float32), A)
-    T = paint(np.asarray(Image.open(stock).convert('RGBA')).astype(np.float32), P)
+    art = np.asarray(Image.open(pos[0]).convert('RGB')).astype(np.float32)
+    gain, shine = low_gain(art, A), glint(art, A)
+    T = paint(np.asarray(Image.open(stock).convert('RGBA')).astype(np.float32), P, gain, shine)
     Image.fromarray(T.astype(np.uint8), 'RGBA').save(pos[2])
     print('irispaint: pupil edge, middle, limbus:', P[[0, NR // 2, int(NR * 0.93)]].round().tolist())
+    where = 'none' if shine is None else 'at (%.2f, %.2f), radius %.2f' % shine[:3]
+    print('irispaint: lower half x%.2f, catchlight %s' % (gain, where))
     return 0
 
 
