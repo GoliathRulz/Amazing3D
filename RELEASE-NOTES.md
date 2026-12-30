@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.43 (2026-12-30)
+
+- Rules from Character Rig Kit commit abda3fe: 1240 rules.
+  - Make a person: the eye-front setting moves the lids as far as the eyeball they touch, so a tuned eye no longer
+    shows its ball below the lower lid from the side (`eyefront.py`, L1427). Rebuild a person tuned with eye-front
+    above 0.4 on an earlier pack.
+
 ## 1.17.42 (2026-12-30)
 
 - Rules from Character Rig Kit commit 501aeba: 1239 rules.

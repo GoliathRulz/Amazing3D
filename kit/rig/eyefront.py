@@ -8,7 +8,7 @@ socket's rim brought forward together, so the tuner can match a side art whose l
 Flow: open the blend; find each eyeball's centre from the 'eyes' mesh (its two halves by side); on every mesh with
 shape keys (body, eyes, lashes), weigh each point by a smooth fade of its distance from the nearer eye's centre across
 the face (full to FRONT_REACH[0], gone by FRONT_REACH[1]) and by depth (none behind the centre, full FRONT_DEPTH in
-front of it); move it EYE_FRONT forward (-y) times its weight; write the key; save the blend in place.
+front of it), and any point within LID_TOUCH of a ball fully (L1427); move it EYE_FRONT forward (-y) times its weight; write the key; save the blend in place.
 
 Works with: tools/facemake.py (step_build calls this after rig/human.py), tools/facetune.py (tunes tune:eye-front as a
 dial), rig/tunerender.py (sets it per render).
@@ -18,10 +18,12 @@ import sys
 
 import bpy
 import numpy as np
+from scipy.spatial import cKDTree
 
 EYE_FRONT = 0.0048
 FRONT_REACH = (0.010, 0.036)
 FRONT_DEPTH = 0.006
+LID_TOUCH = (0.002, 0.006)
 MESHES = ('body', 'eyes', 'lashes')
 
 
@@ -48,6 +50,7 @@ def main(argv):
         return 2
     e = coords(eyes)
     centres = [e[e[:, 0] > 0].mean(0), e[e[:, 0] <= 0].mean(0)]
+    balls = cKDTree(e)
     most = 0
     for name in MESHES:
         o = bpy.data.objects.get(name)
@@ -58,6 +61,7 @@ def main(argv):
         for c in centres:
             d = base - c
             w = np.maximum(w, fade(np.hypot(d[:, 0], d[:, 2]), *FRONT_REACH) * fade(-d[:, 1], FRONT_DEPTH, 0.0))
+        w = np.maximum(w, fade(balls.query(base)[0], *LID_TOUCH))
         if name == 'eyes':
             w[:] = 1.0
         k = o.data.shape_keys.key_blocks.get('tune:eye-front') or o.shape_key_add(name='tune:eye-front', from_mix=False)
