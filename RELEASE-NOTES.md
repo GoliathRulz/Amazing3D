@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.49 (2026-12-30)
+
+- Rules from Character Rig Kit commit 7005b25: 1251 rules.
+  - Make a person: the wide tuning rounds score their sets side by side (`facetune.py --jobs`, default 4, L1438).
+    On one person's real round of 151 sets, scoring took 186 s instead of 617 s, with every score identical; the first
+    set is still scored alone when no fit is held, so the fit never depends on which set finished first.
+
 ## 1.17.48 (2026-12-30)
 
 - Rules from Character Rig Kit commit 246d28e: 1251 rules.
