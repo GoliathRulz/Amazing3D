@@ -4,10 +4,13 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.47 (2026-12-30)
 
-- Rules from Character Rig Kit commit b5cd128: 1247 rules.
+- Rules from Character Rig Kit commit dced7f1: 1248 rules.
   - Make a person paints again. On 1.17.46 every face stopped at the paint step with an error, before any tuning:
     two things in `facebake.py` shared one name. The paint now matches the paint from before that change pixel for
     pixel (L1433). Update from 1.17.46 before making a person.
+  - Face points sit on the face. Some points of the face, brow points among them, were tied to the back of the head
+    when no front skin was close enough; they now tie only to the front skin under them (`facefit.py`, L1434), so the
+    fit moves the brow, not the skull, and the hair check reads the brows where they are.
 
 ## 1.17.46 (2026-12-30)
 
