@@ -4,7 +4,7 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.40 (2026-12-29)
 
-- Rules from Character Rig Kit commit 67c8a53: 1222 rules.
+- Rules from Character Rig Kit commit 67c8a53: 1221 rules.
   - Make a person: the catchlight is found in the brightest 3% of the art's iris, so a pale iris keeps its glint
     (`irispaint.py`, L1413).
   - Make a person: the eye socket seen past the eyeball's outer corner is a wet pink, not a black sliver
