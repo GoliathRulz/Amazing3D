@@ -4,7 +4,7 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.50 (2026-12-30)
 
-- Rules from Character Rig Kit commit 657444b: 1256 rules.
+- Rules from Character Rig Kit commit 1fe4086: 1257 rules.
   - Make a person: new controls for the profile above the nose. The build adds `tune:brow-ridge`, `tune:nose-root`
     and `tune:forehead` (each out and in, `rig/profilefill.py`), which the tuner sets like its other dials. The nose's
     root and the forehead are placed by height from the eye corners, where one tuned head missed its art (its
@@ -15,6 +15,8 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
     time from the first try's misses; it is kept only when it beats the round's own pick (`--no-joint` turns it
     off; needs scipy, L1439, L1443).
   - Make a person: each round's front and three-quarter pictures are read in one MediaPipe run (L1441).
+  - Make a person: the side's feature match leaves out freckle specks and lines cut by the crop's edge, on both
+    pictures; on one tuned face's round it read .60 to .62 before and .71 to .72 after (`facelike.py`, L1444).
 
 ## 1.17.49 (2026-12-30)
 
