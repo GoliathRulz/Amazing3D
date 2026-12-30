@@ -219,6 +219,29 @@ def patches(m):
     return sorted(out, key=lambda p: -p[0])
 
 
+SPECK = 20
+
+
+def side_lines(m):
+    """A side view's feature mask with its specks (under SPECK pixels) and the lines its crop cuts (patches that run
+    into the crop's edge) left out (L1444): on one profile they cost the match about .10, and neither is a feature."""
+    seen = np.zeros_like(m)
+    out = np.zeros_like(m)
+    H, W = m.shape
+    for y0, x0 in zip(*np.nonzero(m)):
+        if seen[y0, x0]:
+            continue
+        stack, ys, xs = [(y0, x0)], [], []
+        seen[y0, x0] = True
+        while stack:
+            grow_patch(H, W, m, seen, stack, xs, ys)
+        ys, xs = np.array(ys), np.array(xs)
+        cut = xs.min() <= 0 or ys.min() <= 0 or xs.max() >= W - 1 or ys.max() >= H - 1
+        if len(ys) >= SPECK and not cut:
+            out[ys, xs] = True
+    return out
+
+
 def eyes(m):
     """The two biggest patches in the upper half, off the sides, left one first; fewer when the face has fewer."""
     H = m.shape[0]
@@ -312,13 +335,10 @@ def check_points(S, fails, o, pa, pm, pts):
             )
 
 
-def check(o):
-    """Runs the three parts and returns (result, fails, the three pictures for the sheet)."""
+def kept_lines(o, fa, fm, ca):
+    """The two feature masks with what never counts left out: outside the art's skin (--skin-only), the --ignore
+    picture's white and, in a profile, specks and cut lines."""
     S = o['size']
-    ga, ca = crop(o['art'], o['box'], S)
-    gm, cm = crop(o['render'], o['rbox'], S)
-    fa, fm = features(ga), features(gm)
-    r = max(1, round(0.02 * S))
     if o[
         'skin_only'
     ]:
@@ -347,6 +367,19 @@ def check(o):
         )
         fa = fa & ~ig
         fm = fm & ~ig
+    if o['side_marks']:
+        fa, fm = side_lines(fa), side_lines(fm)
+    return fa, fm
+
+
+def check(o):
+    """Runs the three parts and returns (result, fails, the three pictures for the sheet)."""
+    S = o['size']
+    ga, ca = crop(o['art'], o['box'], S)
+    gm, cm = crop(o['render'], o['rbox'], S)
+    fa, fm = features(ga), features(gm)
+    r = max(1, round(0.02 * S))
+    fa, fm = kept_lines(o, fa, fm, ca)
     a_share = near(fa, fm, r).sum() / max(1, fa.sum())
     m_share = near(fm, fa, r).sum() / max(1, fm.sum())
     score = round((a_share + m_share) / 2, 3)

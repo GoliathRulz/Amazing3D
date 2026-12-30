@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "7005b25",
+    "commit": "1bff445",
     "copied": "2026-12-30"
   },
   "rules": {
-    "kept": 1251,
+    "kept": 1260,
     "leftOut": 75,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "3c104bd6387675dde784eaa090b0f36e4180329b14b03387994ecda43b0a35d4",
+    "rules": "c42f58b9882f3d3e7ce18aad499db1c7d82bbbaee44f62b8bfea3271d0e9bfdd",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "e26478402fe6314e4a4d6d56172cd67db3fb29f75642b8f804e4b93779418862",
+    "rules.json": "c5f6f51a1357c50f03c360cc5c23f304cf9a42f603cdf7660496d51021b25061",
     "artaudit.mjs": "c3cfc81878cd9b13b67c28ace00e5c110dbe198e7490ffd6c98e95b523c00248",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "9b64002a29143a20809aa34853cc18d02973abc0472aeafd8a970a00797b9561",
-    "studio/kit-source.js": "a9335237034513de0db6e1931dec013c7394171faceebb569a9199aa50be8686"
+    "studio/rules.js": "537e40f1d29219914eb9ebd726565d08016938351f3cf6f1299062f2a26c1aaa",
+    "studio/kit-source.js": "d3eef3405f66a57ad41e8b0988339fdfa18637753f2853672e7bea8fe02f7610"
   }
 }

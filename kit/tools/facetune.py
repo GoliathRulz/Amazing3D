@@ -31,7 +31,7 @@ here), and its rounds try the LEARN_TOP dials that earned most, every EXPLORE_EV
 nothing trying every dial, so a face unlike the others is still found.
 Works with: rig/tunerender.py (the renders), tools/facefit.py (the fit and its face points), tools/facelike.py and
 tools/faceshape.py (the checks), rig/human.py (builds the head with its dials), tools/quartercheck.py and
-tools/mpbatch.py (the three-quarter views).
+tools/mpbatch.py (the front and three-quarter views' points, one run a round).
 """
 
 import argparse
@@ -62,6 +62,7 @@ SIDE_ONLY = 'side:'
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'rig')
 TUNERENDER = os.path.join(RIG, 'tunerender.py')
+FRONT_MARKS = 'front-marks.json'
 Q_MARKS, Q_SEG = '/marks.json', '/seg.npz'
 sys.path.insert(0, HERE)
 import quartercheck
@@ -71,7 +72,20 @@ PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
 KEEP_WEIGHT = 3.0
-SIDE_PARTS = ('likeness', 'eye', EYE_PLACE, 'nose', 'bridge', 'lips', 'mouth corner', 'lip fold', 'chin', 'throat')
+SIDE_PARTS = (
+    'likeness',
+    'eye',
+    EYE_PLACE,
+    'forehead',
+    'nose',
+    'bridge',
+    'lips',
+    'mouth corner',
+    'lip fold',
+    'chin',
+    'throat',
+)
+FOREHEAD_FROM, FOREHEAD_HAIR, FOREHEAD_TOP, FOREHEAD_ROWS = 0.25, 0.08, 0.70, 0.1
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
@@ -83,6 +97,8 @@ EYE_DIALS = ['eye:forward']
 SMALLEST = 0.05
 HALF = 0.5
 PART_DROP, TRADE_GAIN = 0.05, 0.05
+JOINT_AIM, JOINT_COST, JOINT_GUARD, JOINT_SHARES = 0.015, 0.02, 0.01, (1.0, 0.6, 0.35)
+JOINT_NOISE, JOINT_EYE = 0.005, 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
 FINE_DIALS = {
     'tune:neck/neck-trans-backward': 0.25,
@@ -119,6 +135,7 @@ def parse(argv):
     p.add_argument('--size', type=int, default=768)
     p.add_argument('--samples', type=int, default=16)
     p.add_argument('--jobs', type=int, default=4)
+    p.add_argument('--no-joint', dest='joint', action='store_false', help='no joint step after a round (L1439)')
     p.add_argument('--light', action='store_true')
     p.add_argument('--python', default=sys.executable)
     p.add_argument('--learn', help='a .jsonl store of finished tunes: read to steer this one, and this one added to it')
@@ -134,8 +151,8 @@ def parse(argv):
     p.add_argument(
         '--segmenter', help='selfie_multiclass_256x256.tflite, for the three-quarter renders (with --quarter)'
     )
-    p.add_argument('--mp', help='a python with mediapipe, for tools/mpmarks.py on each front render (with --front)')
-    p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpmarks.py (with --front)')
+    p.add_argument('--mp', help='a python with mediapipe, for tools/mpbatch.py on the front renders (with --front)')
+    p.add_argument('--landmarker', help='face_landmarker.task, for tools/mpbatch.py (with --front)')
     p.add_argument('--bar', type=float, default=0.95, help='the fit level every part is tuned toward (L1370)')
     p.add_argument('--laid', help="an earlier tune's laid.json: its fit on the art is held, so scores compare (L1385)")
     return p.parse_args(argv)
@@ -372,7 +389,26 @@ def score_spans(A, M, facing, h, out, pts, spans):
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
 
 
-def profile_parts(art, mod, pts, facing, mpts=None):
+def forehead_gap(A, M, pts, facing, h, hair):
+    """The forehead's score (L1445): the mean gap of the two outlines' front edges over its rows, from FOREHEAD_FROM
+    above the eye corner up to the art's hairline, on the scale of the nose and chin; None with too few rows."""
+    gaps, deep = [], max(1, int(FOREHEAD_HAIR * h))
+    top = max(0, int(pts['33'][1] - FOREHEAD_TOP * h))
+    for y in range(int(pts['33'][1] - FOREHEAD_FROM * h), top - 1, -1):
+        xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
+        if not (len(xa) and len(xm)):
+            break
+        fa, fm = (xa.min(), xm.min()) if facing == 'left' else (xa.max(), xm.max())
+        x0, x1 = (fa, fa + deep) if facing == 'left' else (fa - deep + 1, fa + 1)
+        if hair is not None and hair[y, max(0, x0) : max(0, x1)].any():
+            break
+        gaps.append(abs(float(fa - fm)))
+    if len(gaps) < FOREHEAD_ROWS * h:
+        return None
+    return round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3)
+
+
+def profile_parts(art, mod, pts, facing, mpts=None, hair=None):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
     outline: each row's front-most point in the art and in the laid model, their mean gap over eye to chin height, so
@@ -392,6 +428,9 @@ def profile_parts(art, mod, pts, facing, mpts=None):
         out['mouth corner'] = round(max(0.0, 1 - PROFILE_K * float(gap) / h), 3)
     if '4' in pts:
         out['bridge'] = bridge_bend(A, M, pts, facing, h)
+    fh = forehead_gap(A, M, pts, facing, h, hair)
+    if fh is not None:
+        out['forehead'] = fh
     ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
     if ea:
         ha, la = ea[1] - ea[0] + 1, abs(ea[3] - ea[2]) + 1
@@ -443,7 +482,8 @@ def score(a, rdir, work, idx, art, pts):
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
     r = json.load(open(rj))
     pp = r.get('points', {})
-    parts = profile_parts(art, mod, pts, a.facing, mpts)
+    hair = np.asarray(Image.open(a.hair).convert('L')) > 128 if a.hair else None
+    parts = profile_parts(art, mod, pts, a.facing, mpts, hair)
     tone = tone_gap(art, mod, np.asarray(ig) > 128, a.box)
     res = {
         'tone': tone,
@@ -488,15 +528,11 @@ def refused(r):
 
 
 def front_score(a, rdir, work):
-    """One front render's parts that the dials move (tools/mpmarks.py, then tools/frontcheck.py); {} when it fails."""
+    """One front render's parts that the dials move (its points read by the round's one tools/mpbatch.py run, then
+    tools/frontcheck.py); {} when it fails."""
     art, marks, seg = a.front.split(',')
-    pic, rm = os.path.join(rdir, 'front.png'), os.path.join(work, 'front-marks.json')
-    if not os.path.exists(pic):
-        return {}
-    subprocess.run(
-        [a.mp, os.path.join(HERE, 'mpmarks.py'), pic, rm, '--model', a.landmarker], capture_output=True, check=False
-    )
-    if not os.path.exists(rm):
+    pic, rm = os.path.join(rdir, 'front.png'), os.path.join(work, FRONT_MARKS)
+    if not os.path.exists(pic) or not os.path.exists(rm):
         return {}
     cmd = [sys.executable, os.path.join(HERE, 'frontcheck.py'), art, marks, pic, rm, work + '/fc', '--hairseg', seg]
     subprocess.run(cmd + ['--despill'], capture_output=True, check=False)
@@ -525,8 +561,8 @@ QUARTER_ART = {}
 
 
 def quarter_renders(a, sets, work, env):
-    """Each set rendered at each --quarter turn (one Blender run a view, the set's view:yaw), then every render's
-    points and classes read in one MediaPipe run (tools/mpbatch.py). Returns each view's work folder."""
+    """Each set rendered at each --quarter turn (one Blender run a view, the set's view:yaw). Returns each view's
+    work folder and the renders whose points and classes the round's one MediaPipe run reads."""
     dirs, items = [], []
     for j, q in enumerate(a.quarter):
         qw = os.path.join(work, 'q%d' % j)
@@ -539,14 +575,20 @@ def quarter_renders(a, sets, work, env):
         for i in range(len(sets)):
             d = os.path.join(qw, str(i))
             items.append({'pic': d + '/quarter.png', 'marks': d + Q_MARKS, 'seg': d + Q_SEG})
+    return dirs, items
+
+
+def read_marks(a, work, items):
+    """Every front and three-quarter render's points (and the three-quarter ones' classes) in one MediaPipe run
+    (tools/mpbatch.py, L1441): a run started once a front render spent a few seconds each loading MediaPipe."""
     items = [it for it in items if os.path.exists(it['pic'])]
-    if items:
-        with open(os.path.join(work, 'quarters.json'), 'w', encoding='utf-8') as fo:
-            json.dump(items, fo)
-        cmd = [a.mp, os.path.join(HERE, 'mpbatch.py'), os.path.join(work, 'quarters.json')]
-        cmd += ['--landmarker', a.landmarker, '--segmenter', a.segmenter]
-        subprocess.run(cmd, capture_output=True, check=False)
-    return dirs
+    if not items:
+        return
+    with open(os.path.join(work, 'marks.json'), 'w', encoding='utf-8') as fo:
+        json.dump(items, fo)
+    cmd = [a.mp, os.path.join(HERE, 'mpbatch.py'), os.path.join(work, 'marks.json'), '--landmarker', a.landmarker]
+    cmd += ['--segmenter', a.segmenter] if a.quarter else []
+    subprocess.run(cmd, capture_output=True, check=False)
 
 
 def quarter_art(q):
@@ -592,12 +634,16 @@ def render(a, sets, work, idx, art, pts):
     env = dict(os.environ, SAMPLES=str(a.samples), **({'POSE': a.pose} if a.pose else {}))
     cmd = [a.python, TUNERENDER, '--', a.blend, work, str(a.size), a.tag, str(a.yaw)]
     subprocess.run(cmd + [work + SETS_FILE], env=env, capture_output=True, check=False)
+    fwork, items = os.path.join(work, 'front'), []
     if a.front:
-        fwork = os.path.join(work, 'front')
         cmd = [a.python, TUNERENDER, '--', a.blend, fwork, str(a.size), 'front', '0']
         subprocess.run(cmd + [work + SETS_FILE], env=env, capture_output=True, check=False)
-    qdirs = quarter_renders(a, sets, work, env) if a.quarter else []
-    fwork = os.path.join(work, 'front')
+        for i in range(len(sets)):
+            os.makedirs(os.path.join(work, 's%d' % i), exist_ok=True)
+            pic, rm = os.path.join(fwork, str(i), 'front.png'), os.path.join(work, 's%d' % i, FRONT_MARKS)
+            items.append({'pic': pic, 'marks': rm})
+    qdirs, qitems = quarter_renders(a, sets, work, env) if a.quarter else ([], [])
+    read_marks(a, work, items + qitems)
     for q in a.quarter:
         quarter_art(q)
 
@@ -654,8 +700,111 @@ def note_moves(c, moved, x):
             moved[k] = v
 
 
+def one_dial_moves(best, sets, res, x):
+    """The round's sets that move one dial, were not refused and have every part: (dial, its move, parts change)."""
+    names, b, moves = sorted(best.get('parts', {})), best.get('parts', {}), []
+    for c, r in zip(sets, res):
+        d = {k: c.get(k, 0) - x.get(k, 0) for k in set(c) | set(x) if c.get(k, 0) != x.get(k, 0)}
+        if len(d) == 1 and not r['refused'] and all(p in r.get('parts', {}) for p in names):
+            k, v = next(iter(d.items()))
+            moves.append((k, v, np.array([r['parts'][p] - b[p] for p in names])))
+    return names, moves
+
+
+def joint_solve(a, best, names, moves, miss=None):
+    """Each move's share (0 to 1) of the mix with the least weighted shortfall, as straight lines predict it (plus
+    miss, the last mix's real scores less its lines, when given), each dial's shares summing to no more than 1, no
+    part at the bar falling under it and no other part falling by more than JOINT_GUARD; None when scipy is missing
+    or nothing is solved."""
+    try:
+        from scipy.optimize import linprog
+    except ImportError:
+        print('facetune: no scipy here, so no joint step (L1439)')
+        return None
+    b = np.array([best['parts'][p] for p in names])
+    w = np.array([KEEP_WEIGHT if p in a.kept else 1.0 for p in names])
+    n, m = len(moves), len(names)
+    M = np.array([q[2] for q in moves]).T
+    dials = sorted({q[0] for q in moves})
+    D = np.zeros((len(dials), n + m))
+    for j, q in enumerate(moves):
+        D[dials.index(q[0]), j] = 1.0
+    floor = np.where(b >= a.bar, a.bar, b - JOINT_GUARD)
+    start = b if miss is None else b + miss
+    A = np.vstack([np.c_[-M, -np.eye(m)], np.c_[-M, np.zeros((m, m))], D])
+    u = np.concatenate([start - (a.bar + JOINT_AIM), start - floor, np.ones(len(dials))])
+    c = np.r_[np.full(n, JOINT_COST), w]
+    sol = linprog(c, A_ub=A, b_ub=u, bounds=[(0, 1)] * n + [(0, None)] * m, method='highs')
+    return sol.x[:n] if sol.success else None
+
+
+def joint_sets(x, moves, t):
+    """The joint mix at each of JOINT_SHARES of its solved size, each dial kept within 0 to 1 and a lid's cap."""
+    out = []
+    for f in JOINT_SHARES:
+        y = dict(x)
+        for (k, v, _), tj in zip(moves, t):
+            if tj > 0.05:
+                y[k] = min(max(y.get(k, 0) + f * tj * v, 0.0), 1.0)
+                if any(w in k for w in LIDS):
+                    y[k] = min(y[k], LID_CAP)
+        y = one_end({k: round(float(v), 3) for k, v in y.items()})
+        if y != x and y not in out:
+            out.append(y)
+    return out
+
+
+def guarded(a, r, best):
+    """True when no part at the bar fell more than JOINT_NOISE under it and no other part fell by more than
+    JOINT_GUARD, the side eye by JOINT_EYE (L1439, L1443)."""
+    was = best.get('parts', {})
+    for k, v in r.get('parts', {}).items():
+        if k not in was:
+            continue
+        if was[k] >= a.bar:
+            floor = a.bar - JOINT_NOISE
+        else:
+            floor = was[k] - (JOINT_EYE if k == 'eye' else JOINT_GUARD)
+        if v < floor:
+            return False
+    return True
+
+
+def joint_miss(best, names, moves, t, r):
+    """The full share's real scores less its straight lines' prediction, part by part (L1443)."""
+    b = np.array([best['parts'][p] for p in names])
+    M = np.array([q[2] for q in moves]).T
+    real = np.array([r.get('parts', {}).get(p, np.nan) for p in names])
+    return np.nan_to_num(real - (b + M @ t))
+
+
+def joint_step(a, art, best, idx, pts, sets, res, work, x):
+    """The joint step's best set and result (L1439), or None when it found nothing guarded."""
+    names, moves = one_dial_moves(best, sets, res, x)
+    t = joint_solve(a, best, names, moves) if len(moves) > 1 and names else None
+    tries = joint_sets(x, moves, t) if t is not None else []
+    if not tries:
+        return None
+    res = render(a, tries, work, idx, art, pts)
+    t2 = joint_solve(a, best, names, moves, joint_miss(best, names, moves, t, res[0]))
+    again = [c for c in (joint_sets(x, moves, t2) if t2 is not None else []) if c not in tries]
+    if again:
+        res, tries = res + render(a, again, work, idx, art, pts), tries + again
+    got = [(r, c) for r, c in zip(res, tries) if not r['refused'] and guarded(a, r, best)]
+    return max(got, key=lambda q: q[0]['value']) if got else None
+
+
 def best_of_round(a, art, best, idx, pts, sets, work, x):
     res = render(a, sets, work, idx, art, pts)
+    pick = pick_of_round(a, art, best, idx, pts, sets, res, work, x)
+    joint = joint_step(a, art, best, idx, pts, sets, res, work, x) if a.joint and not a.tone else None
+    if joint and joint[0]['value'] > max(pick[1]['value'], best['value'] + GAIN):
+        print("facetune: joint step %.3f against the round's pick %.3f" % (joint[0]['value'], pick[1]['value']))
+        return joint[1], joint[0], True
+    return pick
+
+
+def pick_of_round(a, art, best, idx, pts, sets, res, work, x):
     top = [
         q
         for q in sorted(zip(res, sets), key=lambda q: -q[0]['value'])
