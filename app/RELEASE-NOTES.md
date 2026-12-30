@@ -3,6 +3,12 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.9 (2026-12-30)
+
+- **The hair credits are back in NOTICE**: the rules release after 1.11.7 rewrote NOTICE from an older copy and
+  dropped the hair pack credits, so the installed app's NOTICE did not name Elvaerwyn. They are restored, and the copy
+  the rules releases write from now holds them too.
+
 ## 1.11.8 (2026-12-30)
 
 - **Credits travel with the app**: the desktop app now carries LICENSE and NOTICE beside its tools, so the credit a
