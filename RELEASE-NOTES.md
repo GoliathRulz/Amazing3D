@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.51 (2026-12-30)
+
+- Rules from Character Rig Kit commit 524455e: 1262 rules.
+  - Make a person: the hair pick also looks at each style from the side and scores how alike its outline is to the
+    art's side hair, so a long tail down the back beats a short cut that only matches from the front (L1448).
+  - Make a person: the front check scores each brow's slope and its inner end's height, and the tuner tunes both, so
+    brows that sit low at the inner end and read stern no longer pass on their points' mean distance (L1449). A
+    person tuned before this update gets the new scores on a rerun from the tune.
+
 ## 1.17.50 (2026-12-30)
 
 - Rules from Character Rig Kit commit 1bff445: 1260 rules.

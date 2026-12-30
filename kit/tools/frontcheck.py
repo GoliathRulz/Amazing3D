@@ -52,6 +52,8 @@ LIPS = {
     'chin height': ((17, 152),),
 }
 JAW_LINE = ((172, 397), (136, 365), (150, 379), (149, 378))
+BROW_ENDS = (((107, 55), (70, 46), 133), ((336, 285), (300, 276), 362))
+BROW_TILT_DEV = 4.0
 LIP_DEV = 0.10
 PART_DEV = 0.02
 GAZE_DEV = 0.05
@@ -154,6 +156,26 @@ def jaw_line(Q):
     return [float(np.linalg.norm(Q[a, :2] - Q[b, :2])) / h for a, b in JAW_LINE]
 
 
+def brow_shape(Q):
+    """Each brow's slope in degrees (its outer end above its inner end is positive) and its inner end's height above
+    its eye's inner corner, over the face's height from the eye line's middle to the chin."""
+    h = np.linalg.norm((Q[33, :2] + Q[263, :2]) / 2 - Q[CHIN, :2])
+    tilt, rise = [], []
+    for inner, outer, corner in BROW_ENDS:
+        a, b = Q[list(inner), :2].mean(0), Q[list(outer), :2].mean(0)
+        tilt.append(float(np.degrees(np.arctan2(a[1] - b[1], abs(b[0] - a[0])))))
+        rise.append(float(Q[corner, 1] - a[1]) / h)
+    return tilt, rise
+
+
+def brows(QA, QR):
+    """The brows' slope and their inner ends' height (L1449), each scored against the art's on its own."""
+    (ta, ra), (tr, rr) = brow_shape(QA), brow_shape(QR)
+    tilt = max(abs(x - y) for x, y in zip(tr, ta))
+    rise = max(abs(x - y) / max(abs(y), 1e-6) for x, y in zip(rr, ra))
+    return {'brow slope': 1 - 0.1 * tilt / BROW_TILT_DEV, 'brow height': 1 - 0.1 * rise / LIP_DEV}
+
+
 def parts(QA, QR, ai, ri):
     """Each part's own score, 1 for a perfect match and 0.90 at its limit: the points of each part, the gaze, the
     skin's colour. Shown one by one, never averaged, so a good mouth cannot hide a bad eye."""
@@ -163,6 +185,7 @@ def parts(QA, QR, ai, ri):
         d = np.linalg.norm(QA[ids, :2] - QR[ids, :2], axis=1).mean() / width
         out[name] = 1 - 0.1 * d / PART_DEV
     out.update(lips(QA, QR))
+    out.update(brows(QA, QR))
     g = max(abs(x - y) for x, y in zip(gaze(QA), gaze(QR)))
     out['gaze'] = 1 - 0.1 * g / GAZE_DEV
     out['skin colour'] = 1 - 0.1 * float(np.linalg.norm((skin(ai, QA) - skin(ri, QR)) * (0.5, 1, 1))) / SKIN_DE

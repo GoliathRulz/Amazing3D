@@ -89,6 +89,7 @@ FOREHEAD_FROM, FOREHEAD_HAIR, FOREHEAD_TOP, FOREHEAD_ROWS = 0.25, 0.08, 0.70, 0.
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
+FRONT_PARTS += ('brow slope', 'brow height')
 LIGHTS = [LIGHT_YAW, LIGHT_TILT, LIGHT_FILL]
 LIGHT0 = {LIGHT_YAW: 0.333, LIGHT_TILT: 0.714, LIGHT_FILL: 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
