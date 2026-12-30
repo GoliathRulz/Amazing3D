@@ -927,6 +927,8 @@ def plait(P, w, d, on, st):
             shutil.copy(os.path.join(on, f), bon)
     cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--', os.path.join(on, PAINTED_NAME)]
     cmd += [os.path.join(bon, PAINTED_NAME), '--fit', w(FIT_FILE)] + braid_size(w)
+    if P.get('band'):
+        cmd += ['--band', ','.join(str(int(c)) for c in P['band'])]
     code, said = run(cmd)
     if code:
         print('facemake: hair style %s not braided: %s' % (st, said.strip().splitlines()[-1:]))
