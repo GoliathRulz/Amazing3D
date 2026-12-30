@@ -890,6 +890,9 @@ def report_start(a, best, dials, gain, log, steer):
     a.kept = tuple(best.get('passing', ()))
     parts = ', '.join('%s %.3f' % (k, best[k]) for k in SIDE_PARTS if k in best)
     print('facetune: start %.3f (%s), worst point %.3f' % (best['score'], parts, best['worst_point']), flush=True)
+    zero = [k for k in SIDE_PARTS if best.get(k) == 0]
+    if zero:
+        print("facetune: %s score exactly 0: check the art's cut-out and marks before trusting them" % ', '.join(zero))
     if best['refused']:
         print('facetune: the start fails the outline or a profile point is past %.2f: tuning it in' % POINT_LIMIT)
     if not a.rounds:
