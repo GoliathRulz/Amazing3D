@@ -50,7 +50,7 @@ def new_creases(before, after, faces):
     owner = np.repeat(np.arange(len(faces)), 3)
     order = np.lexsort((e[:, 1], e[:, 0]))
     e, owner = e[order], owner[order]
-    k = np.where((e[1:] == e[:-1]).all(1))[0]
+    k = np.nonzero((e[1:] == e[:-1]).all(1))[0]
     e, left, right = e[k], owner[k], owner[k + 1]
     old, new = bends(before, faces, left, right), bends(after, faces, left, right)
     e = e[(new - old > ADDED) & (new > SHARP)]

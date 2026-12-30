@@ -70,7 +70,7 @@ def run():
     gone = drop[lab]
     if not gone.any():
         print('dropbits: %d pieces, none loose under %d points' % (k, MIN))
-        return 0
+        return
     new = np.cumsum(~gone) - 1
     txt = ['v %.6f %.6f %.6f' % tuple(p) for p in pts[~gone]]
     txt += ['f ' + ' '.join(str(new[i] + 1) for i in f) for f in faces if not gone[f].any()]
@@ -80,8 +80,7 @@ def run():
         for i in np.nonzero(drop)[0][:8]
     ]
     print('dropbits: %d loose pieces dropped (%d points): %s' % (drop.sum(), gone.sum(), ', '.join(where)))
-    return 0
 
 
 if __name__ == '__main__':
-    sys.exit(run())
+    run()

@@ -87,13 +87,16 @@ function height(g) {
         hi = Math.max(hi, a.max[1]);
       }
     }
-  return isFinite(hi - lo) && hi > lo ? hi - lo : 1;
+  return Number.isFinite(hi - lo) && hi > lo ? hi - lo : 1;
 }
 function frontLegs(nodes, re) {
   const by = {};
   nodes.forEach((n, i) => {
     const m = re.exec(n.name || '');
-    if (m) (by[m[2]] ||= []).push([+m[1], i]);
+    if (m) {
+      by[m[2]] ||= [];
+      by[m[2]].push([+m[1], i]);
+    }
   });
   return Object.entries(by)
     .map(([side, js]) => ({ side, js: js.sort((a, b) => a[0] - b[0]).map((x) => x[1]) }))
@@ -112,6 +115,50 @@ function forward(top, p, foot) {
   return p[2] - (top[2] + t * d[2]);
 }
 
+function worstBend(H, legs, back, P0, idle, worst, P) {
+  if (idle)
+    for (const { js: j } of back)
+      for (let i = 1; i < j.length - 1; i++)
+        worst.backBend = Math.max(
+          worst.backBend,
+          Math.abs(bend(P[j[i - 1]], P[j[i]], P[j[i + 1]]) - bend(P0[j[i - 1]], P0[j[i]], P0[j[i + 1]])),
+        );
+  for (const L of legs) {
+    const j = L.js,
+      top = j[0],
+      ft = j[j.length - 1];
+    const down = Math.abs(P[ft][1] - P0[ft][1]) < DOWN * H;
+    for (let i = 1; i < j.length - 1; i++) {
+      if (idle)
+        worst.bend = Math.max(
+          worst.bend,
+          Math.abs(bend(P[j[i - 1]], P[j[i]], P[j[i + 1]]) - bend(P0[j[i - 1]], P0[j[i]], P0[j[i + 1]])),
+        );
+      if (down)
+        worst.buckle = Math.max(
+          worst.buckle,
+          (forward(P[top], P[j[i]], P[ft]) - forward(P0[top], P0[j[i]], P0[ft])) / H,
+        );
+    }
+  }
+}
+function clipRow(out, a, frames, idle, worst) {
+  const row = {
+    clip: a.name,
+    frames,
+    ...(idle ? { bend: +worst.bend.toFixed(2), backBend: +worst.backBend.toFixed(2) } : {}),
+    buckle: +worst.buckle.toFixed(4),
+  };
+  out.clips.push(row);
+  if (idle && worst.bend > IDLE_BEND)
+    out.fails.push(`${a.name}: a front joint bends ${row.bend} degrees in a breath (at most ${IDLE_BEND})`);
+  if (idle && worst.backBend > IDLE_BEND)
+    out.fails.push(`${a.name}: a back joint bends ${row.backBend} degrees in a breath (at most ${IDLE_BEND})`);
+  if (idle && worst.buckle > BUCKLE)
+    out.fails.push(
+      `${a.name}: a planted front knee comes forward ${(100 * row.buckle).toFixed(2)}% of the height (at most ${100 * BUCKLE}%)`,
+    );
+}
 export function checkFile(file, { front = FRONT } = {}) {
   const g = readGlb(file),
     nodes = g.json.nodes,
@@ -164,47 +211,9 @@ export function checkFile(file, { front = FRONT } = {}) {
     const worst = { bend: 0, backBend: 0, buckle: 0 };
     for (let f = 0; f < frames; f++) {
       const P = pose(tracks, f);
-      if (idle)
-        for (const { js: j } of back)
-          for (let i = 1; i < j.length - 1; i++)
-            worst.backBend = Math.max(
-              worst.backBend,
-              Math.abs(bend(P[j[i - 1]], P[j[i]], P[j[i + 1]]) - bend(P0[j[i - 1]], P0[j[i]], P0[j[i + 1]])),
-            );
-      for (const L of legs) {
-        const j = L.js,
-          top = j[0],
-          ft = j[j.length - 1];
-        const down = Math.abs(P[ft][1] - P0[ft][1]) < DOWN * H;
-        for (let i = 1; i < j.length - 1; i++) {
-          if (idle)
-            worst.bend = Math.max(
-              worst.bend,
-              Math.abs(bend(P[j[i - 1]], P[j[i]], P[j[i + 1]]) - bend(P0[j[i - 1]], P0[j[i]], P0[j[i + 1]])),
-            );
-          if (down)
-            worst.buckle = Math.max(
-              worst.buckle,
-              (forward(P[top], P[j[i]], P[ft]) - forward(P0[top], P0[j[i]], P0[ft])) / H,
-            );
-        }
-      }
+      worstBend(H, legs, back, P0, idle, worst, P);
     }
-    const row = {
-      clip: a.name,
-      frames,
-      ...(idle ? { bend: +worst.bend.toFixed(2), backBend: +worst.backBend.toFixed(2) } : {}),
-      buckle: +worst.buckle.toFixed(4),
-    };
-    out.clips.push(row);
-    if (idle && worst.bend > IDLE_BEND)
-      out.fails.push(`${a.name}: a front joint bends ${row.bend} degrees in a breath (at most ${IDLE_BEND})`);
-    if (idle && worst.backBend > IDLE_BEND)
-      out.fails.push(`${a.name}: a back joint bends ${row.backBend} degrees in a breath (at most ${IDLE_BEND})`);
-    if (idle && worst.buckle > BUCKLE)
-      out.fails.push(
-        `${a.name}: a planted front knee comes forward ${(100 * row.buckle).toFixed(2)}% of the height (at most ${100 * BUCKLE}%)`,
-      );
+    clipRow(out, a, frames, idle, worst);
   }
   return out;
 }
@@ -279,6 +288,19 @@ function selfTest() {
   }
 }
 
+function sayFile(argv, f, r) {
+  if (argv.includes('--json')) console.log(JSON.stringify(r));
+  else {
+    const result = r.fails.length ? 'FAIL' : 'pass';
+    console.log(`${f}: ${r.none ? 'NONE ' + r.none : result}`);
+    for (const c of r.clips) {
+      const knee = `knee forward ${(100 * c.buckle).toFixed(2)}%`;
+      if (c.bend === undefined) console.log(`  ${c.clip}: ${knee} (shown, not judged)`);
+      else console.log(`  ${c.clip}: front bend ${c.bend} deg, back bend ${c.backBend} deg, ${knee}`);
+    }
+    for (const x of r.fails) console.log('  FAIL ' + x);
+  }
+}
 function main(argv) {
   if (argv.includes('--self-test')) return selfTest();
   const fi = argv.indexOf('--front'),
@@ -291,15 +313,7 @@ function main(argv) {
   let code = 0;
   for (const f of files) {
     const r = checkFile(f, { front });
-    if (argv.includes('--json')) console.log(JSON.stringify(r));
-    else {
-      console.log(`${f}: ${r.none ? 'NONE ' + r.none : r.fails.length ? 'FAIL' : 'pass'}`);
-      for (const c of r.clips)
-        console.log(
-          `  ${c.clip}: ${c.bend !== undefined ? 'front bend ' + c.bend + ' deg, back bend ' + c.backBend + ' deg, ' : ''}knee forward ${(100 * c.buckle).toFixed(2)}%${c.bend !== undefined ? '' : ' (shown, not judged)'}`,
-        );
-      for (const x of r.fails) console.log('  FAIL ' + x);
-    }
+    sayFile(argv, f, r);
     if (r.none) code = Math.max(code, 2);
     else if (r.fails.length) code = 1;
     else if (argv.includes('--record'))

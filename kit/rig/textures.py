@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import numpy as np
@@ -41,7 +42,7 @@ def make(name):
     im = Image.open(os.path.join(SRC, name + '.png')).convert('RGB').resize((1024, 1024), Image.LANCZOS)
     s = seamless(np.asarray(im).astype(np.float32))
     k = CONTRAST.get(name, 1.0)
-    if k != 1.0:
+    if not math.isclose(k, 1.0):
         blur = np.asarray(Image.fromarray(s.astype(np.uint8)).filter(ImageFilter.GaussianBlur(18))).astype(np.float32)
         s = blur + (s - blur) * k
     s = np.clip(s, 0, 255).astype(np.uint8)

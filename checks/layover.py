@@ -1,6 +1,7 @@
 """tools/layover.py - THE LAYOVER SCORE (L1047): a built character laid over its art from every view, scored the way a
 person checks it by eye, so a build can be judged with no one looking.
 
+
     python tools/layover.py -- <model.glb | model.blend> <out_dir> --art front=f.png side=s.png back=b.png
         [--turn side=90] [--quarters q045=q045.png q315=q315.png] [--bar 0.96] [--level lite] [--tol 0.02] [--size 800] [--hide REGEX]
 

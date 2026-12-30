@@ -97,12 +97,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!Object.keys(lights).length) {
     const found = findConfig(file);
     const v = versionOf(file);
+    const tier = v ? v.tier : 'original';
     console.log(
       found
-        ? JSON.stringify(commandFor(found.cfg, file, lightsFor(v ? v.tier : 'original', true))) +
-            ' (from ' +
-            found.at +
-            ')'
+        ? JSON.stringify(commandFor(found.cfg, file, lightsFor(tier, true))) + ' (from ' + found.at + ')'
         : 'no kit-tracker.json applies to ' + file,
     );
     process.exit(0);

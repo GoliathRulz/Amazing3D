@@ -2,7 +2,7 @@
 seeds or other input views) are each fitted to the art and scored against it, before anyone builds on one, and only the
 best few are shown, beside the art.
 
-the owner 2026-12-11 12:51Z approved the Amazing3D scope plan (Hyper3D's "Free Retry" and batch of results, done our way):
+approved the Amazing3D scope plan (Hyper3D's "Free Retry" and batch of results, done our way):
 "Retries, partial redo, then rigging". One run of a shape model is a coin toss: a character's front-view seeds read his brow
 shadow as sunglasses and the q045 run did not (12-10), and nothing compared the runs; a person opened each one. This
 reads them all, with the same outline the checks use, and picks.

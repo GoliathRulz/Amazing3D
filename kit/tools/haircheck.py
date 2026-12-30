@@ -38,7 +38,7 @@ def Wf(*pre):
 
 hv = Wf('head') > 0.5
 mid = hv & (np.abs(P[:, 0]) < 0.006)
-ni = np.where(mid)[0][np.argmin(P[mid, 1])]
+ni = np.nonzero(mid)[0][np.argmin(P[mid, 1])]
 nz, ny = P[ni, 2], P[ni, 1]
 cm = (np.abs(P[:, 0]) < 0.02) & (P[:, 1] < ny + 0.035) & (P[:, 2] < nz) & (P[:, 2] > nz - 0.15)
 chin = float(P[cm, 2].min())
@@ -85,7 +85,7 @@ face = (
 )
 fh = sum(
     1
-    for i in np.where(face)[0]
+    for i in np.nonzero(face)[0]
     if any(t.ray_cast(Vector(P[i] + np.array([0, -0.002, 0])), Vector((0, -1, 0)), 0.3)[0] is not None for t in trees)
 )
 mn, ml = float(flag('--min', 0.995)), float(flag('--locks', 0.9))

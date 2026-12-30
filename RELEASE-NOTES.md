@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.42 (2026-12-30)
+
+- Rules from Character Rig Kit commit 501aeba: 1239 rules.
+  - Make a person: a profile whose points are all squeezed between the nose and the lip is refused instead of passed
+    (`profilemarks.py`, L1425). Crop a side picture to the head.
+  - Make a person: a tune stops its every-dial rounds once one gains less than 0.02, so long tunes spend their time
+    where the gain still is (`facetune.py`, L1426).
+  - Models: the rig viewer's script moved into rig/viewer*.js beside the page; tools share tools/program.mjs.
+
 ## 1.17.41 (2026-12-30)
 
 - Rules from Character Rig Kit commit 112cab9: 1236 rules.

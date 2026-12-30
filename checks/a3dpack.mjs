@@ -18,44 +18,17 @@ function glbs(root, dir = '') {
     if (e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith('.')) out.push(...glbs(root, rel));
     else if (e.isFile() && /\.glb$/i.test(e.name)) out.push(rel);
   }
-  return out.sort();
+  return out.sort((a, b) => Number(a > b) - Number(a < b));
 }
 
 export function tierOf(rel) {
   const parts = rel.toLowerCase().split(/[\\/]/);
   const name = parts.pop();
   const has = (t) => parts.includes(t) || new RegExp('(^|[._-])' + t + '([._-]|$)').test(name.replace(/\.glb$/, ''));
-  return has('slow') ? 'slow' : has('phone') ? 'phone' : has('pc') ? 'pc' : 'original';
+  return ['slow', 'phone', 'pc'].find(has) || 'original';
 }
 
-export function pack(root, opts = {}) {
-  const caps = { pc: opts.pc || 60000, phone: opts.phone || 20000, slow: opts.slow || opts.phone || 20000 };
-  const slowBytes = opts.slowBytes || 2000000;
-  const outfitDir = (opts.outfits || 'outfits').toLowerCase();
-  const files = glbs(root).map((rel) => {
-    const abs = path.join(root, rel);
-    const bytes = fs.readFileSync(abs);
-    const outfit = rel.toLowerCase().split(/[\\/]/)[0] === outfitDir;
-    let r;
-    try {
-      r = checkModel(readModel(abs), outfit ? {} : { kind: opts.kind || 'character' });
-    } catch (e) {
-      r = { fails: ['S101 unreadable: ' + e.message], warns: [], info: {} };
-    }
-    return {
-      file: rel.split(path.sep).join('/'),
-      role: outfit ? 'outfit' : 'body',
-      tier: tierOf(rel),
-      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
-      bytes: bytes.length,
-      triangles: r.info.triangles || 0,
-      vertices: r.info.vertices || 0,
-      size: r.info.size || null,
-      fails: r.fails,
-      warns: r.warns,
-    };
-  });
-  const fails = [];
+function tierTotals(caps, slowBytes, files, fails) {
   for (const f of files) for (const x of f.fails) fails.push(f.file + ': ' + x);
   for (const f of files)
     if (f.tier === 'slow' && f.bytes > slowBytes)
@@ -89,6 +62,37 @@ export function pack(root, opts = {}) {
           ' cap (S113, S46)',
       );
   }
+  return tiers;
+}
+export function pack(root, opts = {}) {
+  const caps = { pc: opts.pc || 60000, phone: opts.phone || 20000, slow: opts.slow || opts.phone || 20000 };
+  const slowBytes = opts.slowBytes || 2000000;
+  const outfitDir = (opts.outfits || 'outfits').toLowerCase();
+  const files = glbs(root).map((rel) => {
+    const abs = path.join(root, rel);
+    const bytes = fs.readFileSync(abs);
+    const outfit = rel.toLowerCase().split(/[\\/]/)[0] === outfitDir;
+    let r;
+    try {
+      r = checkModel(readModel(abs), outfit ? {} : { kind: opts.kind || 'character' });
+    } catch (e) {
+      r = { fails: ['S101 unreadable: ' + e.message], warns: [], info: {} };
+    }
+    return {
+      file: rel.split(path.sep).join('/'),
+      role: outfit ? 'outfit' : 'body',
+      tier: tierOf(rel),
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+      bytes: bytes.length,
+      triangles: r.info.triangles || 0,
+      vertices: r.info.vertices || 0,
+      size: r.info.size || null,
+      fails: r.fails,
+      warns: r.warns,
+    };
+  });
+  const fails = [];
+  const tiers = tierTotals(caps, slowBytes, files, fails);
   const verdict = fails.length ? 'PROTOTYPE: fails' : 'PROTOTYPE: structure passes; open checks remain';
   return {
     tool: 'a3dpack',
@@ -159,6 +163,28 @@ export function selfTest() {
   return bad;
 }
 
+function report(argv, root, m) {
+  if (argv.includes('--write'))
+    fs.writeFileSync(path.join(root, 'A3D-PACKAGE.json'), JSON.stringify(m, null, 1) + '\n');
+  if (argv.includes('--json')) {
+    console.log(JSON.stringify(m, null, 1));
+  } else {
+    for (const f of m.files)
+      console.log(
+        '%s %s %s %d tris %d verts %s',
+        f.fails.length ? 'FAIL' : 'pass',
+        f.tier.padEnd(8),
+        f.file,
+        f.triangles,
+        f.vertices,
+        f.fails.map((x) => x.split(' ')[0]).join(','),
+      );
+    for (const [k, v] of Object.entries(m.tiers)) console.log('%s: dressed %d (cap %s)', k, v.dressed, v.cap || 'none');
+    for (const x of m.fails.filter((y) => /dressed/.test(y))) console.log('FAIL ' + x);
+    console.log(m.verdict + '. Not run: ' + m.checksNotRun.length + ' checks (see A3D-PACKAGE.json with --write).');
+  }
+  if (m.fails.length) process.exit(1);
+}
 function main(argv) {
   if (argv.includes('--self-test')) {
     const bad = selfTest();
@@ -190,25 +216,6 @@ function main(argv) {
     slowBytes: +arg('--slow-bytes') || 0,
     outfits: arg('--outfits'),
   });
-  if (argv.includes('--write'))
-    fs.writeFileSync(path.join(root, 'A3D-PACKAGE.json'), JSON.stringify(m, null, 1) + '\n');
-  if (argv.includes('--json')) {
-    console.log(JSON.stringify(m, null, 1));
-  } else {
-    for (const f of m.files)
-      console.log(
-        '%s %s %s %d tris %d verts %s',
-        f.fails.length ? 'FAIL' : 'pass',
-        f.tier.padEnd(8),
-        f.file,
-        f.triangles,
-        f.vertices,
-        f.fails.map((x) => x.split(' ')[0]).join(','),
-      );
-    for (const [k, v] of Object.entries(m.tiers)) console.log('%s: dressed %d (cap %s)', k, v.dressed, v.cap || 'none');
-    for (const x of m.fails.filter((y) => /dressed/.test(y))) console.log('FAIL ' + x);
-    console.log(m.verdict + '. Not run: ' + m.checksNotRun.length + ' checks (see A3D-PACKAGE.json with --write).');
-  }
-  if (m.fails.length) process.exit(1);
+  report(argv, root, m);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

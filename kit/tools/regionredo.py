@@ -1,7 +1,7 @@
 """tools/regionredo.py (L1068) - PARTIAL REDO: one region of a shape (a hand, a glove, a hat, a face part) is taken out and
 a new part put in its place, and nothing outside that region moves.
 
-the owner 2026-12-11 12:51Z approved the Amazing3D scope plan, phase 2 (Hyper3D's Partial Edit / Partial Redo, done our
+approved the Amazing3D scope plan, phase 2 (Hyper3D's Partial Edit / Partial Redo, done our
 way). a character's TripoSG gloves came out as mittens; the build PC's one-off glove_swap.py cut her right glove out of the front
 view, ran that one picture through TripoSG, scaled it to the art, mirrored it for the left hand, cut the old gloves away
 and set the new ones on the old cuffs (12-11). a character's head graft and back graft (tools/graft.py, tools/graftback.py)

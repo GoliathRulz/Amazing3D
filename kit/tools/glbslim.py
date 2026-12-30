@@ -81,7 +81,7 @@ for m in J.get('meshes', []):
                 if x['componentType'] != 5126:
                     continue
                 d = read(ai).astype(np.float32)
-                keep = np.where(np.abs(d).max(1) > EPS)[0]
+                keep = np.nonzero(np.abs(d).max(1) > EPS)[0]
                 dense = x['count'] * NC[x['type']] * 4 if 'bufferView' in x else 0
                 cur = dense + ((x['sparse']['count'] * (NC[x['type']] * 4 + 4)) if 'sparse' in x else 0)
                 it = 5123 if x['count'] < 65536 else 5125

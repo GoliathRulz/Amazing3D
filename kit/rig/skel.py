@@ -391,7 +391,6 @@ for o in [body] + ([tail] if tail else []):
             o.vertex_groups.get(best, None) or o.vertex_groups.new(name=best)
             o.vertex_groups[best].add([v.index], 1.0, 'REPLACE')
     if o is body:
-
         def dsb_(c, n):
             a, b = Vector(J[n][0]), Vector(J[n][1])
             d = b - a

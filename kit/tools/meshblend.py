@@ -3,7 +3,7 @@ frame becomes the blend rig/hands.py and rig/skel.py read (carved.blend: one mes
 `restn` points, lights and a camera), wearing its own materials and textures, so a model with no art views can be
 rigged to the fingers and skinned.
 
-the owner 2026-12-14 13:19Z ("Get all the gaps closed"): the Rig workspace (the studio) gave the Rig Kit commands for
+("Get all the gaps closed"): the Rig workspace (the studio) gave the Rig Kit commands for
 any model, but rig/hands.py and rig/skel.py read only rig/paint.py's carved.blend, and paint.py needs the art views and
 tools/carve.py's proj.json. A download, a sculpt or a TripoSG shape had neither, so its chain stopped after
 tools/addbones.py.

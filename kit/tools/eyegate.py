@@ -61,7 +61,10 @@ def read_paint(code, text, want, looked):
         bad.append('eye-coloured paint lies on the skin round an eye: clean it, or answer it with --looked')
     elif view and not looked:
         bad.append('the front view shows eye paint beside an eye: clean it, or answer it with --looked')
-    judged = set(re.findall(r'([\w.]+): [\d.]+% of \d+ ring points', text))
+    words = text.split()
+    judged = {
+        w[:-1] for w, of, ring_ in zip(words, words[2:], words[4:]) if w[-1] == ':' and (of, ring_) == ('of', 'ring')
+    }
     if len(judged) != want:
         bad.append('%d eyes judged for paint, the art has %d' % (len(judged), want))
     if 'not judged' in text:
