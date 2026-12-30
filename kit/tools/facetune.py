@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -117,6 +118,7 @@ def parse(argv):
     p.add_argument('--rounds', type=int, default=8)
     p.add_argument('--size', type=int, default=768)
     p.add_argument('--samples', type=int, default=16)
+    p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--light', action='store_true')
     p.add_argument('--python', default=sys.executable)
     p.add_argument('--learn', help='a .jsonl store of finished tunes: read to steer this one, and this one added to it')
@@ -596,7 +598,16 @@ def render(a, sets, work, idx, art, pts):
         subprocess.run(cmd + [work + SETS_FILE], env=env, capture_output=True, check=False)
     qdirs = quarter_renders(a, sets, work, env) if a.quarter else []
     fwork = os.path.join(work, 'front')
-    return [score_set(a, i, work, fwork, qdirs, (idx, art, pts)) for i in range(len(sets))]
+    for q in a.quarter:
+        quarter_art(q)
+
+    def one(i):
+        """Scores set i of this render."""
+        return score_set(a, i, work, fwork, qdirs, (idx, art, pts))
+
+    first = [one(0)] if sets and getattr(a, 'laid', None) is None else []
+    with ThreadPoolExecutor(max(1, a.jobs)) as pool:
+        return first + list(pool.map(one, range(len(first), len(sets))))
 
 
 def score_set(a, i, work, fwork, qdirs, side):
