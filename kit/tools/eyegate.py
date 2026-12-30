@@ -92,7 +92,7 @@ def eye_parts(path):
 
 def run(cmd):
     """Run one check and return its exit code and everything it printed that is an answer."""
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
     return p.returncode, p.stdout
 
 
@@ -177,8 +177,8 @@ def self_test():
         ('no eyes measured fails', read_shape(0, '{"eyes": 0, "fails": []}', 2)),
         ('a shape crash fails', read_shape(1, '', 2)),
     ]
-    both = lambda k: {'--side': 's.png', '--faces': 'right', '--outline': 'e.json'}.get(k)
-    one = lambda k: {'--art': 'f.png', '--outline': 'e.json'}.get(k)
+    both = {'--side': 's.png', '--faces': 'right', '--outline': 'e.json'}.get
+    one = {'--art': 'f.png', '--outline': 'e.json'}.get
     pair = views(['--side'], both, lambda *here: ('m.png', 'm.json', None))
     tests += [
         ('a front painting is judged once, from the front', views([], one) == [([], 'f.png', 'e.json', None)]),

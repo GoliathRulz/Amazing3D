@@ -22,7 +22,7 @@ for ob in bpy.data.objects:
         if wa < lo or wb < lo:
             continue
         keep = ARM if wa >= wb else BODY
-        for g, w in ws:
+        for g, _w in ws:
             if (ARM.match(g) or BODY.match(g)) and not keep.match(g):
                 ob.vertex_groups[g].remove([v.index])
         n += 1

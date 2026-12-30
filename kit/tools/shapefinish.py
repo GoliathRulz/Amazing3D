@@ -45,7 +45,9 @@ def stop(message, code):
 
 def tool(o, name, args, log, good=(0,), python=None):
     """Run one of the kit's tools, keep what it said in <out>/<log>.log, and stop when it fails."""
-    said = subprocess.run([python or sys.executable, os.path.join(HERE, name)] + args, capture_output=True, text=True)
+    said = subprocess.run(
+        [python or sys.executable, os.path.join(HERE, name)] + args, capture_output=True, text=True, check=False
+    )
     with open(os.path.join(o.out, log + '.log'), 'w', encoding='utf-8') as f:
         f.write(said.stdout + said.stderr)
     if said.returncode not in good:

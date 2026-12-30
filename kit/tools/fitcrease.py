@@ -76,8 +76,10 @@ def self_test():
     lean[:, 0] += 0.09 * np.clip(tube[:, 1] - 0.5, 0, 1)
     shelf[:, [0, 2]] *= np.where(tube[:, 1] > 1, 1.6, 1)[:, None]
     good, bad = new_creases(tube, lean, faces), new_creases(tube, shelf, faces)
-    assert not good, good
-    assert bad and bad[0][0] > MOST and abs(bad[0][1][1] - 1) < 0.05, bad
+    if good:
+        raise AssertionError(good)
+    if not (bad and bad[0][0] > MOST and abs(bad[0][1][1] - 1) < 0.05):
+        raise AssertionError(bad)
     print('fitcrease self-test: ok')
 
 

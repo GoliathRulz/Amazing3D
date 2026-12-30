@@ -153,7 +153,7 @@ for mi, p in prims:
 rep = []
 for s in segs:
     ext = [[0.0, 0.0] for _ in range(NB)]
-    for (mi, pid), (P, JI, W) in cache.items():
+    for (_mi, _pid), (P, JI, W) in cache.items():
         for v, ji, w in zip(P, JI, W):
             if sum(w[q] for q in range(4) if ji[q] in s['js']) < 0.5:
                 continue
@@ -168,7 +168,7 @@ for s in segs:
     s['wid'] = [e[1] - e[0] for e in ext]
     s['scale'] = [min(cap, max(1.0, width / w)) if w > 1e-4 else 1.0 for w in s['wid']]
     s['ctr'] = [(e[1] + e[0]) / 2 for e in ext]
-for (mi, pid), (P, JI, W) in cache.items():
+for (_mi, pid), (P, JI, W) in cache.items():
     changed = False
     for k, (v, ji, w) in enumerate(zip(P, JI, W)):
         for s in segs:

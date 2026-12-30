@@ -1,8 +1,12 @@
+import sys
 import json
 import argparse
 import os
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
@@ -28,7 +32,7 @@ X = np.c_[Vo[:, 0], -Vo[:, 2], Vo[:, 1]]
 E = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
 for rx in json.load(open(A.spec)).get('relax', []):
     m = np.broadcast_to(
-        eval(rx['when'], {'__builtins__': {}}, {'x': X[:, 0], 'y': X[:, 1], 'z': X[:, 2], 'abs': np.abs, 'np': np}),
+        formula(rx['when'], {'x': X[:, 0], 'y': X[:, 1], 'z': X[:, 2], 'abs': np.abs, 'np': np}),
         len(X),
     ).copy()
     w = m.astype(float)
@@ -133,7 +137,7 @@ env = {
 lab = np.full(len(X), len(S) - 1)
 for i in reversed(range(len(S))):
     w = S[i].get('when', '1')
-    m = np.broadcast_to(eval(w, {'__builtins__': {}}, env), len(X))
+    m = np.broadcast_to(formula(w, env), len(X))
     lab[m] = i
 for _ in range(A.iters):
     cnt = np.zeros((len(X), len(S)))

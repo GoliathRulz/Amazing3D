@@ -91,7 +91,7 @@ def opt(args, key, default):
 def run(cmd, timeout):
     """Run a kit command from the kit's folder; return (exit code or None, its output)."""
     try:
-        p = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, errors='replace', timeout=timeout)
+        p = subprocess.run(cmd, cwd=KIT, capture_output=True, text=True, errors='replace', timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return None, 'took longer than %d s' % timeout
     except OSError as e:

@@ -156,7 +156,7 @@ for side, sg in (('L', 1), ('R', -1)):
             key = ((i // per) if feathers and per else -1, round(p[0], 4), round(p[2], 4))
             groups.setdefault(key, []).append(i)
         mid = np.zeros(len(P))
-        for key, ix in groups.items():
+        for _key, ix in groups.items():
             mid[ix] = P[ix, 1].mean()
         for i, p in enumerate(P):
             t = mid[i] - p[1]

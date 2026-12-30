@@ -214,7 +214,7 @@ def host_free():
 def gpu_free():
     """Return the graphics card's free memory in GB, as its driver tells it."""
     said = subprocess.run(
-        ['nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits'],
+        [shutil.which('nvidia-smi') or 'nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits'],
         capture_output=True,
         text=True,
         timeout=30,
@@ -234,7 +234,7 @@ def no_room(o):
         if gpu < o.min_gpu:
             return 'only %.1f GB free on the graphics card, %.1f needed' % (gpu, o.min_gpu)
         if o.busy_cmd:
-            said = subprocess.run(shlex.split(o.busy_cmd), capture_output=True, text=True, timeout=90)
+            said = subprocess.run(shlex.split(o.busy_cmd), capture_output=True, text=True, timeout=90, check=False)
             if said.returncode:
                 return 'another job is running: ' + ((said.stdout.strip() or said.stderr.strip())[:160] or 'no answer')
     except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
@@ -259,7 +259,7 @@ def check_bpy(o):
     """Refuse a --bpy Python without bpy now, not after the shapes are made."""
     ask = "import importlib.util as u, sys; sys.exit(0 if u.find_spec('bpy') else 9)"
     try:
-        code = subprocess.run([o.bpy, '-c', ask], capture_output=True, timeout=60).returncode
+        code = subprocess.run([o.bpy, '-c', ask], capture_output=True, timeout=60, check=False).returncode
     except (OSError, subprocess.SubprocessError) as e:
         code = e
     if code:
@@ -268,7 +268,9 @@ def check_bpy(o):
 
 def step(o, name, args, good=(0,), python=None, tag=''):
     """Run one tool in TripoSG's Python or the one named, keep its log, and return its output; stop when it fails."""
-    said = subprocess.run([python or o.python, os.path.join(HERE, name)] + args, capture_output=True, text=True)
+    said = subprocess.run(
+        [python or o.python, os.path.join(HERE, name)] + args, capture_output=True, text=True, check=False
+    )
     open(os.path.join(o.out, name[:-3] + tag + '.log'), 'w').write(said.stdout + said.stderr)
     if said.returncode not in good:
         stop('%s failed (exit %d): %s' % (name, said.returncode, (said.stdout + said.stderr)[-900:]), 1)

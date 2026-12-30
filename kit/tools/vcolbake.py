@@ -1,3 +1,4 @@
+import os
 import sys
 import json
 import io
@@ -7,6 +8,9 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 from glbio import GLB
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 a = sys.argv[1:]
 
@@ -130,7 +134,7 @@ TP = np.concatenate(
 
 
 def inreg(expr, X):
-    return np.asarray(eval(expr, {'np': np, 'x': X[:, 0], 'y': X[:, 1], 'z': X[:, 2]}), bool)
+    return np.asarray(formula(expr, {'np': np, 'x': X[:, 0], 'y': X[:, 1], 'z': X[:, 2]}), bool)
 
 
 tsel = TP[inreg(IREG, TP)]
@@ -146,7 +150,7 @@ s = 1.0
 t = np.zeros(3)
 kt = cKDTree(tsel)
 rng = np.random.default_rng(1)
-for it in range(40):
+for _it in range(40):
     Y = X @ R.T * s + t
     m = inreg(IREG, Y)
     idx = np.nonzero(m)[0]

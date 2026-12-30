@@ -67,7 +67,7 @@ def lay(model, view, art, turn, hide, size, out):
         '--hide',
         hide,
     ]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
     ren = os.path.join(out, 'render-%s.png' % view)
     if not os.path.exists(ren):
         raise SystemExit('facegate: layover made no render of %s (exit %d): %s' % (view, p.returncode, p.stdout[-400:]))
@@ -102,7 +102,7 @@ def face(art, laid, view, band, facing, out):
         )
     cmd = [sys.executable, os.path.join(HERE, 'faceshape.py'), art, laid, out, '--view', view, '--band', band, '--json']
     cmd += ['--facing', facing, '--align', '--tol', '0.05'] if view == 'side' else []
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
     for line in p.stdout.splitlines():
         if line.startswith('{'):
             return json.loads(line)
@@ -116,7 +116,7 @@ def marks(model, a, size, out):
         return {'pass': False, 'fails': ['--marks needs --front, the art they are drawn on']}
     laid = lay(model, 'front', art, '0', opt(a, '--mhide', '(?!)'), size, out)
     cmd = [sys.executable, os.path.join(HERE, 'facemarks.py'), art, laid, out, '--marks', opt(a, '--marks'), '--json']
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
     for line in p.stdout.splitlines():
         if line.startswith('{'):
             return json.loads(line)
@@ -174,9 +174,12 @@ def gate(model, a):
 
 def self_test():
     """Check the option reader and the record's refusal of a missing band without rendering anything."""
-    assert opt(['--side', 's.png', '--band'], '--band') is None
-    assert opt(['--turn', '270'], '--turn', '90') == '270'
-    assert HIDE.startswith('(?i)') and 'veil' in HIDE
+    if opt(['--side', 's.png', '--band'], '--band') is not None:
+        raise AssertionError("opt(['--side', 's.png', '--band'], '--band') is None does not hold")
+    if not (opt(['--turn', '270'], '--turn', '90') == '270'):
+        raise AssertionError("opt(['--turn', '270'], '--turn', '90') == '270' does not hold")
+    if not (HIDE.startswith('(?i)') and 'veil' in HIDE):
+        raise AssertionError("HIDE.startswith('(?i)') and 'veil' in HIDE does not hold")
     print('facegate: self-test passes')
 
 

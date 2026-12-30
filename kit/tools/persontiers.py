@@ -152,7 +152,7 @@ def lash_picture(path, colour, seed=7):
             xi, yi = int(x), int(y)
             for dx in range(-2, 3):
                 if 0 <= xi + dx < w and 0 <= yi < h:
-                    a[yi, xi + dx] = max(a[yi, xi + dx], max(0.0, 1 - abs(x - xi - dx) / max(r, 0.4)))
+                    a[yi, xi + dx] = max(a[yi, xi + dx], 0.0, 1 - abs(x - xi - dx) / max(r, 0.4))
     a[: int(LASH_LINE * h)] = np.maximum(a[: int(LASH_LINE * h)], 0.9)
     img = bpy.data.images.new('lash_card', w, h, alpha=True)
     px = np.zeros((h, w, 4), np.float32)

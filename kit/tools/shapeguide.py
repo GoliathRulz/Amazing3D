@@ -97,7 +97,10 @@ try:
     dims = np.array(G['dims'], int)
     bits = np.unpackbits(np.frombuffer(bytes.fromhex(G['fill']), np.uint8))[: int(np.prod(dims))]
     occ = bits.reshape(dims[2], dims[1], dims[0]).transpose(2, 1, 0).astype(bool)
-    assert G.get('frame') == 'kit' and box.shape == (3,) and (box > 0).all() and occ.any()
+    if not (G.get('frame') == 'kit' and box.shape == (3,) and (box > 0).all() and occ.any()):
+        raise AssertionError(
+            "G.get('frame') == 'kit' and box.shape == (3,) and (box > 0).all() and occ.any() does not hold"
+        )
 except Exception as e:
     print('shapeguide: bad guide %s (%s)' % (gf, e), file=sys.stderr)
     sys.exit(2)

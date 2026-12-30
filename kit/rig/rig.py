@@ -1619,7 +1619,7 @@ class Rig:
             def field(w):
                 acc = Vector()
                 tw = 0.0
-                for co, i, dist in kd.find_range(w, R):
+                for _co, i, dist in kd.find_range(w, R):
                     g = math.exp(-((dist / (R * 0.5)) ** 2))
                     acc += samples[i][1] * g
                     tw += g
@@ -1997,7 +1997,7 @@ class Rig:
         while len(me.materials) > 1:
             me.materials.pop()
         slots = {}
-        for o, P, R, g in self.fused:
+        for _o, _P, _R, g in self.fused:
             if g and g['mat'] not in slots:
                 me.materials.append(self.mat(g['mat']))
                 slots[g['mat']] = len(me.materials) - 1
@@ -2005,7 +2005,7 @@ class Rig:
             pl.use_smooth = True
             c = pl.center
             best = None
-            for o, P, R, g in self.fused:
+            for _o, P, R, g in self.fused:
                 if not g:
                     continue
                 for i in range(len(P) - 1):
@@ -2018,7 +2018,7 @@ class Rig:
                         best = (dd, slots[g['mat']] if i >= g['from'] else 0)
             if best:
                 pl.material_index = best[1]
-        for o, P, R, g in self.fused:
+        for _o, P, R, g in self.fused:
             if g and g.get('hem', 0.0025):
                 i = g['from']
                 tg = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()

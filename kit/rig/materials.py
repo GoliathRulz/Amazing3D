@@ -5,6 +5,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from formula import formula
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, spec, out = argv[0], json.load(open(argv[1])), argv[2]
 
@@ -92,7 +95,7 @@ for name, sp in spec.items():
     if sp.get(
         'details_where'
     ):
-        det *= eval(sp['details_where'], {'abs': np.abs}, {'x': P[:, 0], 'y': P[:, 1], 'z': P[:, 2]}).astype(float)
+        det *= formula(sp['details_where'], {'abs': np.abs}, {'x': P[:, 0], 'y': P[:, 1], 'z': P[:, 2]}).astype(float)
     E = np.zeros(len(me.edges) * 2, int)
     me.edges.foreach_get('vertices', E)
     E = E.reshape(-1, 2)
@@ -198,7 +201,7 @@ if (
     bme.vertices.foreach_get('co', Pb)
     Pb = Pb.reshape(-1, 3)
     pts, lab = [], []
-    for k_, (nm_, b_) in enumerate(bases.items()):
+    for k_, (nm_, _b) in enumerate(bases.items()):
         ob_ = bpy.data.objects[nm_]
         if ob_.get('undressed'):
             continue

@@ -1,7 +1,11 @@
+import os
 import sys
 import json
 import struct
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 a = sys.argv[1:]
 if '--' in a:
@@ -41,7 +45,7 @@ def _round(Q):
             & (u < T1 + BL / L)
         )
         if REG:
-            ok &= np.asarray(eval(REG, {'np': np, 'x': Q[:, 0], 'y': Q[:, 1], 'z': Q[:, 2]}), bool)
+            ok &= np.asarray(formula(REG, {'np': np, 'x': Q[:, 0], 'y': Q[:, 1], 'z': Q[:, 2]}), bool)
         w = np.clip(np.minimum(u - T0, T1 - u) * L / BL + 1, 0, 1)
         nr = r + (tgt - r) * w
         mv = ok & (r > 1e-6)
@@ -154,7 +158,7 @@ for pr in prims:
             & (u < T1 + BL / L)
         )
         if REG:
-            ok &= np.asarray(eval(REG, {'np': np, 'x': Q[:, 0], 'y': Q[:, 1], 'z': Q[:, 2]}), bool)
+            ok &= np.asarray(formula(REG, {'np': np, 'x': Q[:, 0], 'y': Q[:, 1], 'z': Q[:, 2]}), bool)
         w = np.clip(np.minimum(u - T0, T1 - u) * L / BL + 1, 0, 1)
         nr = r + (tgt - r) * w
         mv = ok & (r > 1e-6)

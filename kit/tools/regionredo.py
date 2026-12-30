@@ -37,6 +37,9 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
+
 ap = argparse.ArgumentParser(description='Redo one region of a shape (L1068).')
 ap.add_argument('base')
 ap.add_argument('part')
@@ -58,7 +61,7 @@ def load(p):
 
 def where(expr, V):
     try:
-        r = eval(expr, {'__builtins__': {}}, {'x': V[:, 0], 'y': V[:, 1], 'z': V[:, 2], 'np': np})
+        r = formula(expr, {'x': V[:, 0], 'y': V[:, 1], 'z': V[:, 2], 'np': np})
     except Exception as e:
         print('bad expression %r: %s' % (expr, e), file=sys.stderr)
         sys.exit(2)

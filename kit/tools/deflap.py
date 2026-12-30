@@ -1,7 +1,11 @@
+import os
 import sys
 import numpy as np
 import trimesh
 import scipy.sparse as sp
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 src, dst, ex = sys.argv[1:4]
 lim = float(sys.argv[4]) if len(sys.argv) > 4 else 0.010
@@ -9,7 +13,7 @@ it = int(sys.argv[5]) if len(sys.argv) > 5 else 40
 m = trimesh.load(src, process=False)
 Vo = m.vertices.copy()
 x, y, z = Vo[:, 0], -Vo[:, 2], Vo[:, 1]
-reg = eval(ex, {'__builtins__': {}}, {'x': x, 'y': y, 'z': z, 'abs': np.abs, 'np': np})
+reg = formula(ex, {'x': x, 'y': y, 'z': z, 'abs': np.abs, 'np': np})
 E = m.edges_unique
 n = len(Vo)
 A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(n, n)).tocsr()

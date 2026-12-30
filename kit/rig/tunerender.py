@@ -45,7 +45,7 @@ if os.environ.get('HAIR'):
     top, low = t.z + HAIR_TOP, J['upper_arm.L'][0][2]
     ORTHO, TALL, c = ORTHO_HAIR, (top - low) / ORTHO_HAIR, Vector((c.x, c.y, (top + low) / 2))
 sc.render.engine = 'CYCLES'
-sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
+sc.cycles.samples = int(os.environ.get('SAMPLES', '24'))
 sc.cycles.device = 'CPU'
 sc.view_settings.view_transform = 'Standard'
 sc.view_settings.look = 'None'
@@ -97,6 +97,28 @@ sc.camera = cam
 for o in sc.objects:
     if not os.environ.get('HAIR') and (o.name.startswith('part_') or o.name == 'hair'):
         o.hide_render = True
+
+
+def hair_mask(path):
+    """The hair's own mask (L1422): the same view with everything but the hair held out, its alpha the visible hair.
+    The segmenter read a render's slab-like hair as skin in places (one style's hair shape .24 with the hair framing the
+    face), so the render's side of the hair score is taken from the render itself."""
+    keep = (sc.render.film_transparent, sc.cycles.samples, sc.render.filepath)
+    held = [o for o in sc.objects if o.type == 'MESH' and o.name != 'hair' and not o.hide_render]
+    for o in held:
+        o.is_holdout = True
+    hair = sc.objects.get('hair')
+    if hair is not None:
+        sc.render.film_transparent, sc.cycles.samples, sc.render.filepath = True, HAIR_MASK_SAMPLES, path
+        bpy.ops.render.render(write_still=True)
+    for o in held:
+        o.is_holdout = False
+    sc.render.film_transparent, sc.cycles.samples, sc.render.filepath = keep
+
+
+HAIR_MASK_SAMPLES = 4
+
+
 PZ = json.load(open(os.environ['POSE'])) if os.environ.get('POSE') else {}
 r = math.radians(yaw)
 cam.location = c + Vector((math.sin(r) * 3, -math.cos(r) * 3, 0))
@@ -120,6 +142,8 @@ for i, d in enumerate(json.load(open(sets))):
     os.makedirs(dd, exist_ok=True)
     sc.render.filepath = os.path.join(dd, tag + '.png')
     bpy.ops.render.render(write_still=True)
+    if os.environ.get('HAIR'):
+        hair_mask(os.path.join(dd, tag + '-hair.png'))
     mix = basis.copy()
     for k in KB:
         if k.name != 'Basis' and k.value:

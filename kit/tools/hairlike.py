@@ -6,7 +6,8 @@ far too high and no loose strands passed every check at 0.95 or more.
         <render_seg.npz> <out_dir> [--box x0,y0,x1,y1] [--bar 0.95]
 
 --box is the art's front view on a sheet of several (pixels): the rest of the sheet is left out. The marks are tools/mpmarks.py's 478 points; the seg files tools/hairseg.py's classes and hair confidence. The
-render is rig/tunerender.py's front with HAIR=1. Both pictures are scaled so their outer eye corners lie the same
+render is rig/tunerender.py's front with HAIR=1; its own hair mask, <render>-hair.png beside it, is used for the
+render's hair when there (L1422). Both pictures are scaled so their outer eye corners lie the same
 distance apart and cut to one square about the eyes (the frame's top above the crown, its sides past the ears).
 Flow: four parts, each 1 when it matches the art:
   hair shape: the hair masks' overlap (intersection over union), with the hair's band out to the shoulders;
@@ -33,6 +34,7 @@ from frontcheck import lab
 SIZE = 800
 CORNER_SPAN, EYE_ROW = 0.22, 0.42
 HAIR_CUT = 0.5
+HAIR_MASK_CUT = 127
 CHIN, BROW_MID = 152, 9
 HAIRLINE_K = 4.0
 COLOUR_DE = 50.0
@@ -103,6 +105,12 @@ def main(argv):
         im = np.asarray(square(whole, s, corner)).astype(float)
         inside = np.asarray(square(keep, s, corner, Image.NEAREST)) > 127
         hair, face = masks(seg, s, corner)
+        own = pic[: -len('.png')] + '-hair.png'
+        if k == 1 and os.path.exists(own):
+            alpha = Image.open(own).convert('RGBA').getchannel('A')
+            hair = (np.asarray(square(alpha, s, corner, Image.NEAREST)) > HAIR_MASK_CUT) & np.asarray(
+                square(Image.new('L', alpha.size, 255), s, corner, Image.NEAREST)
+            ).astype(bool)
         hair, face = hair & inside, face & inside
         im[~inside] = 0
         seen.append(inside & (np.asarray(square(Image.new('L', whole.size, 255), s, corner, Image.NEAREST)) > 127))

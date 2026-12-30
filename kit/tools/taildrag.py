@@ -128,21 +128,25 @@ def self_test():
     faces = np.array([[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4]])
     leg = np.array([0, 0, 0, 0, 1, 1.0])
     tied, near = edges_between(V, faces, 1 - leg, leg, 0.9)
-    assert len(tied) == 3 and len(near) == 3, 'three edges join the hair to the leg'
-    assert not len(edges_between(V, faces, 1 - leg, leg, 0.35)[0]), 'skin above the reading height is left out'
-    assert not len(edges_between(V, faces, np.ones(6), np.zeros(6), 0.9)[1]), (
-        'hair of the tail alone has nothing to pull'
-    )
+    if not (len(tied) == 3 and len(near) == 3):
+        raise AssertionError('three edges join the hair to the leg')
+    if len(edges_between(V, faces, 1 - leg, leg, 0.35)[0]):
+        raise AssertionError('skin above the reading height is left out')
+    if len(edges_between(V, faces, np.ones(6), np.zeros(6), 0.9)[1]):
+        raise AssertionError('hair of the tail alone has nothing to pull')
     ahead = np.eye(4)
     ahead[2, 3] = 0.3
     still = np.array([np.eye(4), np.eye(4)])
     frames = [still, np.array([np.eye(4), ahead])]
     grew, _, k = growth(V, np.c_[1 - leg, leg], still, frames, near)
-    assert k == 1 and 0.25 < grew < 0.31, 'a leg 30 cm ahead draws the strip out by that much'
+    if not (k == 1 and 0.25 < grew < 0.31):
+        raise AssertionError('a leg 30 cm ahead draws the strip out by that much')
     soft = np.array([0, 0, 0.1, 0.1, 1, 1.0])
-    assert len(edges_between(V, faces, 1 - soft, soft, 0.9)[1]) >= 3, 'hair with a small share of a leg is measured'
+    if not (len(edges_between(V, faces, 1 - soft, soft, 0.9)[1]) >= 3):
+        raise AssertionError('hair with a small share of a leg is measured')
     twice, _, joined = welded(np.r_[V, V[4:]], np.zeros((8, 1)), np.array([[6, 7, 3]]))
-    assert len(twice) == 6 and len(np.unique(joined)) == 3, 'points of one place are one'
+    if not (len(twice) == 6 and len(np.unique(joined)) == 3):
+        raise AssertionError('points of one place are one')
     print('taildrag self-test: ok')
     return 0
 

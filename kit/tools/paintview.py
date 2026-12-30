@@ -1,6 +1,10 @@
+import os
 import bpy
 import sys
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, expr, view = a[0], a[1], int(a[2])
@@ -26,7 +30,7 @@ for ob in [
     A = A.reshape(-1, 3)
     Q = P if reread else A
     m = np.asarray(
-        eval(
+        formula(
             expr,
             {'np': np, 'abs': np.abs},
             {'x': Q[:, 0], 'y': Q[:, 1], 'z': Q[:, 2], 'nx': N[:, 0], 'ny': N[:, 1], 'nz': N[:, 2]},
