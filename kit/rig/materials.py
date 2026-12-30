@@ -8,6 +8,10 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from formula import formula
 
+WEBP = '.webp'
+BASE_COLOUR = 'Base Color'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 src, spec, out = argv[0], json.load(open(argv[1])), argv[2]
 
@@ -116,14 +120,14 @@ for name, sp in spec.items():
     Nd = nt.nodes
     Lk = nt.links
     bs = next(n for n in Nd if n.type == 'BSDF_PRINCIPLED')
-    lk = bs.inputs['Base Color'].links
+    lk = bs.inputs[BASE_COLOUR].links
     painted = lk[0].from_socket if lk else None
     lin = [float((x / 255.0) ** 2.2) for x in base]
     own = Nd.new('ShaderNodeRGB')
     own.outputs[0].default_value = (*lin, 1)
     ownc = own.outputs[0]
     surf = sp.get('surface')
-    if surf and os.path.exists(os.path.join(TEX, surf + '.webp')):
+    if surf and os.path.exists(os.path.join(TEX, surf + WEBP)):
         if 'grain' not in me.uv_layers:
             me.uv_layers.new(name='grain')
         me.uv_layers.active = me.uv_layers['grain']
@@ -138,11 +142,11 @@ for name, sp in spec.items():
         uvn = Nd.new('ShaderNodeUVMap')
         uvn.uv_map = 'grain'
         tx = Nd.new('ShaderNodeTexImage')
-        tx.image = bpy.data.images.load(os.path.join(TEX, surf + '.webp'))
+        tx.image = bpy.data.images.load(os.path.join(TEX, surf + WEBP))
         Lk.new(uvn.outputs[0], tx.inputs[0])
         bw = Nd.new('ShaderNodeRGBToBW')
         Lk.new(tx.outputs['Color'], bw.inputs[0])
-        im_ = np.asarray(Image.open(os.path.join(TEX, surf + '.webp')).convert('L')).astype(float) / 255
+        im_ = np.asarray(Image.open(os.path.join(TEX, surf + WEBP)).convert('L')).astype(float) / 255
         mid = float(np.mean(im_**2.2)) or 0.2
         sc = Nd.new('ShaderNodeMath')
         sc.operation = 'DIVIDE'
@@ -171,7 +175,7 @@ for name, sp in spec.items():
         res = mx.outputs[2]
     else:
         res = ownc
-    for sock in ('Base Color', 'Emission Color'):
+    for sock in (BASE_COLOUR, 'Emission Color'):
         if sock in bs.inputs:
             for l_ in list(bs.inputs[sock].links):
                 Lk.remove(l_)
@@ -241,7 +245,7 @@ if (
         Nd = nt.nodes
         Lk = nt.links
         bs = next(n for n in Nd if n.type == 'BSDF_PRINCIPLED')
-        src_ = bs.inputs['Base Color'].links[0].from_socket
+        src_ = bs.inputs[BASE_COLOUR].links[0].from_socket
         ca_ = Nd.new('ShaderNodeAttribute')
         ca_.attribute_name = 'under_mask'
         cc_ = Nd.new('ShaderNodeAttribute')
@@ -251,7 +255,7 @@ if (
         Lk.new(ca_.outputs['Fac'], mx.inputs['Factor'])
         Lk.new(src_, mx.inputs[6])
         Lk.new(cc_.outputs['Color'], mx.inputs[7])
-        for sock in ('Base Color', 'Emission Color'):
+        for sock in (BASE_COLOUR, 'Emission Color'):
             if sock in bs.inputs:
                 for l_ in list(bs.inputs[sock].links):
                     Lk.remove(l_)

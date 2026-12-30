@@ -1,6 +1,13 @@
 import bmesh
 
 
+def queue_open_edges(seen, st, v):
+    for e2 in v.link_edges:
+        if e2.is_boundary and e2.index not in seen:
+            seen.add(e2.index)
+            st.append(e2)
+
+
 def _loops(bm):
     seen = set()
     out = []
@@ -14,10 +21,7 @@ def _loops(bm):
             a = st.pop()
             cp.append(a)
             for v in a.verts:
-                for e2 in v.link_edges:
-                    if e2.is_boundary and e2.index not in seen:
-                        seen.add(e2.index)
-                        st.append(e2)
+                queue_open_edges(seen, st, v)
         out.append(cp)
     return out
 
@@ -52,25 +56,38 @@ def mend_degenerate(bm, area=1e-9):
     return gone
 
 
-def mend_flaps(bm):
-    """Take off every face that hangs on an edge with two faces already. Returns how many faces went."""
-    gone = 0
-    seen = {}
-    bm.verts.index_update()
-    for f in bm.faces:
-        seen.setdefault(frozenset(v.index for v in f.verts), []).append(f)
-    twins = [f for fs in seen.values() if len(fs) > 1 for f in fs]
-    if twins:
-        bmesh.ops.delete(bm, geom=twins, context='FACES')
-        gone += len(twins)
+def note_speck(f, seen, specks):
+    if f in seen:
+        return specks
+    st = [f]
+    cp = []
+    seen.add(f)
+    while st:
+        a = st.pop()
+        cp.append(a)
+        for e in a.edges:
+            for f2 in e.link_faces:
+                if f2 not in seen:
+                    seen.add(f2)
+                    st.append(f2)
+    if len(cp) <= 8:
+        specks += cp
+    return specks
+
+
+def note_tip(tips, v):
+    if len(v.link_faces) == 1 and sum(e.is_boundary for e in v.link_edges) == 2:
+        opp = [e for e in v.link_faces[0].edges if v not in e.verts]
+        if opp and all(len(e.link_faces) > 2 for e in opp):
+            tips.append(v)
+
+
+def trim_flaps(bm, gone):
     for _ in range(6):
         bm.edges.index_update()
         tips = []
         for v in bm.verts:
-            if len(v.link_faces) == 1 and sum(e.is_boundary for e in v.link_edges) == 2:
-                opp = [e for e in v.link_faces[0].edges if v not in e.verts]
-                if opp and all(len(e.link_faces) > 2 for e in opp):
-                    tips.append(v)
+            note_tip(tips, v)
         tipset = set(tips)
         flat = [
             f
@@ -89,28 +106,42 @@ def mend_flaps(bm):
         loose = [v for v in bm.verts if not v.link_faces]
         if loose:
             bmesh.ops.delete(bm, geom=loose, context='VERTS')
+    return gone
+
+
+def mend_flaps(bm):
+    """Take off every face that hangs on an edge with two faces already. Returns how many faces went."""
+    gone = 0
+    seen = {}
+    bm.verts.index_update()
+    for f in bm.faces:
+        seen.setdefault(frozenset(v.index for v in f.verts), []).append(f)
+    twins = [f for fs in seen.values() if len(fs) > 1 for f in fs]
+    if twins:
+        bmesh.ops.delete(bm, geom=twins, context='FACES')
+        gone += len(twins)
+    gone = trim_flaps(bm, gone)
     seen = set()
     specks = []
     for f in bm.faces:
-        if f in seen:
-            continue
-        st = [f]
-        cp = []
-        seen.add(f)
-        while st:
-            a = st.pop()
-            cp.append(a)
-            for e in a.edges:
-                for f2 in e.link_faces:
-                    if f2 not in seen:
-                        seen.add(f2)
-                        st.append(f2)
-        if len(cp) <= 8:
-            specks += cp
+        specks = note_speck(f, seen, specks)
     if specks:
         bmesh.ops.delete(bm, geom=specks, context='FACES')
         gone += len(specks)
     return gone
+
+
+def face_down(nf, uvl):
+    for f in nf:
+        f.normal_update()
+        if f.normal.z > 0:
+            f.normal_flip()
+        if uvl is None:
+            continue
+        for l in f.loops:
+            src = next((l2 for l2 in l.vert.link_loops if l2.face not in nf), None)
+            if src is not None:
+                l[uvl].uv = src[uvl].uv.copy()
 
 
 def close_ground(bm, top=0.03):
@@ -128,14 +159,5 @@ def close_ground(bm, top=0.03):
         if not nf:
             continue
         n += 1
-        for f in nf:
-            f.normal_update()
-            if f.normal.z > 0:
-                f.normal_flip()
-            if uvl is None:
-                continue
-            for l in f.loops:
-                src = next((l2 for l2 in l.vert.link_loops if l2.face not in nf), None)
-                if src is not None:
-                    l[uvl].uv = src[uvl].uv.copy()
+        face_down(nf, uvl)
     return n

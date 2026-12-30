@@ -21,6 +21,9 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 
+UPPER_ARM = 'upper_arm.'
+
+
 FAR = 0.18
 UP = 0.6
 NEAR = 0.085
@@ -31,18 +34,41 @@ def flag(a, name, default):
     return type(default)(a[a.index(name) + 1]) if name in a else default
 
 
+def score_vertex(along, cut, gi, near, o, score, seg, up, v):
+    p = o.matrix_world @ v.co
+    w = sum(e.weight for e in v.groups if gi[e.group].split('.')[0] in ('forearm', 'hand'))
+    if v.index in along:
+        s, f, r = along[v.index]
+        if f > 0.3 and r < cut[s]:
+            w += 1
+    for s in 'LR':
+        h, t = seg[s]
+        d = t - h
+        f = (p - h).dot(d) / d.length_squared
+        if up < f < 1.05 and (p - (h + d * f)).length < near:
+            w += 1
+    for e in v.groups:
+        n = gi[e.group]
+        if n.startswith(UPPER_ARM) and e.weight > 0.15:
+            h, t = seg[n[-1]]
+            d = t - h
+            if (p - h).dot(d) / d.length_squared > up:
+                w += 1
+    score[v.index] = w
+
+
 def arm_score(o, sk, up, near):
     """Score every point of mesh object o; a score over 0.5 means bare arm."""
     gi = {g.index: g.name for g in o.vertex_groups}
     seg = {}
     for s in 'LR':
-        b = sk.data.bones['upper_arm.' + s]
+        b = sk.data.bones[UPPER_ARM + s]
         seg[s] = (sk.matrix_world @ b.head_local, sk.matrix_world @ b.tail_local)
     along, radii = {}, {'L': [], 'R': []}
     for v in o.data.vertices:
         for e in v.groups:
             n = gi[e.group]
-            if n.startswith('upper_arm.') and e.weight > 0.5:
+            if n.startswith(UPPER_ARM) and e.weight > 0.5:
                 h, t = seg[n[-1]]
                 p = o.matrix_world @ v.co
                 d = t - h
@@ -60,26 +86,7 @@ def arm_score(o, sk, up, near):
         cut[s] = 0.5 * (sleeve + bare)
     score = np.zeros(len(o.data.vertices))
     for v in o.data.vertices:
-        p = o.matrix_world @ v.co
-        w = sum(e.weight for e in v.groups if gi[e.group].split('.')[0] in ('forearm', 'hand'))
-        if v.index in along:
-            s, f, r = along[v.index]
-            if f > 0.3 and r < cut[s]:
-                w += 1
-        for s in 'LR':
-            h, t = seg[s]
-            d = t - h
-            f = (p - h).dot(d) / d.length_squared
-            if up < f < 1.05 and (p - (h + d * f)).length < near:
-                w += 1
-        for e in v.groups:
-            n = gi[e.group]
-            if n.startswith('upper_arm.') and e.weight > 0.15:
-                h, t = seg[n[-1]]
-                d = t - h
-                if (p - h).dot(d) / d.length_squared > up:
-                    w += 1
-        score[v.index] = w
+        score_vertex(along, cut, gi, near, o, score, seg, up, v)
     return score
 
 

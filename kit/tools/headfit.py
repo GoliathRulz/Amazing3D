@@ -6,6 +6,9 @@ import numpy as np
 import trimesh
 import scipy.sparse as sp
 
+CARVE_FILE = 'carve.obj'
+
+
 FAMILIES = {
     'round': (2.0, 0.55, 0.55, 0.60),
     'long': (2.2, 0.50, 0.50, 0.55),
@@ -30,7 +33,7 @@ ap.add_argument('--res', type=float, default=0.004)
 ap.add_argument('--smooth', type=int, default=4)
 A = ap.parse_args()
 
-m = trimesh.load(os.path.join(A.src, 'carve.obj'), process=False)
+m = trimesh.load(os.path.join(A.src, CARVE_FILE), process=False)
 V = m.vertices.copy()
 top = V[:, 1].max()
 p = A.res
@@ -165,9 +168,9 @@ for _ in range(A.smooth):
 
 os.makedirs(A.out, exist_ok=True)
 for f in os.listdir(A.src):
-    if f != 'carve.obj' and os.path.isfile(os.path.join(A.src, f)):
+    if f != CARVE_FILE and os.path.isfile(os.path.join(A.src, f)):
         shutil.copy2(os.path.join(A.src, f), os.path.join(A.out, f))
-trimesh.Trimesh(V, m.faces, process=False).export(os.path.join(A.out, 'carve.obj'))
+trimesh.Trimesh(V, m.faces, process=False).export(os.path.join(A.out, CARVE_FILE))
 
 sig = []
 for t in np.linspace(0.05, 0.75, 12):

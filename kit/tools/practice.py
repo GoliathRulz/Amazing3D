@@ -162,25 +162,29 @@ def make_shape(o, model):
     return made
 
 
+def rebuild(model, start, settings, height, others, cache, folder):
+    """Rebuilds one model from drawings of itself and scores the rebuild against the model."""
+    v, f = sm.read(model['file'])
+    v = sm.stand(v, height)
+    truth = sm.seen(v, f, height)
+    art = draw_art(v, f, folder)
+    if start == 'carve':
+        v, f, more = by_carve(art, settings, height, folder)
+    elif start == 'shape':
+        v, f, more = by_shape(settings, art, height, model['shape'])
+    else:
+        v, f, more = by_body(art, settings, height, truth, others, cache)
+    return {**more, **sm.match(sm.seen(sm.stand(v, height), f, height), truth, height)}
+
+
 def trial(job):
     """Rebuilds one model with one start and one set of settings and returns its 3D score."""
     model, start, settings, height, others, cache = job
     begun, row = time.time(), {'id': model['id'], 'start': start, 'settings': settings}
     folder = tempfile.mkdtemp(prefix='practice-')
     try:
-        v, f = sm.read(model['file'])
-        v = sm.stand(v, height)
-        truth = sm.seen(v, f, height)
-        art = draw_art(v, f, folder)
-        if start == 'carve':
-            v, f, more = by_carve(art, settings, height, folder)
-        elif start == 'shape':
-            v, f, more = by_shape(settings, art, height, model['shape'])
-        else:
-            v, f, more = by_body(art, settings, height, truth, others, cache)
-        row.update(more)
-        row.update(sm.match(sm.seen(sm.stand(v, height), f, height), truth, height))
-    except (Exception, SystemExit) as e:
+        row.update(sm.shielded(rebuild, model, start, settings, height, others, cache, folder))
+    except Exception as e:
         row.update({'near': 0.0, 'wide': 0.0, 'gap': None, 'fault': str(e)[:300]})
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -301,6 +305,26 @@ def by_tool(settings):
     return out
 
 
+def practise_start(book, learn, learned, o, report, start, test, tested):
+    tries_on, proof = learn, test
+    if start == 'shape':
+        tries_on, proof = (with_shapes(book, g) for g in (learn, test))
+        if not tries_on or not proof:
+            print('practice: too few shapes were made to practise on them')
+            return
+    today, best, story = practise(book, start, tries_on, o.tries)
+    row = {'today': today, 'best': best, 'story': story}
+    before = book.run(proof, start, today)
+    after = book.run(proof, start, best) if before else None
+    if after:
+        row['test'] = {'today': mean(before), 'best': mean(after), 'won': mean(after) >= mean(before) + GAIN}
+        use = best if row['test']['won'] else today
+        tested[start] = use
+        if row['test']['won']:
+            learned.update(by_tool({k: v for k, v in best.items() if v != today[k]}))
+    report['starts'][start] = row
+
+
 def main():
     """Practises, tests the winners on models they were not chosen on, and writes what was learned."""
     ap = argparse.ArgumentParser(description='Learn from rebuilding finished models (L1244).')
@@ -331,23 +355,7 @@ def main():
     book = Book(o, models)
     report, learned, tested = {'practice': len(learn), 'test': len(test), 'starts': {}}, {}, {}
     for start in starts:
-        tries_on, proof = learn, test
-        if start == 'shape':
-            tries_on, proof = (with_shapes(book, g) for g in (learn, test))
-            if not tries_on or not proof:
-                print('practice: too few shapes were made to practise on them')
-                continue
-        today, best, story = practise(book, start, tries_on, o.tries)
-        row = {'today': today, 'best': best, 'story': story}
-        before = book.run(proof, start, today)
-        after = book.run(proof, start, best) if before else None
-        if after:
-            row['test'] = {'today': mean(before), 'best': mean(after), 'won': mean(after) >= mean(before) + GAIN}
-            use = best if row['test']['won'] else today
-            tested[start] = use
-            if row['test']['won']:
-                learned.update(by_tool({k: v for k, v in best.items() if v != today[k]}))
-        report['starts'][start] = row
+        practise_start(book, learn, learned, o, report, start, test, tested)
     if set(tested) == {'carve', 'body'}:
         report['choose'] = choose(book, tested, learn, test)
     for name, what in (('practice.json', report), ('learned.json', learned)):

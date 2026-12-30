@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -360,6 +361,100 @@ def fill_and_ease(tex, N, tone):
     return SKIN
 
 
+def profile_depth(SD, V, tris, to_side, W, H):
+    """How far out the face stands at each pixel of the profile picture, from both sides."""
+    zs = np.full((H, W), -1e9, np.float32)
+    if SD:
+        for sign in (1, -1):
+            near = [x for x in tris if (V[x[0], 0] * sign).mean() >= -0.05]
+            zs = np.maximum(zs, depth(near, V, to_side, lambda p: np.abs(p[:, 0]), W, H))
+    return zs
+
+
+def profile_shade(faceok, r, sideflat, skinmask):
+    """The skin's own colour round each pixel of the profile, and where the profile is redder or darker than it."""
+    side_skin = np.median(sideflat[skinmask & faceok], 0)
+    side_dark = np.zeros(skinmask.shape, bool)
+    for _ in range(2):
+        own = (skinmask & ~side_dark).astype(np.float32)
+        sw_ = gaussian_filter(own, r) + 1e-3
+        near = np.stack([gaussian_filter(sideflat[..., c] * own, r) for c in range(3)], -1) / sw_[..., None]
+        near = np.where((sw_ > 0.05)[..., None], near, side_skin)
+        side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
+    redder = (
+        sideflat[..., 1] / np.maximum(sideflat[..., 0], 1) < near[..., 1] / np.maximum(near[..., 0], 1) - SIDE_BROW_RED
+    )
+    return near, redder, side_dark
+
+
+def view_weights(XE, a, corners, n, SD, P):
+    """How much the front and the profile paint one triangle, by where it faces and lies."""
+    wf = max(0.0, n[2] - 0.05) ** 2
+    wsd = (max(0.0, abs(n[0]) - 0.15) ** 2) * (a.side_weight if SD else 0.0)
+    wsd *= float(np.clip((np.abs(P[:, 0]).mean() - a.side_x * XE) / (0.3 * XE), 0, 1))
+    far = np.linalg.norm(corners - P[:, :2].mean(0), axis=1).min()
+    wsd *= float(np.clip((far - MOUTH_KEEP[0] * XE) / (MOUTH_KEEP[1] * XE), 0, 1))
+    return wf, wsd
+
+
+def front_paint(s, tri, b):
+    """The front view's colours and weights over some texels of a triangle, and which of them that view sees."""
+    f = s.front
+    qi = np.clip((b @ tri.P).astype(int), 0, [s.W - 1, s.H - 1])
+    qy, qx = qi[:, 1], qi[:, 0]
+    vis = (b @ tri.z) >= f.near[qy, qx] - 0.02
+    mw = f.keep[qy, qx] / 255 * vis * (~f.strand[qy, qx] | f.fore[qy, qx]) * (s.faceok[qy, qx] | s.protok[qy, qx])
+    return (mw * tri.wf)[:, None] * f.flat[qy, qx], mw * tri.wf, np.where(vis, f.left[qy, qx], 1)
+
+
+def side_paint(s, tri, b):
+    """The profile's colours over some texels of a triangle, and which of them it may paint."""
+    p = s.side
+    qi = np.clip((b @ tri.Ps).astype(int), 0, [s.W - 1, s.H - 1])
+    qy, qx = qi[:, 1], qi[:, 0]
+    sf_ = p.flat[qy, qx]
+    vis = ((b @ tri.dx) >= p.near[qy, qx] - 0.02) & tri.okside[qy, qx] & s.faceok[qy, qx]
+    vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
+    feat = p.dark[qy, qx] | (tri.inband & p.redder[qy, qx])
+    return np.where(feat[:, None], p.skin[qy, qx], sf_), vis
+
+
+def paint_triangle(s, v, t):
+    """Paints one UV triangle's texels from the front and the profile, weighted."""
+    N, P = s.N, s.V[v]
+    U = s.T[t] * [N, N]
+    U[:, 1] = N - U[:, 1]
+    n = np.cross(P[1] - P[0], P[2] - P[0])
+    n /= np.linalg.norm(n) + 1e-12
+    wf, wsd = view_weights(s.XE, s.a, s.corners, n, s.SD, P)
+    if wf + wsd < 1e-4:
+        return
+    tri = SimpleNamespace(P=s.front.place(P), z=P[:, 2], dx=np.abs(P[:, 0]), wf=wf)
+    tri.inband = s.band[0] < P[:, 1].mean() < s.band[1]
+    tri.okside = s.skinmask if n[1] < -UNDER else s.sideok
+    tri.Ps = s.side.place(P) if s.SD else None
+
+    def put(x, y, b):
+        """Paints a run of texels at x, y whose places in the triangle are b."""
+        k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
+        x, y, b = x[k], y[k], b[k]
+        col, wt = np.zeros((len(x), 3)), np.zeros(len(x))
+        ws = np.full(len(x), wsd)
+        if wf > 0:
+            col, wt, left = front_paint(s, tri, b)
+            ws = ws * left
+        if wsd > 0:
+            sf_, vis = side_paint(s, tri, b)
+            col += (vis * ws)[:, None] * sf_
+            wt += vis * ws
+            s.share[y, x] = np.where(wt > 0, vis * ws / np.maximum(wt, 1e-9), 0)
+        ok = wt > 0
+        s.tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
+        s.tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / FAINT_WEIGHT, 0, 1)
+
+    raster(U, put)
+
+
 def main(argv):
     """Bakes the face paint and writes it."""
     a = parse(argv)
@@ -418,11 +513,7 @@ def main(argv):
         y = (sty - p[..., 1]) / s1 if sty is not None else to_art(p)[..., 1]
         return np.stack([(p[..., 2] - off) / (SD['facing'] * s1), y], -1)
 
-    zs = np.full((H, W), -1e9, np.float32)
-    if SD:
-        for sign in (1, -1):
-            near = [x for x in tris if (V[x[0], 0] * sign).mean() >= -0.05]
-            zs = np.maximum(zs, depth(near, V, to_side, lambda p: np.abs(p[:, 0]), W, H))
+    zs = profile_depth(SD, V, tris, to_side, W, H)
     mk, fore, strand, faceok, protok = masks(a, art, A, W, H, r)
     sideflat = flat.copy()
     sk = sk & ~strand
@@ -432,68 +523,17 @@ def main(argv):
     keepf = 1 - pf
     mk = np.maximum(mk, 255 * pf)
     skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
-    side_skin = np.median(sideflat[skinmask & faceok], 0)
-    side_dark = np.zeros(skinmask.shape, bool)
-    for _ in range(2):
-        own = (skinmask & ~side_dark).astype(np.float32)
-        sw_ = gaussian_filter(own, r) + 1e-3
-        near = np.stack([gaussian_filter(sideflat[..., c] * own, r) for c in range(3)], -1) / sw_[..., None]
-        near = np.where((sw_ > 0.05)[..., None], near, side_skin)
-        side_dark = sideflat.mean(-1) < SIDE_DARK * near.mean(-1)
-    redder = (
-        sideflat[..., 1] / np.maximum(sideflat[..., 0], 1) < near[..., 1] / np.maximum(near[..., 0], 1) - SIDE_BROW_RED
-    )
+    near, redder, side_dark = profile_shade(faceok, r, sideflat, skinmask)
     yb = V[idx[BROW], 1].mean()
     band = (ey, yb + 0.6 * (yb - ey))
     tex = np.zeros((N, N, 4), np.float32)
     share = np.zeros((N, N), np.float32)
+    front = SimpleNamespace(place=to_front, near=zb, keep=mk, strand=strand, fore=fore, flat=flat, left=keepf)
+    side = SimpleNamespace(place=to_side, near=zs, flat=sideflat, dark=side_dark, redder=redder, skin=near)
+    s = SimpleNamespace(a=a, V=V, T=T, N=N, W=W, H=H, SD=SD, XE=XE, corners=corners, band=band, tex=tex, share=share)
+    s.faceok, s.protok, s.skinmask, s.sideok, s.front, s.side = faceok, protok, skinmask, sideok, front, side
     for v, t in tris:
-        U = T[t] * [N, N]
-        U[:, 1] = N - U[:, 1]
-        n = np.cross(V[v[1]] - V[v[0]], V[v[2]] - V[v[0]])
-        n /= np.linalg.norm(n) + 1e-12
-        wf = max(0.0, n[2] - 0.05) ** 2
-        wsd = (max(0.0, abs(n[0]) - 0.15) ** 2) * (a.side_weight if SD else 0.0)
-        wsd *= float(np.clip((np.abs(V[v, 0]).mean() - a.side_x * XE) / (0.3 * XE), 0, 1))
-        far = np.linalg.norm(corners - V[v, :2].mean(0), axis=1).min()
-        wsd *= float(np.clip((far - MOUTH_KEEP[0] * XE) / (MOUTH_KEEP[1] * XE), 0, 1))
-        if wf + wsd < 1e-4:
-            continue
-        P, z, dx = to_front(V[v]), V[v, 2], np.abs(V[v, 0])
-        inband = band[0] < V[v, 1].mean() < band[1]
-        okside = skinmask if n[1] < -UNDER else sideok
-        Ps = to_side(V[v]) if SD else None
-
-        def put(x, y, b, P=P, z=z, Ps=Ps, dx=dx, wf=wf, wsd=wsd, inband=inband, okside=okside):
-            """Paints one UV triangle's texels from the front and the profile, weighted."""
-            k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
-            x, y, b = x[k], y[k], b[k]
-            col, wt = np.zeros((len(x), 3)), np.zeros(len(x))
-            ws = np.full(len(x), wsd)
-            if wf > 0:
-                qi = np.clip((b @ P).astype(int), 0, [W - 1, H - 1])
-                qy, qx = qi[:, 1], qi[:, 0]
-                vis = (b @ z) >= zb[qy, qx] - 0.02
-                mw = mk[qy, qx] / 255 * vis * (~strand[qy, qx] | fore[qy, qx]) * (faceok[qy, qx] | protok[qy, qx])
-                col += (mw * wf)[:, None] * flat[qy, qx]
-                wt += mw * wf
-                ws = ws * np.where(vis, keepf[qy, qx], 1)
-            if wsd > 0:
-                qi = np.clip((b @ Ps).astype(int), 0, [W - 1, H - 1])
-                qy, qx = qi[:, 1], qi[:, 0]
-                sf_ = sideflat[qy, qx]
-                vis = ((b @ dx) >= zs[qy, qx] - 0.02) & okside[qy, qx] & faceok[qy, qx]
-                vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
-                feat = side_dark[qy, qx] | (inband & redder[qy, qx])
-                sf_ = np.where(feat[:, None], near[qy, qx], sf_)
-                col += (vis * ws)[:, None] * sf_
-                wt += vis * ws
-                share[y, x] = np.where(wt > 0, vis * ws / np.maximum(wt, 1e-9), 0)
-            ok = wt > 0
-            tex[y[ok], x[ok], :3] = col[ok] / wt[ok, None]
-            tex[y[ok], x[ok], 3] = 255 * np.clip(wt[ok] / FAINT_WEIGHT, 0, 1)
-
-        raster(U, put)
+        paint_triangle(s, v, t)
     if SD:
         seam_tone(tex, share, N)
     c = tex[..., :3]
@@ -543,14 +583,7 @@ def corner_shift(P, anchors, moves, reach):
     return out
 
 
-def socket_tris(tris, T, V):
-    """The triangles of both eye sockets' inside walls: the UV island holding SOCKET_SEED, flooded through shared UV
-    points, and the island of the triangles made of the mirror (x to -x) of its points."""
-    by_uv = {}
-    for i, (_v, t) in enumerate(tris):
-        for q in t:
-            by_uv.setdefault(q, []).append(i)
-
+def flooder(by_uv, tris):
     def flood(start):
         """Every triangle reached from start through shared UV points."""
         seen, todo = set(start), list(start)
@@ -561,6 +594,19 @@ def socket_tris(tris, T, V):
                         seen.add(j)
                         todo.append(j)
         return seen
+
+    return flood
+
+
+def socket_tris(tris, T, V):
+    """The triangles of both eye sockets' inside walls: the UV island holding SOCKET_SEED, flooded through shared UV
+    points, and the island of the triangles made of the mirror (x to -x) of its points."""
+    by_uv = {}
+    for i, (_v, t) in enumerate(tris):
+        for q in t:
+            by_uv.setdefault(q, []).append(i)
+
+    flood = flooder(by_uv, tris)
 
     p = np.array(SOCKET_SEED)
     seed = []

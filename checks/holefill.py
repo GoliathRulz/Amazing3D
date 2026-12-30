@@ -26,6 +26,23 @@ def ev(expr, P):
     return np.asarray(formula(expr, {'x': x, 'y': y, 'z': z, 'abs': np.abs, 'np': np}), bool) & np.ones(len(P), bool)
 
 
+def walk_edge_loop(comp, nl, seen, st):
+    while st:
+        x_ = st.pop()
+        if x_ in seen:
+            continue
+        seen.add(x_)
+        comp.append(x_)
+        for v in x_.verts:
+            for y_ in v.link_edges:
+                if y_.is_boundary and y_ not in seen:
+                    st.append(y_)
+    nl += 1
+    vs = list({v for c in comp for v in c.verts})
+    P = np.array([tuple(M @ v.co) for v in vs])
+    return P, nl
+
+
 if A.src.endswith('.blend'):
     import bpy
     import bmesh
@@ -46,19 +63,7 @@ if A.src.endswith('.blend'):
                 continue
             st = [e]
             comp = []
-            while st:
-                x_ = st.pop()
-                if x_ in seen:
-                    continue
-                seen.add(x_)
-                comp.append(x_)
-                for v in x_.verts:
-                    for y_ in v.link_edges:
-                        if y_.is_boundary and y_ not in seen:
-                            st.append(y_)
-            nl += 1
-            vs = list({v for c in comp for v in c.verts})
-            P = np.array([tuple(M @ v.co) for v in vs])
+            P, nl = walk_edge_loop(comp, nl, seen, st)
             mid = P.mean(0)
             R = np.array(
                 [[mid[0], mid[2], -mid[1]]]

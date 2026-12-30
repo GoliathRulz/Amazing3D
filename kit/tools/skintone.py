@@ -71,16 +71,29 @@ def lash_tone(P, skin_mat):
     return round(keep, 3)
 
 
-def main(argv):
-    """Reads the gain, tones the skin and saves the blend beside the build's files."""
-    if len(argv) < 3 or not all(os.path.exists(f) for f in argv[:2]):
-        print(__doc__)
-        return 2
-    blend, parts, out = argv[:3]
-    P = json.load(open(parts))
-    if 'skin_art' not in P or 'skin_model' not in P:
-        print('skintone: %s has no skin_art and skin_model (tools/frontcheck.py writes them)' % parts)
-        return 2
+def tone_node(gain, n, out):
+    if n.type == 'MIX' and getattr(n, 'data_type', '') == 'RGBA':
+        for i in n.inputs:
+            if i.type == 'RGBA' and not i.is_linked:
+                v = list(i.default_value)
+                i.default_value = [*(np.array(v[:3]) * gain).tolist(), v[3]]
+    if n.type == 'TEX_IMAGE' and n.image is not None and n.image.size[0] > 0:
+        im = n.image
+        px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(-1, 4)
+        px[:, :3] = srgb(linear(px[:, :3]) * gain)
+        name = os.path.splitext(os.path.basename(im.filepath or im.name))[0] + '-toned.png'
+        new = bpy.data.images.new(name, im.size[0], im.size[1], alpha=True)
+        new.pixels.foreach_set(px.ravel())
+        new.filepath_raw = os.path.abspath(os.path.join(out, name))
+        new.file_format = 'PNG'
+        new.save()
+        new.filepath = '//' + name
+        n.image = new
+
+
+def tone_skin(P, blend, out):
     gain = linear(np.array(P['skin_art']) / 255) / np.maximum(linear(np.array(P['skin_model']) / 255), 1e-4)
     if (gain < WRONG_LIMITS[0]).any() or (gain > WRONG_LIMITS[1]).any():
         print('skintone: gain %s is outside %s: a wrong measure, not a skin to tone' % (gain.round(3), WRONG_LIMITS))
@@ -96,25 +109,7 @@ def main(argv):
         return 2
     os.makedirs(out, exist_ok=True)
     for n in mat.node_tree.nodes:
-        if n.type == 'MIX' and getattr(n, 'data_type', '') == 'RGBA':
-            for i in n.inputs:
-                if i.type == 'RGBA' and not i.is_linked:
-                    v = list(i.default_value)
-                    i.default_value = [*(np.array(v[:3]) * gain).tolist(), v[3]]
-        if n.type == 'TEX_IMAGE' and n.image is not None and n.image.size[0] > 0:
-            im = n.image
-            px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
-            im.pixels.foreach_get(px)
-            px = px.reshape(-1, 4)
-            px[:, :3] = srgb(linear(px[:, :3]) * gain)
-            name = os.path.splitext(os.path.basename(im.filepath or im.name))[0] + '-toned.png'
-            new = bpy.data.images.new(name, im.size[0], im.size[1], alpha=True)
-            new.pixels.foreach_set(px.ravel())
-            new.filepath_raw = os.path.abspath(os.path.join(out, name))
-            new.file_format = 'PNG'
-            new.save()
-            new.filepath = '//' + name
-            n.image = new
+        tone_node(gain, n, out)
     lashes = lash_tone(P, mat)
     for f in BESIDE:
         src = os.path.join(os.path.dirname(blend), f)
@@ -128,6 +123,19 @@ def main(argv):
         json.dump({'gain': gain.round(4).tolist(), 'lashes': lashes}, fo, indent=1)
     print('skintone: skin toned by %s (linear red, green, blue); lashes %s' % (gain.round(3).tolist(), lashes))
     return 0
+
+
+def main(argv):
+    """Reads the gain, tones the skin and saves the blend beside the build's files."""
+    if len(argv) < 3 or not all(os.path.exists(f) for f in argv[:2]):
+        print(__doc__)
+        return 2
+    blend, parts, out = argv[:3]
+    P = json.load(open(parts))
+    if 'skin_art' not in P or 'skin_model' not in P:
+        print('skintone: %s has no skin_art and skin_model (tools/frontcheck.py writes them)' % parts)
+        return 2
+    return tone_skin(P, blend, out)
 
 
 if __name__ == '__main__':

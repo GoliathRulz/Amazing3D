@@ -46,40 +46,7 @@ def biggest(J):
     return [max(meshes, key=size)] if meshes else []
 
 
-def holes(J, bins, skin='body', tol=1e-5):
-    """Return the skin's holes (edge count and middle of each), or None when there is no such mesh."""
-    meshes = [m for m in J.get('meshes', []) if m.get('name') == skin]
-    if skin == 'auto':
-        meshes = [m for m in J.get('meshes', []) if m.get('name') == 'body'] or biggest(J)
-    if not meshes:
-        return None
-    key = {}
-    edges = defaultdict(int)
-    P = []
-
-    def vid(p):
-        """Return one id for every point at the same position."""
-        k = tuple(round(c / tol) for c in p)
-        if k not in key:
-            key[k] = len(P)
-            P.append(p)
-        return key[k]
-
-    for m in meshes:
-        for pr in m['primitives']:
-            if pr.get('mode', 4) != 4:
-                continue
-            pos = acc(J, bins, pr['attributes']['POSITION'])
-            ids = [vid(p) for p in pos]
-            ix = [t[0] for t in acc(J, bins, pr['indices'])] if 'indices' in pr else list(range(len(pos)))
-            for t in range(0, len(ix) - 2, 3):
-                a, b, c = ids[ix[t]], ids[ix[t + 1]], ids[ix[t + 2]]
-                if a == b or b == c or a == c:
-                    continue
-                for u, v in ((a, b), (b, c), (c, a)):
-                    edges[(min(u, v), max(u, v))] += 1
-    open_ = [e for e, n in edges.items() if n == 1]
-    adj = defaultdict(set)
+def open_rings(P, adj, open_):
     for u, v in open_:
         adj[u].add(v)
         adj[v].add(u)
@@ -102,6 +69,47 @@ def holes(J, bins, skin='body', tol=1e-5):
         c = [sum(P[p][k] for p in pts) / len(pts) for k in range(3)]
         out.append({'edges': ne, 'at': [round(x, 3) for x in c]})
     return sorted(out, key=lambda h: -h['edges'])
+
+
+def count_edges(J, bins, edges, m, vid):
+    for pr in m['primitives']:
+        if pr.get('mode', 4) != 4:
+            continue
+        pos = acc(J, bins, pr['attributes']['POSITION'])
+        ids = [vid(p) for p in pos]
+        ix = [t[0] for t in acc(J, bins, pr['indices'])] if 'indices' in pr else list(range(len(pos)))
+        for t in range(0, len(ix) - 2, 3):
+            a, b, c = ids[ix[t]], ids[ix[t + 1]], ids[ix[t + 2]]
+            if a == b or b == c or a == c:
+                continue
+            for u, v in ((a, b), (b, c), (c, a)):
+                edges[(min(u, v), max(u, v))] += 1
+
+
+def holes(J, bins, skin='body', tol=1e-5):
+    """Return the skin's holes (edge count and middle of each), or None when there is no such mesh."""
+    meshes = [m for m in J.get('meshes', []) if m.get('name') == skin]
+    if skin == 'auto':
+        meshes = [m for m in J.get('meshes', []) if m.get('name') == 'body'] or biggest(J)
+    if not meshes:
+        return None
+    key = {}
+    edges = defaultdict(int)
+    P = []
+
+    def vid(p):
+        """Return one id for every point at the same position."""
+        k = tuple(round(c / tol) for c in p)
+        if k not in key:
+            key[k] = len(P)
+            P.append(p)
+        return key[k]
+
+    for m in meshes:
+        count_edges(J, bins, edges, m, vid)
+    open_ = [e for e, n in edges.items() if n == 1]
+    adj = defaultdict(set)
+    return open_rings(P, adj, open_)
 
 
 if __name__ == '__main__':

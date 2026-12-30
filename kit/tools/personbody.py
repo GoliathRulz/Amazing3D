@@ -144,31 +144,35 @@ def solve(X0, D, body, chin, art):
     return v, before, rms(misfit(shape(v), body, chin, art))
 
 
+def fold_piece(kept, o, solved):
+    if o.type != 'MESH' or not o.data.shape_keys:
+        return
+    kb = o.data.shape_keys.key_blocks
+    n = len(o.data.vertices)
+    base = coords(kb[0], n)
+    free = (1 - weights(o, kept))[:, None]
+    add = np.zeros_like(base)
+    for k in kb[1:]:
+        if k.name in solved and solved[k.name]:
+            add += solved[k.name] * (coords(k, n) - base) * free
+        elif k.value and not k.name.startswith(TUNE):
+            add += k.value * (coords(k, n) - base)
+        else:
+            continue
+        k.value = 0.0
+    if np.abs(add).max() > 0:
+        for k in kb:
+            k.data.foreach_set('co', (coords(k, n) + add).ravel())
+        o.data.vertices.foreach_set('co', coords(kb[0], n).ravel())
+
+
 def fold(solved):
     """Folds the solved sliders into every mesh with the KEPT bones' points held, and any slider already set as it
     stands (its move is in the head already), every key then set to 0."""
     arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
     kept = kept_bones(arm)
     for o in bpy.data.objects:
-        if o.type != 'MESH' or not o.data.shape_keys:
-            continue
-        kb = o.data.shape_keys.key_blocks
-        n = len(o.data.vertices)
-        base = coords(kb[0], n)
-        free = (1 - weights(o, kept))[:, None]
-        add = np.zeros_like(base)
-        for k in kb[1:]:
-            if k.name in solved and solved[k.name]:
-                add += solved[k.name] * (coords(k, n) - base) * free
-            elif k.value and not k.name.startswith(TUNE):
-                add += k.value * (coords(k, n) - base)
-            else:
-                continue
-            k.value = 0.0
-        if np.abs(add).max() > 0:
-            for k in kb:
-                k.data.foreach_set('co', (coords(k, n) + add).ravel())
-            o.data.vertices.foreach_set('co', coords(kb[0], n).ravel())
+        fold_piece(kept, o, solved)
 
 
 def main(argv):

@@ -69,6 +69,23 @@ def acc(J, bins, i):
     return X
 
 
+def read_mesh(J, m, mi, self):
+    p = m['primitives'][0]
+    names = (m.get('extras') or {}).get('targetNames') or []
+    P = acc(J, self.bins, p['attributes']['POSITION'])
+    I = acc(J, self.bins, p['indices']).astype(int).reshape(-1, 3)
+    T = [acc(J, self.bins, t['POSITION']) for t in p.get('targets', [])]
+    W = np.zeros((len(P), max(1, len(self.joints))))
+    if 'JOINTS_0' in p['attributes']:
+        jj = acc(J, self.bins, p['attributes']['JOINTS_0']).astype(int)
+        ww = acc(J, self.bins, p['attributes']['WEIGHTS_0'])
+        if ww.max() > 1.5:
+            ww = ww / 255.0
+        for c in range(4):
+            np.add.at(W, (np.arange(len(P)), jj[:, c]), ww[:, c])
+    self.meshes[m['name']] = dict(index=mi, P=P, I=I, T=T, names=list(names), W=W)
+
+
 class Model:
     def __init__(self, path):
         self.path = path
@@ -77,20 +94,7 @@ class Model:
         self.joints = [J['nodes'][i].get('name', str(i)) for i in J['skins'][0]['joints']] if J.get('skins') else []
         self.meshes = {}
         for mi, m in enumerate(J['meshes']):
-            p = m['primitives'][0]
-            names = (m.get('extras') or {}).get('targetNames') or []
-            P = acc(J, self.bins, p['attributes']['POSITION'])
-            I = acc(J, self.bins, p['indices']).astype(int).reshape(-1, 3)
-            T = [acc(J, self.bins, t['POSITION']) for t in p.get('targets', [])]
-            W = np.zeros((len(P), max(1, len(self.joints))))
-            if 'JOINTS_0' in p['attributes']:
-                jj = acc(J, self.bins, p['attributes']['JOINTS_0']).astype(int)
-                ww = acc(J, self.bins, p['attributes']['WEIGHTS_0'])
-                if ww.max() > 1.5:
-                    ww = ww / 255.0
-                for c in range(4):
-                    np.add.at(W, (np.arange(len(P)), jj[:, c]), ww[:, c])
-            self.meshes[m['name']] = dict(index=mi, P=P, I=I, T=T, names=list(names), W=W)
+            read_mesh(J, m, mi, self)
         kit = None
         for m in J['meshes']:
             kit = kit or (m.get('extras') or {}).get('kit')
@@ -329,6 +333,92 @@ def hips(M, log=print):
     return k
 
 
+def round_points(F, P, edge, nbs, wid):
+    roots = np.unique(wid)
+    nbl = {r: np.array(sorted(q for q in nbs[r] if edge[q])) if edge[r] else np.array(sorted(nbs[r])) for r in roots}
+    P1 = P.copy()
+    N1 = normals(P1, np.array(F))
+    for _ in range(ROUND_PASSES):
+        for lam in (0.5, -0.53):
+            Q = P.copy()
+            for r in roots:
+                if not len(nbl[r]):
+                    continue
+                Q[r] = P[r] + lam * (P[nbl[r]].mean(0) - P[r])
+            P = Q[wid]
+    D = P - P1
+    dn = (D * N1).sum(1)
+    P = P1 + D - np.minimum(dn, 0)[:, None] * N1
+    return P
+
+
+def refine_piece(J, M, done, log, piece, put, under):
+    c = M.meshes[piece]
+    n = len(c['P'])
+    if n >= under:
+        return
+    prim = J['meshes'][c['index']]['primitives'][0]
+    I = c['I']
+    mid = {}
+    extra = []
+
+    def m(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in mid:
+            mid[k] = n + len(extra)
+            extra.append(k)
+        return mid[k]
+
+    F = []
+    for a, b, cc in I:
+        ab, bc, ca = m(a, b), m(b, cc), m(cc, a)
+        F += [(a, ab, ca), (ab, b, bc), (ca, bc, cc), (ab, bc, ca)]
+    E = np.array(extra)
+    lerp = lambda X: np.concatenate([X, (X[E[:, 0]] + X[E[:, 1]]) / 2])
+    attrs = {}
+    P = lerp(c['P'])
+    key = {}
+    wid = np.array([key.setdefault(tuple(np.round(x * 2000).astype(int)), i) for i, x in enumerate(P)])
+    Fw = wid[np.array(F)]
+    nbs = [set() for _ in range(len(P))]
+    ec = {}
+    for a_, b_, c_ in Fw:
+        for u, v in ((a_, b_), (b_, c_), (c_, a_)):
+            nbs[u].add(v)
+            nbs[v].add(u)
+            k = (min(u, v), max(u, v))
+            ec[k] = ec.get(k, 0) + 1
+    edge = np.zeros(len(P), bool)
+    for (u, v), k in ec.items():
+        if k == 1:
+            edge[u] = edge[v] = True
+    P = round_points(F, P, edge, nbs, wid)
+    P = P.astype(np.float32)
+    attrs['POSITION'] = put(P, 5126, 'VEC3', 34962, True)
+    if 'NORMAL' in prim['attributes']:
+        Nn = lerp(acc(J, M.bins, prim['attributes']['NORMAL']))
+        Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9)
+        attrs['NORMAL'] = put(Nn.astype(np.float32), 5126, 'VEC3', 34962)
+    if 'TEXCOORD_0' in prim['attributes']:
+        attrs['TEXCOORD_0'] = put(
+            lerp(acc(J, M.bins, prim['attributes']['TEXCOORD_0'])).astype(np.float32), 5126, 'VEC2', 34962
+        )
+    W = lerp(c['W'])
+    top = np.argsort(-W, 1)[:, :4]
+    tw = np.take_along_axis(W, top, 1)
+    tw /= np.maximum(tw.sum(1, keepdims=True), 1e-9)
+    attrs['JOINTS_0'] = put(top.astype(np.uint16), 5123, 'VEC4', 34962)
+    attrs['WEIGHTS_0'] = put(tw.astype(np.float32), 5126, 'VEC4', 34962)
+    prim['attributes'] = attrs
+    Fa = np.array(F, dtype=np.uint32 if len(P) > 65535 else np.uint16).reshape(-1)
+    prim['indices'] = put(Fa, 5125 if len(P) > 65535 else 5123, 'SCALAR', 34963)
+    for ti, T in enumerate(c['T']):
+        prim['targets'][ti]['POSITION'] = put(lerp(T).astype(np.float32), 5126, 'VEC3', None, True)
+    c['P'] = P
+    done.append(piece)
+    log('clothslide: %s refined from %d to %d points' % (piece, n, len(P)))
+
+
 def refine(path, under=1200, log=print):
     """FINE ENOUGH TO BEND (L382): a worn piece of fewer than `under` points has every triangle split in four (a point
     at each edge's middle, its position, normal, picture place, bone weights and every target the mean of the edge's
@@ -357,86 +447,7 @@ def refine(path, under=1200, log=print):
         return len(J['accessors']) - 1
 
     for piece in M.worn():
-        c = M.meshes[piece]
-        n = len(c['P'])
-        if n >= under:
-            continue
-        prim = J['meshes'][c['index']]['primitives'][0]
-        I = c['I']
-        mid = {}
-        extra = []
-
-        def m(a, b):
-            k = (min(a, b), max(a, b))
-            if k not in mid:
-                mid[k] = n + len(extra)
-                extra.append(k)
-            return mid[k]
-
-        F = []
-        for a, b, cc in I:
-            ab, bc, ca = m(a, b), m(b, cc), m(cc, a)
-            F += [(a, ab, ca), (ab, b, bc), (ca, bc, cc), (ab, bc, ca)]
-        E = np.array(extra)
-        lerp = lambda X: np.concatenate([X, (X[E[:, 0]] + X[E[:, 1]]) / 2])
-        attrs = {}
-        P = lerp(c['P'])
-        key = {}
-        wid = np.array([key.setdefault(tuple(np.round(x * 2000).astype(int)), i) for i, x in enumerate(P)])
-        Fw = wid[np.array(F)]
-        nbs = [set() for _ in range(len(P))]
-        ec = {}
-        for a_, b_, c_ in Fw:
-            for u, v in ((a_, b_), (b_, c_), (c_, a_)):
-                nbs[u].add(v)
-                nbs[v].add(u)
-                k = (min(u, v), max(u, v))
-                ec[k] = ec.get(k, 0) + 1
-        edge = np.zeros(len(P), bool)
-        for (u, v), k in ec.items():
-            if k == 1:
-                edge[u] = edge[v] = True
-        roots = np.unique(wid)
-        nbl = {
-            r: np.array(sorted(q for q in nbs[r] if edge[q])) if edge[r] else np.array(sorted(nbs[r])) for r in roots
-        }
-        P1 = P.copy()
-        N1 = normals(P1, np.array(F))
-        for _ in range(ROUND_PASSES):
-            for lam in (0.5, -0.53):
-                Q = P.copy()
-                for r in roots:
-                    if not len(nbl[r]):
-                        continue
-                    Q[r] = P[r] + lam * (P[nbl[r]].mean(0) - P[r])
-                P = Q[wid]
-        D = P - P1
-        dn = (D * N1).sum(1)
-        P = P1 + D - np.minimum(dn, 0)[:, None] * N1
-        P = P.astype(np.float32)
-        attrs['POSITION'] = put(P, 5126, 'VEC3', 34962, True)
-        if 'NORMAL' in prim['attributes']:
-            Nn = lerp(acc(J, M.bins, prim['attributes']['NORMAL']))
-            Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9)
-            attrs['NORMAL'] = put(Nn.astype(np.float32), 5126, 'VEC3', 34962)
-        if 'TEXCOORD_0' in prim['attributes']:
-            attrs['TEXCOORD_0'] = put(
-                lerp(acc(J, M.bins, prim['attributes']['TEXCOORD_0'])).astype(np.float32), 5126, 'VEC2', 34962
-            )
-        W = lerp(c['W'])
-        top = np.argsort(-W, 1)[:, :4]
-        tw = np.take_along_axis(W, top, 1)
-        tw /= np.maximum(tw.sum(1, keepdims=True), 1e-9)
-        attrs['JOINTS_0'] = put(top.astype(np.uint16), 5123, 'VEC4', 34962)
-        attrs['WEIGHTS_0'] = put(tw.astype(np.float32), 5126, 'VEC4', 34962)
-        prim['attributes'] = attrs
-        Fa = np.array(F, dtype=np.uint32 if len(P) > 65535 else np.uint16).reshape(-1)
-        prim['indices'] = put(Fa, 5125 if len(P) > 65535 else 5123, 'SCALAR', 34963)
-        for ti, T in enumerate(c['T']):
-            prim['targets'][ti]['POSITION'] = put(lerp(T).astype(np.float32), 5126, 'VEC3', None, True)
-        c['P'] = P
-        done.append(piece)
-        log('clothslide: %s refined from %d to %d points' % (piece, n, len(P)))
+        refine_piece(J, M, done, log, piece, put, under)
     if done:
         write(M, {})
     return done
@@ -489,25 +500,120 @@ def soften(M, lo, hi, half=0.03, passes=4, log=print):
     return len(reg)
 
 
-def shell(path, piece, top, bottom, off=0.003, log=print):
-    """CLOTH FROM THE SKIN (L382): a close-fitting piece (briefs, boxers, a vest) is made again from the body itself: the skin
-    between the heights `top` and `bottom` (metres), on the trunk and legs only, copied out by `off` along the skin, its open
-    edges laid on those heights so the waistband and the leg hems run level, with the skin's own bone weights and slider
-    shapes. It follows the body at every slider and in every move by construction, and it is as fine as the skin, so a squat
-    bends it in small steps. The male's first boxers were 397 points cut by hand: torn-looking hems, a flap at the hip and a
-    crotch that came through. Run `fix` after: it lifts what a curve still puts under the skin."""
-    M = Model(path)
-    J = M.J
-    buf = M.bins[0]
-    b = M.meshes['body']
-    c = M.meshes[piece]
-    B, I = b['P'], b['I']
-    joined = together(M, log=log) + soften(M, bottom - 0.005, bottom + 0.095, log=log)
-    limb = [
-        i
-        for i, n in enumerate(M.joints)
-        if any(k in n for k in ('arm', 'elbow', 'hand', 'finger', 'thumb', 'neck', 'head', 'knee', 'shin', 'foot'))
+def lift_at_shape(Fn, I, M, lift, piece, w):
+    Xc = M.at(piece, w)
+    for kind, i, d, _ in through(M, piece, w, 0.0):
+        if kind == 'cloth':
+            lift[i] = max(lift[i], d + 0.0005)
+        else:
+            Xb = M.at('body', w)
+            Nb = normals(Xb, I)
+            t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, Fn, REACH)
+            if f[0] >= 0:
+                for q in Fn[f[0]]:
+                    lift[q] = max(lift[q], d + 0.0005)
+
+
+def settle_shell(Fn, Nk, Pm, nk, off, wl):
+    for _ in range(NORMAL_PASSES):
+        Nk = 0.5 * Nk + 0.5 * np.array([Nk[q].mean(0) if len(q) else Nk[i] for i, q in enumerate(nk)])
+        Nk /= np.maximum(np.linalg.norm(Nk, axis=1, keepdims=True), 1e-9)
+    N = Nk[wl]
+    P = Pm + N * off
+    P0 = P.copy()
+    e = open_edge(P, Fn)
+    nbs = [set() for _ in range(len(P))]
+    for f in wl[Fn]:
+        for u_, v_ in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+            nbs[u_].add(v_)
+            nbs[v_].add(u_)
+    first = {}
+    for i, k in enumerate(wl):
+        first.setdefault(k, i)
+    rep = np.array([first[k] for k in range(wl.max() + 1)])
+    ew = e[rep]
+    ring = [np.array(sorted(q for q in nbs[k] if ew[q] == ew[k] or not ew[k])) for k in range(len(rep))]
+    for _ in range(BRIDGE_PASSES):
+        Q = P[rep].copy()
+        for k in range(len(rep)):
+            if len(ring[k]):
+                Q[k] = 0.5 * Q[k] + 0.5 * P[rep][ring[k]].mean(0)
+        P = Q[wl]
+        dn = ((P - P0) * N).sum(1)
+        P = (
+            P0 + np.maximum(dn, 0)[:, None] * N
+        )
+    return N, P
+
+
+def fan_triangles(ids, tris):
+    for j in range(1, len(ids) - 1):
+        if len({ids[0], ids[j], ids[j + 1]}) == 3:
+            tris.append((ids[0], ids[j], ids[j + 1]))
+
+
+def array_writer(J, buf):
+    def put(arr, ct, typ, target=None, mm=False):
+        while len(buf) % 4:
+            buf.append(0)
+        data = arr.tobytes()
+        o = len(buf)
+        buf.extend(data)
+        bv = {'buffer': 0, 'byteOffset': o, 'byteLength': len(data)}
+        if target:
+            bv['target'] = target
+        J['bufferViews'].append(bv)
+        a = {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': typ}
+        if mm:
+            a['min'] = [float(x) for x in arr.min(0)]
+            a['max'] = [float(x) for x in arr.max(0)]
+        J['accessors'].append(a)
+        return len(J['accessors']) - 1
+
+    return put
+
+
+def join_neighbours(Fn, nk, wl):
+    for f in wl[Fn]:
+        for u_, v_ in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+            nk[u_].add(v_)
+            nk[v_].add(u_)
+
+
+def lift_shell(Fn, I, M, N, P, c, piece, wl):
+    for _ in range(LIFT_ROUNDS):
+        lift = np.zeros(len(P))
+        for _label, w in M.shapes():
+            lift_at_shape(Fn, I, M, lift, piece, w)
+        if not lift.any():
+            break
+        lift = np.minimum(lift, REST_LIFT_MAX)
+        lk = np.zeros(wl.max() + 1)
+        np.maximum.at(lk, wl, lift)
+        c['P'] = c['P'] + lk[wl][:, None] * N
+
+
+def write_shell_mesh(Fn, P, R, b, c, prim, put):
+    big32 = len(P) > 65535
+    prim['indices'] = put(
+        Fn.astype(np.uint32 if big32 else np.uint16).reshape(-1), 5125 if big32 else 5123, 'SCALAR', 34963
+    )
+    names = [n for n in c['names']]
+    prim['targets'] = [
+        {
+            'POSITION': put(
+                (R @ b['T'][b['names'].index(n)] if n in b['names'] else np.zeros_like(P)).astype(np.float32),
+                5126,
+                'VEC3',
+                None,
+                True,
+            )
+        }
+        for n in names
     ]
+
+
+def cut_faces(B, I, b, bottom, limb, top):
     away = b['W'][:, limb].sum(1) > 0.5 if limb else np.zeros(len(B), bool)
     F = I[((B[I, 1] <= top) & (B[I, 1] >= bottom)).any(1) & ~away[I].any(1)]
     mixes = []
@@ -520,6 +626,10 @@ def shell(path, piece, top, bottom, off=0.003, log=print):
             mixes.append(k)
         return mid[k]
 
+    return F, mixes, vert
+
+
+def band_clipper(B, bottom, top):
     def clip(poly, keep):
         out = []
         for j in range(len(poly)):
@@ -539,13 +649,37 @@ def shell(path, piece, top, bottom, off=0.003, log=print):
                 out.append(m)
         return out
 
+    return clip
+
+
+def shell(path, piece, top, bottom, off=0.003, log=print):
+    """CLOTH FROM THE SKIN (L382): a close-fitting piece (briefs, boxers, a vest) is made again from the body itself: the skin
+    between the heights `top` and `bottom` (metres), on the trunk and legs only, copied out by `off` along the skin, its open
+    edges laid on those heights so the waistband and the leg hems run level, with the skin's own bone weights and slider
+    shapes. It follows the body at every slider and in every move by construction, and it is as fine as the skin, so a squat
+    bends it in small steps. The male's first boxers were 397 points cut by hand: torn-looking hems, a flap at the hip and a
+    crotch that came through. Run `fix` after: it lifts what a curve still puts under the skin."""
+    M = Model(path)
+    J = M.J
+    buf = M.bins[0]
+    b = M.meshes['body']
+    c = M.meshes[piece]
+    B, I = b['P'], b['I']
+    joined = together(M, log=log) + soften(M, bottom - 0.005, bottom + 0.095, log=log)
+    limb = [
+        i
+        for i, n in enumerate(M.joints)
+        if any(k in n for k in ('arm', 'elbow', 'hand', 'finger', 'thumb', 'neck', 'head', 'knee', 'shin', 'foot'))
+    ]
+    F, mixes, vert = cut_faces(B, I, b, bottom, limb, top)
+
+    clip = band_clipper(B, bottom, top)
+
     tris = []
     for f in F:
         poly = clip(clip([{int(i): 1.0} for i in f], lambda y: y <= top + 1e-9), lambda y: y >= bottom - 1e-9)
         ids = [vert(m) for m in poly]
-        for j in range(1, len(ids) - 1):
-            if len({ids[0], ids[j], ids[j + 1]}) == 3:
-                tris.append((ids[0], ids[j], ids[j + 1]))
+        fan_triangles(ids, tris)
     Fn = np.array(tris)
     R = np.zeros((len(mixes), len(B)))
     for r, k in enumerate(mixes):
@@ -580,57 +714,12 @@ def shell(path, piece, top, bottom, off=0.003, log=print):
     N = normals(np.array([Pm[wl == k].mean(0) for k in range(wl.max() + 1)]), wl[Fn])[wl]
     Nk = normals(np.array([Pm[wl == k].mean(0) for k in range(wl.max() + 1)]), wl[Fn])
     nk = [set() for _ in range(len(Nk))]
-    for f in wl[Fn]:
-        for u_, v_ in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
-            nk[u_].add(v_)
-            nk[v_].add(u_)
+    join_neighbours(Fn, nk, wl)
     nk = [np.array(sorted(q)) for q in nk]
-    for _ in range(NORMAL_PASSES):
-        Nk = 0.5 * Nk + 0.5 * np.array([Nk[q].mean(0) if len(q) else Nk[i] for i, q in enumerate(nk)])
-        Nk /= np.maximum(np.linalg.norm(Nk, axis=1, keepdims=True), 1e-9)
-    N = Nk[wl]
-    P = Pm + N * off
-    P0 = P.copy()
-    e = open_edge(P, Fn)
-    nbs = [set() for _ in range(len(P))]
-    for f in wl[Fn]:
-        for u_, v_ in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
-            nbs[u_].add(v_)
-            nbs[v_].add(u_)
-    first = {}
-    for i, k in enumerate(wl):
-        first.setdefault(k, i)
-    rep = np.array([first[k] for k in range(wl.max() + 1)])
-    ew = e[rep]
-    ring = [np.array(sorted(q for q in nbs[k] if ew[q] == ew[k] or not ew[k])) for k in range(len(rep))]
-    for _ in range(BRIDGE_PASSES):
-        Q = P[rep].copy()
-        for k in range(len(rep)):
-            if len(ring[k]):
-                Q[k] = 0.5 * Q[k] + 0.5 * P[rep][ring[k]].mean(0)
-        P = Q[wl]
-        dn = ((P - P0) * N).sum(1)
-        P = (
-            P0 + np.maximum(dn, 0)[:, None] * N
-        )
+    N, P = settle_shell(Fn, Nk, Pm, nk, off, wl)
     P = P.astype(np.float32)
 
-    def put(arr, ct, typ, target=None, mm=False):
-        while len(buf) % 4:
-            buf.append(0)
-        data = arr.tobytes()
-        o = len(buf)
-        buf.extend(data)
-        bv = {'buffer': 0, 'byteOffset': o, 'byteLength': len(data)}
-        if target:
-            bv['target'] = target
-        J['bufferViews'].append(bv)
-        a = {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': typ}
-        if mm:
-            a['min'] = [float(x) for x in arr.min(0)]
-            a['max'] = [float(x) for x in arr.max(0)]
-        J['accessors'].append(a)
-        return len(J['accessors']) - 1
+    put = array_writer(J, buf)
 
     prim = J['meshes'][c['index']]['primitives'][0]
     W = R @ b['W']
@@ -643,45 +732,10 @@ def shell(path, piece, top, bottom, off=0.003, log=print):
         'JOINTS_0': put(top4.astype(np.uint16), 5123, 'VEC4', 34962),
         'WEIGHTS_0': put(tw.astype(np.float32), 5126, 'VEC4', 34962),
     }
-    big32 = len(P) > 65535
-    prim['indices'] = put(
-        Fn.astype(np.uint32 if big32 else np.uint16).reshape(-1), 5125 if big32 else 5123, 'SCALAR', 34963
-    )
-    names = [n for n in c['names']]
-    prim['targets'] = [
-        {
-            'POSITION': put(
-                (R @ b['T'][b['names'].index(n)] if n in b['names'] else np.zeros_like(P)).astype(np.float32),
-                5126,
-                'VEC3',
-                None,
-                True,
-            )
-        }
-        for n in names
-    ]
+    write_shell_mesh(Fn, P, R, b, c, prim, put)
     T = [(R @ b['T'][b['names'].index(nm)] if nm in b['names'] else np.zeros_like(Pm)) for nm in c['names']]
     c.update(P=P.astype(np.float64), I=Fn, T=T, W=W)
-    for _ in range(LIFT_ROUNDS):
-        lift = np.zeros(len(P))
-        for _label, w in M.shapes():
-            Xc = M.at(piece, w)
-            for kind, i, d, _ in through(M, piece, w, 0.0):
-                if kind == 'cloth':
-                    lift[i] = max(lift[i], d + 0.0005)
-                else:
-                    Xb = M.at('body', w)
-                    Nb = normals(Xb, I)
-                    t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, Fn, REACH)
-                    if f[0] >= 0:
-                        for q in Fn[f[0]]:
-                            lift[q] = max(lift[q], d + 0.0005)
-        if not lift.any():
-            break
-        lift = np.minimum(lift, REST_LIFT_MAX)
-        lk = np.zeros(wl.max() + 1)
-        np.maximum.at(lk, wl, lift)
-        c['P'] = c['P'] + lk[wl][:, None] * N
+    lift_shell(Fn, I, M, N, P, c, piece, wl)
     P = c['P'].astype(np.float32)
     prim['attributes']['POSITION'] = put(P, 5126, 'VEC3', 34962, True)
     J['meshes'][c['index']].setdefault('extras', {})['fromSkin'] = True
@@ -699,6 +753,188 @@ def out_dir(nb, nc):
     return nb if float(nb @ nc) > 0.5 else nc
 
 
+def ride_bones(b, c, k3, n, skin, w3):
+    if b['W'].any():
+        Wn = c['W'].copy() if skin else (b['W'][k3] * w3[..., None]).sum(1)
+        nbw = neighbours(c['I'], n)
+        for _ in range(WEIGHT_SMOOTH):
+            Wn = 0.5 * Wn + 0.5 * np.array([Wn[q].mean(0) if len(q) else Wn[i] for i, q in enumerate(nbw)])
+        top = np.argsort(-Wn, 1)[:, :4]
+        tw = np.take_along_axis(Wn, top, 1)
+        tw = np.where(tw < 1e-3, 0, tw)
+        tw /= np.maximum(tw.sum(1, keepdims=True), 1e-9)
+        c['J4'], c['W4'] = top.astype(np.uint16), tw.astype(np.float32)
+        Wf = np.zeros_like(c['W'])
+        np.put_along_axis(Wf, top, tw, 1)
+        c['W'] = Wf
+
+
+def flatten_spike(Nr, c, hem, i, q, skin):
+    if skin or not len(q) or hem[i]:
+        return
+    off = c['P'][i] - c['P'][q].mean(0)
+    if np.linalg.norm(off) > SPIKE and off @ Nr[i] > 0:
+        c['P'][i] = c['P'][q].mean(0)
+
+
+def ride_shape(b, c, k3, name, newT, skin, ti, w3):
+    if name in b['names'] and not skin:
+        D = b['T'][b['names'].index(name)]
+        newT.append((D[k3] * w3[..., None]).sum(1))
+    else:
+        newT.append(c['T'][ti].copy())
+
+
+def clear_hems(Bp, Nh, c, hem):
+    for i in np.nonzero(hem)[0]:
+        d = np.sqrt(((Bp - c['P'][i]) ** 2).sum(1)).min()
+        if d < HEM_CLEAR:
+            c['P'][i] = c['P'][i] + Nh[i] * (HEM_CLEAR - d)
+
+
+def share_push(mv, nb, push, sm):
+    for i in np.nonzero(mv)[0]:
+        for q in nb[i]:
+            if not mv[q]:
+                sm[q] += push[i] * 0.5 / max(1, len(nb[i]))
+
+
+def deepest_push(Nb, Nc, c, clear, d, f, i, push):
+    for q in c['I'][f[0]]:
+        e = min(
+            d + clear, REST_LIFT_MAX
+        )
+        if e > np.linalg.norm(push[q]):
+            push[q] = (
+                out_dir(Nb[i], Nc[q]) * e
+            )
+
+
+def lift_one_shape(M, b, c, clear, moved, n, nb, piece, w):
+    hits = through(M, piece, w, 0.0)
+    if not hits:
+        return moved
+    Xc = M.at(piece, w)
+    Nc = normals(Xc, c['I'])
+    Xb = M.at('body', w)
+    Nb = normals(Xb, b['I'])
+    push = np.zeros((n, 3))
+    for kind, i, d, _ in hits:
+        if kind == 'cloth':
+            push[i] += Nc[i] * min(d + clear, REST_LIFT_MAX)
+        else:
+            t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, c['I'], REACH)
+            if f[0] >= 0:
+                deepest_push(Nb, Nc, c, clear, d, f, i, push)
+    mv = np.linalg.norm(push, axis=1) > 0
+    sm = push.copy()
+    share_push(mv, nb, push, sm)
+    c['P'] = c['P'] + sm
+    moved = True
+    return moved
+
+
+def lift_all_shapes(M, b, c, clear, moved, n, nb, piece):
+    for _label, w in M.shapes():
+        moved = lift_one_shape(M, b, c, clear, moved, n, nb, piece, w)
+    return moved
+
+
+def lift_rest(M, b, c, clear, n, nb, piece):
+    for _ in range(8):
+        moved = False
+        moved = lift_all_shapes(M, b, c, clear, moved, n, nb, piece)
+        if not moved:
+            break
+
+
+def push_of_hits(M, b, c, piece, w, hits, clear, n):
+    Xc = M.at(piece, w)
+    Nc = normals(Xc, c['I'])
+    Xb = M.at('body', w)
+    Nb = normals(Xb, b['I'])
+    push = np.zeros((n, 3))
+    for kind, i, d, _ in hits:
+        if kind == 'cloth':
+            push[i] += Nc[i] * (d + clear)
+        else:
+            t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, c['I'], REACH)
+            if f[0] >= 0:
+                tri = c['I'][f[0]]
+                for q, bw in zip(tri, (1 - u[0] - vv[0], u[0], vv[0])):
+                    push[q] += out_dir(Nb[i], Nc[q]) * (d + clear) * max(bw, 0.34)
+    return push
+
+
+def shared_push(push, nb):
+    moved = np.linalg.norm(push, axis=1) > 0
+    sm = push.copy()
+    share_push(moved, nb, push, sm)
+    return sm
+
+
+def push_slider_end(M, b, c, clear, n, nb, piece, s, start, ti, v):
+    for _ in range(6):
+        w = dict(start, **{s['id']: v})
+        hits = through(M, piece, w, 0.0)
+        if not hits:
+            break
+        sm = shared_push(push_of_hits(M, b, c, piece, w, hits, clear, n), nb)
+        c['T'][ti] = c['T'][ti] + sm / (v - start.get(s['id'], 0) if v != start.get(s['id'], 0) else v)
+
+
+def push_through(Bp, M, b, c, clear, n, piece, skin):
+    nb = neighbours(c['I'], n)
+    start = {s['id']: s.get('start', 0) for s in M.sliders}
+    for s in [] if skin else M.sliders:
+        if s['id'] not in c['names']:
+            continue
+        ti = c['names'].index(s['id'])
+        for end in ('max', 'min'):
+            if s[end]:
+                push_slider_end(M, b, c, clear, n, nb, piece, s, start, ti, s[end])
+    Nr = normals(c['P'], c['I'])
+    hem = open_edge(c['P'], c['I'])
+    for i, q in enumerate(nb):
+        flatten_spike(Nr, c, hem, i, q, skin)
+    lift_rest(M, b, c, clear, n, nb, piece)
+    hem = open_edge(c['P'], c['I'])
+    Nh = normals(c['P'], c['I'])
+    clear_hems(Bp, Nh, c, hem)
+
+
+def fix_piece(M, b, changed, clear, log, piece):
+    c = M.meshes[piece]
+    skin = (M.J['meshes'][c['index']].get('extras') or {}).get('fromSkin')
+    if skin:
+        return
+    c['P'] = hem_line(c['P'], c['I'])
+    P = c['P']
+    n = len(P)
+    skin = (M.J['meshes'][c['index']].get('extras') or {}).get('fromSkin')
+    own = under(M, piece)
+    cand = np.nonzero(own)[0]
+    Bp = b['P'][cand]
+    k3 = np.zeros((n, 3), int)
+    w3 = np.zeros((n, 3))
+    for s in range(0, n, 400):
+        d = ((P[s : s + 400, None, :] - Bp[None]) ** 2).sum(-1)
+        k = np.argsort(d, 1)[:, :3]
+        dd = np.sqrt(np.take_along_axis(d, k, 1))
+        ww = 1 / np.maximum(dd, 1e-4)
+        ww /= ww.sum(1, keepdims=True)
+        k3[s : s + 400] = cand[k]
+        w3[s : s + 400] = ww
+    ride_bones(b, c, k3, n, skin, w3)
+    newT = []
+    for ti, name in enumerate(c['names']):
+        ride_shape(b, c, k3, name, newT, skin, ti, w3)
+    c['T'] = newT
+    push_through(Bp, M, b, c, clear, n, piece, skin)
+    changed[piece] = c['T']
+    log('clothslide: %s rides the body on %d targets' % (piece, len(c['T'])))
+
+
 def fix(path, clear=CLEAR, log=print):
     M = Model(path)
     b = M.meshes['body']
@@ -706,264 +942,12 @@ def fix(path, clear=CLEAR, log=print):
     if hips(M, log):
         changed['body'] = None
     for piece in M.worn():
-        c = M.meshes[piece]
-        skin = (M.J['meshes'][c['index']].get('extras') or {}).get('fromSkin')
-        if skin:
-            continue
-        c['P'] = hem_line(c['P'], c['I'])
-        P = c['P']
-        n = len(P)
-        skin = (M.J['meshes'][c['index']].get('extras') or {}).get('fromSkin')
-        own = under(M, piece)
-        cand = np.nonzero(own)[0]
-        Bp = b['P'][cand]
-        k3 = np.zeros((n, 3), int)
-        w3 = np.zeros((n, 3))
-        for s in range(0, n, 400):
-            d = ((P[s : s + 400, None, :] - Bp[None]) ** 2).sum(-1)
-            k = np.argsort(d, 1)[:, :3]
-            dd = np.sqrt(np.take_along_axis(d, k, 1))
-            ww = 1 / np.maximum(dd, 1e-4)
-            ww /= ww.sum(1, keepdims=True)
-            k3[s : s + 400] = cand[k]
-            w3[s : s + 400] = ww
-        if b['W'].any():
-            Wn = c['W'].copy() if skin else (b['W'][k3] * w3[..., None]).sum(1)
-            nbw = neighbours(c['I'], n)
-            for _ in range(WEIGHT_SMOOTH):
-                Wn = 0.5 * Wn + 0.5 * np.array([Wn[q].mean(0) if len(q) else Wn[i] for i, q in enumerate(nbw)])
-            top = np.argsort(-Wn, 1)[:, :4]
-            tw = np.take_along_axis(Wn, top, 1)
-            tw = np.where(tw < 1e-3, 0, tw)
-            tw /= np.maximum(tw.sum(1, keepdims=True), 1e-9)
-            c['J4'], c['W4'] = top.astype(np.uint16), tw.astype(np.float32)
-            Wf = np.zeros_like(c['W'])
-            np.put_along_axis(Wf, top, tw, 1)
-            c['W'] = Wf
-        newT = []
-        for ti, name in enumerate(c['names']):
-            if name in b['names'] and not skin:
-                D = b['T'][b['names'].index(name)]
-                newT.append((D[k3] * w3[..., None]).sum(1))
-            else:
-                newT.append(c['T'][ti].copy())
-        c['T'] = newT
-        nb = neighbours(c['I'], n)
-        start = {s['id']: s.get('start', 0) for s in M.sliders}
-        for s in (
-            [] if skin else M.sliders
-        ):
-            if s['id'] not in c['names']:
-                continue
-            ti = c['names'].index(s['id'])
-            for end in ('max', 'min'):
-                v = s[end]
-                if not v:
-                    continue
-                for _ in range(6):
-                    w = dict(start, **{s['id']: v})
-                    hits = through(M, piece, w, 0.0)
-                    if not hits:
-                        break
-                    Xc = M.at(piece, w)
-                    Nc = normals(Xc, c['I'])
-                    Xb = M.at('body', w)
-                    Nb = normals(Xb, b['I'])
-                    push = np.zeros((n, 3))
-                    for kind, i, d, _ in hits:
-                        if kind == 'cloth':
-                            push[i] += Nc[i] * (d + clear)
-                        else:
-                            t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, c['I'], REACH)
-                            if f[0] >= 0:
-                                tri = c['I'][f[0]]
-                                for q, bw in zip(tri, (1 - u[0] - vv[0], u[0], vv[0])):
-                                    push[q] += out_dir(Nb[i], Nc[q]) * (d + clear) * max(bw, 0.34)
-                    moved = np.linalg.norm(push, axis=1) > 0
-                    sm = push.copy()
-                    for i in np.nonzero(moved)[0]:
-                        for q in nb[i]:
-                            if not moved[q]:
-                                sm[q] += push[i] * 0.5 / max(1, len(nb[i]))
-                    c['T'][ti] = c['T'][ti] + sm / (v - start.get(s['id'], 0) if v != start.get(s['id'], 0) else v)
-        Nr = normals(c['P'], c['I'])
-        hem = open_edge(c['P'], c['I'])
-        for i, q in enumerate(nb):
-            if skin or not len(q) or hem[i]:
-                continue
-            off = c['P'][i] - c['P'][q].mean(0)
-            if np.linalg.norm(off) > SPIKE and off @ Nr[i] > 0:
-                c['P'][i] = c['P'][q].mean(0)
-        for _ in range(8):
-            moved = False
-            for _label, w in M.shapes():
-                hits = through(M, piece, w, 0.0)
-                if not hits:
-                    continue
-                Xc = M.at(piece, w)
-                Nc = normals(Xc, c['I'])
-                Xb = M.at('body', w)
-                Nb = normals(Xb, b['I'])
-                push = np.zeros((n, 3))
-                for kind, i, d, _ in hits:
-                    if kind == 'cloth':
-                        push[i] += Nc[i] * min(d + clear, REST_LIFT_MAX)
-                    else:
-                        t, f, u, vv = rays(Xb[i : i + 1], -Nb[i : i + 1], Xc, c['I'], REACH)
-                        if f[0] >= 0:
-                            for q in c['I'][f[0]]:
-                                e = min(
-                                    d + clear, REST_LIFT_MAX
-                                )
-                                if e > np.linalg.norm(push[q]):
-                                    push[q] = (
-                                        out_dir(Nb[i], Nc[q]) * e
-                                    )
-                mv = np.linalg.norm(push, axis=1) > 0
-                sm = push.copy()
-                for i in np.nonzero(mv)[0]:
-                    for q in nb[i]:
-                        if not mv[q]:
-                            sm[q] += push[i] * 0.5 / max(1, len(nb[i]))
-                c['P'] = c['P'] + sm
-                moved = True
-            if not moved:
-                break
-        hem = open_edge(c['P'], c['I'])
-        Nh = normals(c['P'], c['I'])
-        for i in np.nonzero(hem)[0]:
-            d = np.sqrt(((Bp - c['P'][i]) ** 2).sum(1)).min()
-            if d < HEM_CLEAR:
-                c['P'][i] = c['P'][i] + Nh[i] * (HEM_CLEAR - d)
-        changed[piece] = c['T']
-        log('clothslide: %s rides the body on %d targets' % (piece, len(c['T'])))
+        fix_piece(M, b, changed, clear, log, piece)
     write(M, changed)
     return check(path)
 
 
-def write(M, changed):
-    J = M.J
-    buf = M.bins[0]
-    for piece, T in changed.items():
-        prim = J['meshes'][M.meshes[piece]['index']]['primitives'][0]
-        P = M.meshes[piece]['P']
-        if T is None:
-            for key, arr, ct in (('JOINTS_0', M.meshes[piece]['J4'], 5123), ('WEIGHTS_0', M.meshes[piece]['W4'], 5126)):
-                while len(buf) % 4:
-                    buf.append(0)
-                data = arr.tobytes()
-                off = len(buf)
-                buf.extend(data)
-                J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
-                J['accessors'].append(
-                    {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': 'VEC4'}
-                )
-                prim['attributes'][key] = len(J['accessors']) - 1
-            continue
-        while len(buf) % 4:
-            buf.append(0)
-        data = P.astype(np.float32).tobytes()
-        off = len(buf)
-        buf.extend(data)
-        J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
-        J['accessors'].append(
-            {
-                'bufferView': len(J['bufferViews']) - 1,
-                'componentType': 5126,
-                'count': len(P),
-                'type': 'VEC3',
-                'min': [float(x) for x in P.min(0)],
-                'max': [float(x) for x in P.max(0)],
-            }
-        )
-        prim['attributes']['POSITION'] = len(J['accessors']) - 1
-        if 'J4' in M.meshes[piece]:
-            for key, arr, ct in (('JOINTS_0', M.meshes[piece]['J4'], 5123), ('WEIGHTS_0', M.meshes[piece]['W4'], 5126)):
-                while len(buf) % 4:
-                    buf.append(0)
-                data = arr.tobytes()
-                off = len(buf)
-                buf.extend(data)
-                J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
-                J['accessors'].append(
-                    {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': 'VEC4'}
-                )
-                prim['attributes'][key] = len(J['accessors']) - 1
-        for ti, D in enumerate(T):
-            if ti in M.meshes[piece].get('keep', ()):
-                continue
-            while len(buf) % 4:
-                buf.append(0)
-            data = D.astype(np.float32).tobytes()
-            off = len(buf)
-            buf.extend(data)
-            J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data)})
-            J['accessors'].append(
-                {
-                    'bufferView': len(J['bufferViews']) - 1,
-                    'componentType': 5126,
-                    'count': len(D),
-                    'type': 'VEC3',
-                    'min': [float(x) for x in D.min(0)],
-                    'max': [float(x) for x in D.max(0)],
-                }
-            )
-            prim['targets'][ti]['POSITION'] = len(J['accessors']) - 1
-    used = set()
-
-    def mark(i):
-        used.add(i)
-
-    for m in J['meshes']:
-        for p in m['primitives']:
-            for v in p['attributes'].values():
-                mark(v)
-            if 'indices' in p:
-                mark(p['indices'])
-            for t in p.get('targets', []):
-                for v in t.values():
-                    mark(v)
-    for s in J.get('skins', []):
-        if 'inverseBindMatrices' in s:
-            mark(s['inverseBindMatrices'])
-    for a in J.get('animations', []):
-        for sm in a['samplers']:
-            mark(sm['input'])
-            mark(sm['output'])
-    keep = sorted(used)
-    amap = {o: n for n, o in enumerate(keep)}
-    accs = [J['accessors'][i] for i in keep]
-
-    def remap(x):
-        return amap[x]
-
-    for m in J['meshes']:
-        for p in m['primitives']:
-            p['attributes'] = {k: remap(v) for k, v in p['attributes'].items()}
-            if 'indices' in p:
-                p['indices'] = remap(p['indices'])
-            p['targets'] = (
-                [{k: remap(v) for k, v in t.items()} for t in p.get('targets', [])]
-                if 'targets' in p
-                else p.get('targets')
-            )
-            if p['targets'] is None:
-                del p['targets']
-    for s in J.get('skins', []):
-        if 'inverseBindMatrices' in s:
-            s['inverseBindMatrices'] = remap(s['inverseBindMatrices'])
-    for a in J.get('animations', []):
-        for sm in a['samplers']:
-            sm['input'] = remap(sm['input'])
-            sm['output'] = remap(sm['output'])
-    J['accessors'] = accs
-    usedv = set()
-    for a in accs:
-        if 'bufferView' in a:
-            usedv.add(a['bufferView'])
-        if 'sparse' in a:
-            usedv.add(a['sparse']['indices']['bufferView'])
-            usedv.add(a['sparse']['values']['bufferView'])
+def pack_buffer(J, accs, buf, usedv):
     for im in J.get('images', []):
         if 'bufferView' in im:
             usedv.add(im['bufferView'])
@@ -991,6 +975,26 @@ def write(M, changed):
             im['bufferView'] = vmap[im['bufferView']]
     while len(nbuf) % 4:
         nbuf.append(0)
+    return nbuf
+
+
+def write_model(J, M, accs, buf, remap):
+    for s in J.get('skins', []):
+        if 'inverseBindMatrices' in s:
+            s['inverseBindMatrices'] = remap(s['inverseBindMatrices'])
+    for a in J.get('animations', []):
+        for sm in a['samplers']:
+            sm['input'] = remap(sm['input'])
+            sm['output'] = remap(sm['output'])
+    J['accessors'] = accs
+    usedv = set()
+    for a in accs:
+        if 'bufferView' in a:
+            usedv.add(a['bufferView'])
+        if 'sparse' in a:
+            usedv.add(a['sparse']['indices']['bufferView'])
+            usedv.add(a['sparse']['values']['bufferView'])
+    nbuf = pack_buffer(J, accs, buf, usedv)
     if M.path.endswith('.gltf'):
         J['buffers'][0]['byteLength'] = len(nbuf)
         open(os.path.join(os.path.dirname(M.path), J['buffers'][0]['uri']), 'wb').write(bytes(nbuf))
@@ -1011,6 +1015,131 @@ def write(M, changed):
             + bytes(nbuf)
         )
         open(M.path, 'wb').write(out)
+
+
+def mark_used(J, mark):
+    for s in J.get('skins', []):
+        if 'inverseBindMatrices' in s:
+            mark(s['inverseBindMatrices'])
+    for a in J.get('animations', []):
+        for sm in a['samplers']:
+            mark(sm['input'])
+            mark(sm['output'])
+
+
+def write_targets(J, M, T, buf, data, off, piece, prim):
+    for ti, D in enumerate(T):
+        if ti in M.meshes[piece].get('keep', ()):
+            continue
+        while len(buf) % 4:
+            buf.append(0)
+        data = D.astype(np.float32).tobytes()
+        off = len(buf)
+        buf.extend(data)
+        J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data)})
+        J['accessors'].append(
+            {
+                'bufferView': len(J['bufferViews']) - 1,
+                'componentType': 5126,
+                'count': len(D),
+                'type': 'VEC3',
+                'min': [float(x) for x in D.min(0)],
+                'max': [float(x) for x in D.max(0)],
+            }
+        )
+        prim['targets'][ti]['POSITION'] = len(J['accessors']) - 1
+    return data, off
+
+
+def write_piece(J, M, T, buf, piece):
+    prim = J['meshes'][M.meshes[piece]['index']]['primitives'][0]
+    P = M.meshes[piece]['P']
+    if T is None:
+        for key, arr, ct in (('JOINTS_0', M.meshes[piece]['J4'], 5123), ('WEIGHTS_0', M.meshes[piece]['W4'], 5126)):
+            while len(buf) % 4:
+                buf.append(0)
+            data = arr.tobytes()
+            off = len(buf)
+            buf.extend(data)
+            J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
+            J['accessors'].append(
+                {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': 'VEC4'}
+            )
+            prim['attributes'][key] = len(J['accessors']) - 1
+        return
+    while len(buf) % 4:
+        buf.append(0)
+    data = P.astype(np.float32).tobytes()
+    off = len(buf)
+    buf.extend(data)
+    J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
+    J['accessors'].append(
+        {
+            'bufferView': len(J['bufferViews']) - 1,
+            'componentType': 5126,
+            'count': len(P),
+            'type': 'VEC3',
+            'min': [float(x) for x in P.min(0)],
+            'max': [float(x) for x in P.max(0)],
+        }
+    )
+    prim['attributes']['POSITION'] = len(J['accessors']) - 1
+    if 'J4' in M.meshes[piece]:
+        for key, arr, ct in (('JOINTS_0', M.meshes[piece]['J4'], 5123), ('WEIGHTS_0', M.meshes[piece]['W4'], 5126)):
+            while len(buf) % 4:
+                buf.append(0)
+            data = arr.tobytes()
+            off = len(buf)
+            buf.extend(data)
+            J['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': 34962})
+            J['accessors'].append(
+                {'bufferView': len(J['bufferViews']) - 1, 'componentType': ct, 'count': len(arr), 'type': 'VEC4'}
+            )
+            prim['attributes'][key] = len(J['accessors']) - 1
+    data, off = write_targets(J, M, T, buf, data, off, piece, prim)
+
+
+def mark_mesh_entries(J, mark):
+    for p in (p for m in J['meshes'] for p in m['primitives']):
+        for v in p['attributes'].values():
+            mark(v)
+        if 'indices' in p:
+            mark(p['indices'])
+        for t in p.get('targets', []):
+            for v in t.values():
+                mark(v)
+
+
+def renumber_meshes(J, remap):
+    for p in (p for m in J['meshes'] for p in m['primitives']):
+        p['attributes'] = {k: remap(v) for k, v in p['attributes'].items()}
+        if 'indices' in p:
+            p['indices'] = remap(p['indices'])
+        if p.get('targets') is not None:
+            p['targets'] = [{k: remap(v) for k, v in t.items()} for t in p['targets']]
+
+
+def write(M, changed):
+    J = M.J
+    buf = M.bins[0]
+    for piece, T in changed.items():
+        write_piece(J, M, T, buf, piece)
+    used = set()
+
+    def mark(i):
+        used.add(i)
+
+    mark_mesh_entries(J, mark)
+    mark_used(J, mark)
+    keep = sorted(used)
+    amap = {o: n for n, o in enumerate(keep)}
+    accs = [J['accessors'][i] for i in keep]
+
+    def remap(x):
+        return amap[x]
+
+    renumber_meshes(J, remap)
+    write_model(J, M, accs, buf, remap)
 
 
 def push(path, pushes, log=print):
@@ -1045,6 +1174,62 @@ def push(path, pushes, log=print):
 BEND_CAP = 0.05
 
 
+def store_bend(c, key, mesh, n, prim, sm):
+    if key == 'rest':
+        c['P'] = c['P'] + sm
+    else:
+        name = 'bend_' + key
+        if name not in c['names']:
+            c['names'].append(name)
+            c['T'].append(np.zeros((n, 3)))
+            prim.setdefault('targets', []).append({'POSITION': 0})
+            ex = mesh.setdefault('extras', {})
+            ex['targetNames'] = list(c['names'])
+            if 'weights' in mesh:
+                mesh['weights'] = list(mesh['weights']) + [0]
+        ti = c['names'].index(name)
+        t = c['T'][ti] + sm
+        ln = np.linalg.norm(t, axis=1)
+        far = ln > BEND_CAP
+        t[far] *= (BEND_CAP / ln[far])[:, None]
+        c['T'][ti] = t
+
+
+def share_bend(d, i, moved, nb, sm):
+    for q in nb[i]:
+        if not moved[q]:
+            sm[q] += d[i] * 0.5 / max(1, len(nb[i]))
+
+
+def bend_piece(M, by, changed, log, piece):
+    if piece not in M.meshes:
+        return
+    c = M.meshes[piece]
+    n = len(c['P'])
+    nb = neighbours(c['I'], n)
+    mesh = M.J['meshes'][c['index']]
+    prim = mesh['primitives'][0]
+    if piece == 'body':
+        c['keep'] = {
+            i for i, nm in enumerate(c['names']) if not nm.startswith('bend_')
+        }
+    for key, rows in by.items():
+        d = np.zeros((n, 3))
+        for r in rows:
+            d[int(r[0])] += r[1:4]
+        if key == 'rest':
+            Nr = normals(c['P'], c['I'])
+            dn = (d * Nr).sum(1)
+            d = Nr * (np.minimum(dn, 0) if piece == 'body' else np.maximum(dn, 0))[:, None]
+        moved = np.linalg.norm(d, axis=1) > 0
+        sm = d.copy()
+        for i in np.nonzero(moved)[0]:
+            share_bend(d, i, moved, nb, sm)
+        store_bend(c, key, mesh, n, prim, sm)
+        log('clothslide: %s %s: %d points lifted for the moves' % (piece, key, int(moved.sum())))
+    changed[piece] = c['T']
+
+
 def bend(path, fit, log=print):
     """THE BEND SHAPES (L380): takes a moves fit ({mesh: {bone or 'rest': [[point, dx, dy, dz], ...]}}, rest metres, from
     Amazing3D's tools/amazing3d-clothmoves.mjs) and adds each bone's move to the mesh's bend_<bone> target (made when
@@ -1054,51 +1239,7 @@ def bend(path, fit, log=print):
     M = Model(path)
     changed = {}
     for piece, by in fit.items():
-        if piece not in M.meshes:
-            continue
-        c = M.meshes[piece]
-        n = len(c['P'])
-        nb = neighbours(c['I'], n)
-        mesh = M.J['meshes'][c['index']]
-        prim = mesh['primitives'][0]
-        if piece == 'body':
-            c['keep'] = {
-                i for i, nm in enumerate(c['names']) if not nm.startswith('bend_')
-            }
-        for key, rows in by.items():
-            d = np.zeros((n, 3))
-            for r in rows:
-                d[int(r[0])] += r[1:4]
-            if key == 'rest':
-                Nr = normals(c['P'], c['I'])
-                dn = (d * Nr).sum(1)
-                d = Nr * (np.minimum(dn, 0) if piece == 'body' else np.maximum(dn, 0))[:, None]
-            moved = np.linalg.norm(d, axis=1) > 0
-            sm = d.copy()
-            for i in np.nonzero(moved)[0]:
-                for q in nb[i]:
-                    if not moved[q]:
-                        sm[q] += d[i] * 0.5 / max(1, len(nb[i]))
-            if key == 'rest':
-                c['P'] = c['P'] + sm
-            else:
-                name = 'bend_' + key
-                if name not in c['names']:
-                    c['names'].append(name)
-                    c['T'].append(np.zeros((n, 3)))
-                    prim.setdefault('targets', []).append({'POSITION': 0})
-                    ex = mesh.setdefault('extras', {})
-                    ex['targetNames'] = list(c['names'])
-                    if 'weights' in mesh:
-                        mesh['weights'] = list(mesh['weights']) + [0]
-                ti = c['names'].index(name)
-                t = c['T'][ti] + sm
-                ln = np.linalg.norm(t, axis=1)
-                far = ln > BEND_CAP
-                t[far] *= (BEND_CAP / ln[far])[:, None]
-                c['T'][ti] = t
-            log('clothslide: %s %s: %d points lifted for the moves' % (piece, key, int(moved.sum())))
-        changed[piece] = c['T']
+        bend_piece(M, by, changed, log, piece)
     write(M, changed)
     return check(path)
 

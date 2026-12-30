@@ -9,6 +9,11 @@ import bmesh
 from scipy.spatial import cKDTree
 import zipfile
 
+TARGET_FILE = '.target'
+BASE_COLOUR = 'Base Color'
+THIGH = 'thigh.'
+
+
 argv = sys.argv[sys.argv.index('--') + 1 :]
 S = json.load(open(argv[0]))
 out = argv[1]
@@ -48,7 +53,7 @@ def target(rel):
     """a .target file: lines of `vertex dx dy dz`; None when the data has no such target"""
     if rel in _tc:
         return _tc[rel]
-    p = os.path.join(D, 'targets', rel + '.target')
+    p = os.path.join(D, 'targets', rel + TARGET_FILE)
     t = None
     if os.path.exists(p):
         a = np.array([[float(x) for x in ln.split()] for ln in open(p) if ln.strip() and not ln.startswith('#')])
@@ -77,6 +82,30 @@ def ages(y):
     return {k: v for k, v in w.items() if v > 1e-6}
 
 
+def add_build(H, Q, add, base, g, k, p):
+    for e, we in H.items():
+        add('macrodetails/height/%s-%sheight' % (base, e), k * we)
+    for e, we in Q.items():
+        add('macrodetails/proportions/%s-%sproportions' % (base, e), k * we)
+    if g == 'female':
+        for c_, wc in ends(p.get('breast_size', 0.5)).items():
+            for f_, wf in ends(p.get('breast_firmness', 0.5)).items():
+                add('breast/%s-%scup-%sfirmness' % (base, c_, f_), k * wc * wf)
+
+
+def add_mix(A, G, H, M, Q, W, add, p):
+    for g, wg in G.items():
+        for a, wa in A.items():
+            for race, wr in p.get('race', {'caucasian': 1}).items():
+                add('macrodetails/%s-%s-%s' % (race, g, a), wr * wg * wa)
+            for m, wm in M.items():
+                for w_, ww in W.items():
+                    base = '%s-%s-%smuscle-%sweight' % (g, a, m, w_)
+                    k = wg * wa * wm * ww
+                    add('macrodetails/universal-' + base, k)
+                    add_build(H, Q, add, base, g, k, p)
+
+
 def body_at(p):
     """the base mesh with the macro targets of p (gender, age, muscle, weight, height, proportions, race) added"""
     V = V0.copy()
@@ -97,23 +126,7 @@ def body_at(p):
     H = {'min': max(0.0, 1 - 2 * h), 'max': max(0.0, 2 * h - 1)}
     q = p.get('proportions', 0.5)
     Q = {'ideal': max(0.0, 2 * q - 1), 'uncommon': max(0.0, 1 - 2 * q)}
-    for g, wg in G.items():
-        for a, wa in A.items():
-            for race, wr in p.get('race', {'caucasian': 1}).items():
-                add('macrodetails/%s-%s-%s' % (race, g, a), wr * wg * wa)
-            for m, wm in M.items():
-                for w_, ww in W.items():
-                    base = '%s-%s-%smuscle-%sweight' % (g, a, m, w_)
-                    k = wg * wa * wm * ww
-                    add('macrodetails/universal-' + base, k)
-                    for e, we in H.items():
-                        add('macrodetails/height/%s-%sheight' % (base, e), k * we)
-                    for e, we in Q.items():
-                        add('macrodetails/proportions/%s-%sproportions' % (base, e), k * we)
-                    if g == 'female':
-                        for c_, wc in ends(p.get('breast_size', 0.5)).items():
-                            for f_, wf in ends(p.get('breast_firmness', 0.5)).items():
-                                add('breast/%s-%scup-%sfirmness' % (base, c_, f_), k * wc * wf)
+    add_mix(A, G, H, M, Q, W, add, p)
     for rel, w in p.get('detail', {}).items():
         for r_ in [rel.replace('{s}', 'l'), rel.replace('{s}', 'r')] if '{s}' in rel else [rel]:
             if target(r_) is None:
@@ -275,6 +288,23 @@ for o in list(bpy.data.objects):
 sc = bpy.context.scene
 
 
+def key_and_weigh(Wsrc, idx, keyset, o, vs):
+    if keyset:
+        o.shape_key_add(name='Basis', from_mix=False)
+        for k, Vkey in keyset.items():
+            kb = o.shape_key_add(name=k, from_mix=False)
+            kb.slider_min = min(-1, saved.get(k, 0))
+            kb.slider_max = max(1, saved.get(k, 0))
+            for j, v in enumerate(vs):
+                kb.data[j].co = Vector(Vkey[v])
+            kb.value = saved.get(k, 0)
+    for kb_, ws in Wsrc.items():
+        g = o.vertex_groups.new(name=kb_)
+        for v, w in ws.items():
+            if v in idx and w > 1e-4:
+                g.add([idx[v]], w, 'REPLACE')
+
+
 def mesh_obj(name, faces, uv_faces, Vk, keyset, Wsrc, mat):
     vs = sorted({i for f in faces for i in f})
     idx = {v: k for k, v in enumerate(vs)}
@@ -291,20 +321,7 @@ def mesh_obj(name, faces, uv_faces, Vk, keyset, Wsrc, mat):
     me.materials.append(mat)
     o = bpy.data.objects.new(name, me)
     sc.collection.objects.link(o)
-    if keyset:
-        o.shape_key_add(name='Basis', from_mix=False)
-        for k, Vkey in keyset.items():
-            kb = o.shape_key_add(name=k, from_mix=False)
-            kb.slider_min = min(-1, saved.get(k, 0))
-            kb.slider_max = max(1, saved.get(k, 0))
-            for j, v in enumerate(vs):
-                kb.data[j].co = Vector(Vkey[v])
-            kb.value = saved.get(k, 0)
-    for kb_, ws in Wsrc.items():
-        g = o.vertex_groups.new(name=kb_)
-        for v, w in ws.items():
-            if v in idx and w > 1e-4:
-                g.add([idx[v]], w, 'REPLACE')
+    key_and_weigh(Wsrc, idx, keyset, o, vs)
     return o, vs
 
 
@@ -312,7 +329,7 @@ def material(name, rgb, rough=0.55, sss=0.0, img=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']
-    b.inputs['Base Color'].default_value = (*rgb, 1)
+    b.inputs[BASE_COLOUR].default_value = (*rgb, 1)
     b.inputs['Roughness'].default_value = rough
     if sss:
         b.inputs['Subsurface Weight'].default_value = sss
@@ -321,7 +338,7 @@ def material(name, rgb, rough=0.55, sss=0.0, img=None):
         t = m.node_tree.nodes.new('ShaderNodeTexImage')
         t.image = bpy.data.images.load(os.path.abspath(img))
         t.image.pack()
-        m.node_tree.links.new(t.outputs['Color'], b.inputs['Base Color'])
+        m.node_tree.links.new(t.outputs['Color'], b.inputs[BASE_COLOUR])
     return m
 
 
@@ -361,7 +378,7 @@ r = bmesh.ops.bisect_plane(
     bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, utop), plane_no=(0, 0, 1), clear_outer=True
 )
 for sd, sg in (('L', 1), ('R', -1)):
-    h_, t_ = np.array(J['thigh.' + sd][0]), np.array(J['thigh.' + sd][1])
+    h_, t_ = np.array(J[THIGH + sd][0]), np.array(J[THIGH + sd][1])
     d_ = (t_ - h_) / np.linalg.norm(t_ - h_)
     side = [
         e
@@ -581,12 +598,12 @@ if S.get('talking_face'):
             os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'face', zn_)
         ) as z_:
             for n_ in sorted(z_.namelist()):
-                if not (n_.startswith(sub_) and n_.endswith('.target')):
+                if not (n_.startswith(sub_) and n_.endswith(TARGET_FILE)):
                     continue
                 rows_ = [
                     ln.split() for ln in z_.read(n_).decode().splitlines() if ln.strip() and not ln.startswith('#')
                 ]
-                FD[n_[len(sub_) : -len('.target')]] = (
+                FD[n_[len(sub_) : -len(TARGET_FILE)]] = (
                     np.array([int(r[0]) for r in rows_], int),
                     np.array([[float(x) for x in r[1:4]] for r in rows_]).reshape(-1, 3),
                 )
@@ -668,6 +685,43 @@ def num(w):
         return False
 
 
+def read_fit_line(fit_, meta_, scl_, sec_, shr_, w):
+    if not w or w[0].startswith('#'):
+        return sec_
+    if not num(w[:1]):
+        if w[0] in ('x_scale', 'y_scale', 'z_scale'):
+            scl_[w[0][0]] = (int(w[1]), int(w[2]), float(w[3]))
+        elif w[0].rpartition('shear_')[0] in ('', 'l_', 'r_') and w[0].startswith(('shear_', 'l_shear_', 'r_shear_')):
+            shr_.setdefault(w[0][:-1], {})[w[0][-1]] = (int(w[1]), int(w[2]), float(w[3]), float(w[4]))
+        elif w[0] in ('verts', 'delete_verts', 'weights'):
+            sec_ = w[0]
+        else:
+            meta_[w[0]] = ' '.join(w[1:])
+    elif sec_ == 'verts' and num(w):
+        if len(w) == 9:
+            fit_.append([float(c) for c in w])
+        elif len(w) == 1:
+            fit_.append([int(w[0])] * 3 + [1, 0, 0, 0, 0, 0])
+    return sec_
+
+
+def read_obj_line(F_, T_, V_, ln):
+    if ln.startswith('v '):
+        V_.append(ln)
+    elif ln.startswith('vt '):
+        T_.append([float(x) for x in ln.split()[1:3]])
+    elif ln.startswith('f '):
+        it_ = [q.split('/') for q in ln.split()[1:]]
+        F_.append(([int(q[0]) - 1 for q in it_], [int(q[1]) - 1 if len(q) > 1 and q[1] else -1 for q in it_]))
+
+
+def read_material(mat_, meta_, rd):
+    for ln in rd(meta_['material']).decode(errors='replace').splitlines():
+        w = ln.split()
+        if w and not w[0].startswith(('#', '//')):
+            mat_[w[0]] = ' '.join(w[1:])
+
+
 def mh_proxy(zpath, folder):
     """A proxy from a pack zip: (points at a base mesh V, faces, uv faces, uvs, the material's settings, a file reader)."""
     z_ = zipfile.ZipFile(zpath)
@@ -688,24 +742,7 @@ def mh_proxy(zpath, folder):
     sec_ = ''
     for ln in clo_:
         w = ln.split()
-        if not w or w[0].startswith('#'):
-            continue
-        if not num(w[:1]):
-            if w[0] in ('x_scale', 'y_scale', 'z_scale'):
-                scl_[w[0][0]] = (int(w[1]), int(w[2]), float(w[3]))
-            elif w[0].rpartition('shear_')[0] in ('', 'l_', 'r_') and w[0].startswith(
-                ('shear_', 'l_shear_', 'r_shear_')
-            ):
-                shr_.setdefault(w[0][:-1], {})[w[0][-1]] = (int(w[1]), int(w[2]), float(w[3]), float(w[4]))
-            elif w[0] in ('verts', 'delete_verts', 'weights'):
-                sec_ = w[0]
-            else:
-                meta_[w[0]] = ' '.join(w[1:])
-        elif sec_ == 'verts' and num(w):
-            if len(w) == 9:
-                fit_.append([float(c) for c in w])
-            elif len(w) == 1:
-                fit_.append([int(w[0])] * 3 + [1, 0, 0, 0, 0, 0])
+        sec_ = read_fit_line(fit_, meta_, scl_, sec_, shr_, w)
     box_ = next((shr_[b] for b in ('shear_', 'l_shear_', 'r_shear_') if len(shr_.get(b, {})) == 3), None)
     if 'x' not in scl_ and box_:
         scl_ = {a: (box_[a][0], box_[a][1], box_[a][2] - box_[a][3], True) for a in 'xyz'}
@@ -715,13 +752,7 @@ def mh_proxy(zpath, folder):
         scl_.setdefault(k, scl_['x'])
     V_, T_, F_ = [], [], []
     for ln in rd(meta_['obj_file']).decode(errors='replace').splitlines():
-        if ln.startswith('v '):
-            V_.append(ln)
-        elif ln.startswith('vt '):
-            T_.append([float(x) for x in ln.split()[1:3]])
-        elif ln.startswith('f '):
-            it_ = [q.split('/') for q in ln.split()[1:]]
-            F_.append(([int(q[0]) - 1 for q in it_], [int(q[1]) - 1 if len(q) > 1 and q[1] else -1 for q in it_]))
+        read_obj_line(F_, T_, V_, ln)
     if len(fit_) != len(V_):
         sys.exit('human: %s fits %d of its %d points' % (folder, len(fit_), len(V_)))
     fit_ = np.array(fit_, float)
@@ -741,11 +772,17 @@ def mh_proxy(zpath, folder):
 
     mat_ = {}
     if meta_.get('material'):
-        for ln in rd(meta_['material']).decode(errors='replace').splitlines():
-            w = ln.split()
-            if w and not w[0].startswith(('#', '//')):
-                mat_[w[0]] = ' '.join(w[1:])
+        read_material(mat_, meta_, rd)
     return at, F_, T_, mat_, rd
+
+
+def write_uvs(F_, T_, me):
+    ul_ = me.uv_layers.new(name='UVMap')
+    li_ = 0
+    for f in F_:
+        for q in f[1]:
+            ul_.data[li_].uv = tuple(T_[q]) if q >= 0 else (0, 0)
+            li_ += 1
 
 
 def proxy_obj(name, at, F_, T_, mat):
@@ -753,12 +790,7 @@ def proxy_obj(name, at, F_, T_, mat):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(v) for v in to_kit(at(Vb))], [], [f[0] for f in F_])
     if T_:
-        ul_ = me.uv_layers.new(name='UVMap')
-        li_ = 0
-        for f in F_:
-            for q in f[1]:
-                ul_.data[li_].uv = tuple(T_[q]) if q >= 0 else (0, 0)
-                li_ += 1
+        write_uvs(F_, T_, me)
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.materials.append(mat)
     o = bpy.data.objects.new(name, me)
@@ -845,7 +877,7 @@ if HS:
         bs_ = nt_.nodes['Principled BSDF']
         tx_ = nt_.nodes.new('ShaderNodeTexImage')
         tx_.image = img_
-        nt_.links.new(tx_.outputs['Color'], bs_.inputs['Base Color'])
+        nt_.links.new(tx_.outputs['Color'], bs_.inputs[BASE_COLOUR])
         nt_.links.new(tx_.outputs['Alpha'], bs_.inputs['Alpha'])
         if hasattr(hm, 'surface_render_method'):
             hm.surface_render_method = 'DITHERED'
@@ -875,7 +907,7 @@ for k_, c_ in EYE_C.items():
     eb.parent = arm.edit_bones['head']
     eb.use_connect = False
 for s_ in 'LR':
-    tb_ = arm.edit_bones['thigh.' + s_]
+    tb_ = arm.edit_bones[THIGH + s_]
     hb_ = arm.edit_bones.new('hip.' + s_)
     hb_.head = tb_.head.copy()
     hb_.tail = tb_.head + (tb_.tail - tb_.head) * 0.5
@@ -910,7 +942,7 @@ for hn_, lo_, _up, _bd, _rr in JH_:
 for s_ in 'LR':
     c_ = ao.pose.bones['hip.' + s_].constraints.new('COPY_ROTATION')
     c_.target = ao
-    c_.subtarget = 'thigh.' + s_
+    c_.subtarget = THIGH + s_
     c_.owner_space = 'LOCAL'
     c_.target_space = 'LOCAL'
     c_.mix_mode = 'REPLACE'
@@ -921,38 +953,43 @@ def cheek(c, H_):
     return c.y > H_.y + 0.02 and abs(c.x) < abs(H_.x) + S.get('cheek_side', 0.08)
 
 
+def weigh_hip(band, n, o, pg, s_):
+    tg = o.vertex_groups.get(THIGH + s_)
+    hg = o.vertex_groups.new(name='hip.' + s_)
+    H_ = Vector(J[THIGH + s_][0])
+    if not (tg and pg):
+        return n
+    for v in o.data.vertices:
+        c = v.co
+        w_ = {g.group: g.weight for g in v.groups}
+        t_ = w_.get(tg.index, 0.0)
+        q_ = w_.get(pg.index, 0.0)
+        if c.y < H_.y - 0.03 or t_ + q_ < 0.02 or cheek(c, H_):
+            continue
+        m_ = min(t_, q_)
+        t_, q_, h_ = t_ - m_, q_ - m_, 2 * m_
+        near = (c.x - H_.x) * (1 if H_.x >= 0 else -1) >= -0.5 * abs(H_.x) and (H_ - c).length <= 0.20
+        b_ = 1.0 - abs(c.z - H_.z) / band
+        if near and b_ > 0:
+            b_ = b_ * b_ * (3 - 2 * b_)
+            h_ += (t_ + q_) * b_
+            t_ *= 1 - b_
+            q_ *= 1 - b_
+        if h_ < 1e-4:
+            continue
+        tg.add([v.index], t_, 'REPLACE')
+        pg.add([v.index], q_, 'REPLACE')
+        hg.add([v.index], h_, 'REPLACE')
+        n += 1
+    return n
+
+
 def hip_helpers(o):
     band = S.get('hip_band', 0.07)
     n = 0
     pg = o.vertex_groups.get('pelvis')
     for s_ in 'LR':
-        tg = o.vertex_groups.get('thigh.' + s_)
-        hg = o.vertex_groups.new(name='hip.' + s_)
-        H_ = Vector(J['thigh.' + s_][0])
-        if not (tg and pg):
-            continue
-        for v in o.data.vertices:
-            c = v.co
-            w_ = {g.group: g.weight for g in v.groups}
-            t_ = w_.get(tg.index, 0.0)
-            q_ = w_.get(pg.index, 0.0)
-            if c.y < H_.y - 0.03 or t_ + q_ < 0.02 or cheek(c, H_):
-                continue
-            m_ = min(t_, q_)
-            t_, q_, h_ = t_ - m_, q_ - m_, 2 * m_
-            near = (c.x - H_.x) * (1 if H_.x >= 0 else -1) >= -0.5 * abs(H_.x) and (H_ - c).length <= 0.20
-            b_ = 1.0 - abs(c.z - H_.z) / band
-            if near and b_ > 0:
-                b_ = b_ * b_ * (3 - 2 * b_)
-                h_ += (t_ + q_) * b_
-                t_ *= 1 - b_
-                q_ *= 1 - b_
-            if h_ < 1e-4:
-                continue
-            tg.add([v.index], t_, 'REPLACE')
-            pg.add([v.index], q_, 'REPLACE')
-            hg.add([v.index], h_, 'REPLACE')
-            n += 1
+        n = weigh_hip(band, n, o, pg, s_)
     return n
 
 
@@ -965,8 +1002,8 @@ def butt_together(o):
     n = 0
     pg = o.vertex_groups.get('pelvis')
     for s_ in 'LR':
-        H_ = Vector(J['thigh.' + s_][0])
-        tg = o.vertex_groups.get('thigh.' + s_)
+        H_ = Vector(J[THIGH + s_][0])
+        tg = o.vertex_groups.get(THIGH + s_)
         for v in o.data.vertices:
             c = v.co
             bt = max(
@@ -997,33 +1034,38 @@ for o in shells:
     hip_helpers(o)
 
 
+def weigh_joint(bd_, hn_, lo_, n, o, rr_, up_):
+    lg_ = o.vertex_groups.get(lo_)
+    ug_ = o.vertex_groups.get(up_)
+    if not (lg_ and ug_):
+        return n
+    hg_ = o.vertex_groups.get(hn_) or o.vertex_groups.new(name=hn_)
+    K_ = Vector(J[lo_][0])
+    ax_ = (Vector(J[lo_][1]) - K_).normalized()
+    au_ = (K_ - Vector(J[up_][0])).normalized()
+    for v in o.data.vertices:
+        d_ = v.co - K_
+        sa_ = d_.dot(ax_) if d_.dot(ax_) > 0 else d_.dot(au_)
+        if abs(sa_) >= bd_ or (d_ - (ax_ if sa_ > 0 else au_) * sa_).length > rr_:
+            continue
+        w_ = {g.group: g.weight for g in v.groups}
+        a_ = w_.get(lg_.index, 0.0)
+        b2_ = w_.get(ug_.index, 0.0)
+        if a_ + b2_ < 0.02:
+            continue
+        f_ = 1.0 - abs(sa_) / bd_
+        f_ = f_ * f_ * (3 - 2 * f_)
+        lg_.add([v.index], a_ * (1 - f_), 'REPLACE')
+        ug_.add([v.index], b2_ * (1 - f_), 'REPLACE')
+        hg_.add([v.index], w_.get(hg_.index, 0.0) + (a_ + b2_) * f_, 'REPLACE')
+        n += 1
+    return n
+
+
 def joint_helpers(o):
     n = 0
     for hn_, lo_, up_, bd_, rr_ in JH_:
-        lg_ = o.vertex_groups.get(lo_)
-        ug_ = o.vertex_groups.get(up_)
-        if not (lg_ and ug_):
-            continue
-        hg_ = o.vertex_groups.get(hn_) or o.vertex_groups.new(name=hn_)
-        K_ = Vector(J[lo_][0])
-        ax_ = (Vector(J[lo_][1]) - K_).normalized()
-        au_ = (K_ - Vector(J[up_][0])).normalized()
-        for v in o.data.vertices:
-            d_ = v.co - K_
-            sa_ = d_.dot(ax_) if d_.dot(ax_) > 0 else d_.dot(au_)
-            if abs(sa_) >= bd_ or (d_ - (ax_ if sa_ > 0 else au_) * sa_).length > rr_:
-                continue
-            w_ = {g.group: g.weight for g in v.groups}
-            a_ = w_.get(lg_.index, 0.0)
-            b2_ = w_.get(ug_.index, 0.0)
-            if a_ + b2_ < 0.02:
-                continue
-            f_ = 1.0 - abs(sa_) / bd_
-            f_ = f_ * f_ * (3 - 2 * f_)
-            lg_.add([v.index], a_ * (1 - f_), 'REPLACE')
-            ug_.add([v.index], b2_ * (1 - f_), 'REPLACE')
-            hg_.add([v.index], w_.get(hg_.index, 0.0) + (a_ + b2_) * f_, 'REPLACE')
-            n += 1
+        n = weigh_joint(bd_, hn_, lo_, n, o, rr_, up_)
     return n
 
 
@@ -1061,7 +1103,7 @@ bpy.context.view_layer.update()
 B0 = bpts()
 worst = hi = 0.0
 for s_ in 'LR':
-    H_ = J['thigh.' + s_][0]
+    H_ = J[THIGH + s_][0]
     sg = 1.0 if H_[0] >= 0 else -1.0
     m_ = (
         (B0[:, 0] * sg > 0.02)
@@ -1077,7 +1119,7 @@ for s_ in 'LR':
         & (B0[:, 2] < H_[2] + 0.17)
         & (B0[:, 1] > H_[1] + 0.02)
     )
-    pb = ao.pose.bones['thigh.' + s_]
+    pb = ao.pose.bones[THIGH + s_]
     pb.rotation_mode = 'XYZ'
     for a_ in (25, -25):
         pb.rotation_euler = (math.radians(a_), 0, 0)

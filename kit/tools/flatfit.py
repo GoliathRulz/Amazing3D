@@ -15,16 +15,20 @@ TALL, ROOM = 400, 170
 NEAR = 0.02
 
 
+def note_parents(g, ids, parent):
+    for k, n in enumerate(g.J['nodes']):
+        for c in n.get('children', []):
+            if c in ids and k in ids:
+                parent[ids.index(c)] = ids.index(k)
+
+
 def read_skin(path):
     """Read a skinned glb: joint names, each joint's parent and rest place, then all points, weights and faces as one."""
     g = GLB(path)
     ids = g.J['skins'][0]['joints']
     names = [g.J['nodes'][k].get('name', '') for k in ids]
     parent = [-1] * len(ids)
-    for k, n in enumerate(g.J['nodes']):
-        for c in n.get('children', []):
-            if c in ids and k in ids:
-                parent[ids.index(c)] = ids.index(k)
+    note_parents(g, ids, parent)
     bind = np.linalg.inv(
         g.acc(g.J['skins'][0]['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float)
     )

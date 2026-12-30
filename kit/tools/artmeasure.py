@@ -6,6 +6,11 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+ITEMS_SHEET = 'accessories and props'
+ART_FILE = 'art.png'
+UPPER_ARM = 'upper arm'
+AUDIT_FILE = 'x.audit.json'
+
 
 def ground_mask(rgb, tol=40.0):
     """the figure: its alpha where the art is cut out (the sheets' views are), else every pixel far from the ground
@@ -103,6 +108,16 @@ def fit_art(art_rgb, shot, align='centre', flip=False, mmask=None):
     )
 
 
+def grow_gap(H, W, g, pts, seen, st):
+    y, x = st.pop()
+    pts.append((y, x))
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        yy, xx = y + dy, x + dx
+        if 0 <= yy < H and 0 <= xx < W and g[yy, xx] and not seen[yy, xx]:
+            seen[yy, xx] = True
+            st.append((yy, xx))
+
+
 def gaps(artm, mask, shot, known=None, close_frac=0.012, min_frac=0.00004):
     """(L890) background inside the model where the art is solid: a toe standing free of its foot, an ear off its skull
     . The model's
@@ -127,13 +142,7 @@ def gaps(artm, mask, shot, known=None, close_frac=0.012, min_frac=0.00004):
         seen[y0, x0] = True
         pts = []
         while st:
-            y, x = st.pop()
-            pts.append((y, x))
-            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                yy, xx = y + dy, x + dx
-                if 0 <= yy < H and 0 <= xx < W and g[yy, xx] and not seen[yy, xx]:
-                    seen[yy, xx] = True
-                    st.append((yy, xx))
+            grow_gap(H, W, g, pts, seen, st)
         if len(pts) < min_frac * ht * ht:
             continue
         P = np.array(pts)
@@ -272,6 +281,21 @@ def outline(m):
     return e
 
 
+def draw_grid(H, W, d, grid, shot):
+    h0, z1 = shot.to_m(0, 0)
+    h1, z0 = shot.to_m(W, H)
+    for k in range(int(math.floor(h0 / grid)), int(math.ceil(h1 / grid)) + 1):
+        u = shot.to_px(k * grid, 0)[0]
+        d.line([(u, 0), (u, H)], fill=(255, 255, 255) if k else (255, 220, 0), width=1)
+        if k % 2 == 0:
+            d.text((u + 2, H - 12), '%.2f' % (k * grid), fill=(200, 0, 160))
+    for k in range(int(math.floor(z0 / grid)), int(math.ceil(z1 / grid)) + 1):
+        v = shot.to_px(0, k * grid)[1]
+        d.line([(0, v), (W, v)], fill=(255, 255, 255), width=1)
+        if k % 2 == 0:
+            d.text((2, v - 12), '%.2f' % (k * grid), fill=(200, 0, 160))
+
+
 def sheet(art, artm, shot, grid, out, lines=()):
     W, H = shot.W, shot.H
     panels = []
@@ -284,18 +308,7 @@ def sheet(art, artm, shot, grid, out, lines=()):
     for im_ in (art, model, both):
         im = Image.fromarray(im_)
         d = ImageDraw.Draw(im)
-        h0, z1 = shot.to_m(0, 0)
-        h1, z0 = shot.to_m(W, H)
-        for k in range(int(math.floor(h0 / grid)), int(math.ceil(h1 / grid)) + 1):
-            u = shot.to_px(k * grid, 0)[0]
-            d.line([(u, 0), (u, H)], fill=(255, 255, 255) if k else (255, 220, 0), width=1)
-            if k % 2 == 0:
-                d.text((u + 2, H - 12), '%.2f' % (k * grid), fill=(200, 0, 160))
-        for k in range(int(math.floor(z0 / grid)), int(math.ceil(z1 / grid)) + 1):
-            v = shot.to_px(0, k * grid)[1]
-            d.line([(0, v), (W, v)], fill=(255, 255, 255), width=1)
-            if k % 2 == 0:
-                d.text((2, v - 12), '%.2f' % (k * grid), fill=(200, 0, 160))
+        draw_grid(H, W, d, grid, shot)
         for p, q, col in lines:
             d.line([shot.to_px(*p), shot.to_px(*q)], fill=col, width=3)
         panels.append(im)
@@ -315,89 +328,82 @@ PARTKEY = {
     'hands': 'dims',
     'legs and feet': 'dims',
     'clothing': 'items',
-    'accessories and props': 'items',
+    ITEMS_SHEET: 'items',
 }
+
+
+def measure_width(art_m, p, res, s, shot):
+    for cnt in ('fingers', 'toes'):
+        if cnt in s:
+            res.append((p, cnt, dict(s[cnt])))
+    if 'line' not in s:
+        return
+    ra = run_span if s.get('span') else run_along
+    mv = ra(shot.mask, shot, *s['line'])
+    av = s['art'] if isinstance(s.get('art'), (int, float)) else ra(art_m, shot, *(s.get('art_line') or s['line']))
+    e = {'art': round(float(av), 4), 'model': round(float(mv), 4)}
+    if s.get('by'):
+        e['by'] = s['by']
+    elif s.get('span'):
+        e['by'] = 'span, first to last figure pixel along the line'
+    if PARTKEY.get(p) == 'items':
+        e = {'name': s['name'], **e}
+    else:
+        e = {'at': s['at'], **e}
+    res.append((p, PARTKEY.get(p, 'dims'), e))
+
+
+def measure_spec(art_m, res, s, shot, view):
+    if s.get('view') != view:
+        return
+    p = s['part']
+    if 'length' in s:
+        L = s['length']
+        res.append((p, 'length', {'art': round(math.dist(*L['art']), 4), 'model': round(math.dist(*L['model']), 4)}))
+        return
+    if 'joints' in s:
+        J = s['joints']
+        sd = s.get('side', 'R')
+        fig = {'model': figure(shot.mask, shot), 'art': figure(art_m, shot)}
+        M = {'model': shot.mask, 'art': art_m}
+        reach = 0.25 * fig['model'][2]
+        for seg, a_, b_ in ((UPPER_ARM, 'shoulder', 'elbow'), ('forearm', 'elbow', 'wrist')):
+            if not all(k in J[w] for w in ('art', 'model') for k in (a_, b_)):
+                continue
+            L = {w: round(math.dist(J[w][a_], J[w][b_]), 4) for w in ('art', 'model')}
+            res.append((p, 'segs', {'side': sd, 'seg': seg, **L, 'share': {w: round(L[w] / fig[w][2], 4) for w in L}}))
+            W_ = {w: round(float(across(M[w], shot, J[w][a_], J[w][b_], reach)), 4) for w in ('art', 'model')}
+            res.append((p, 'widths', {'at': seg, **W_, 'by': 'across', 'side': sd}))
+        if 'hand' in J['art'] and 'hand' in J['model']:
+            res.append(
+                (
+                    p,
+                    'hands_at',
+                    {
+                        'side': sd,
+                        **{
+                            w: [
+                                round((J[w]['hand'][0] - fig[w][0]) / fig[w][2], 4),
+                                round((J[w]['hand'][1] - fig[w][1]) / fig[w][2], 4),
+                            ]
+                            for w in ('art', 'model')
+                        },
+                    },
+                )
+            )
+        return
+    measure_width(art_m, p, res, s, shot)
 
 
 def measure(spec, view, art_m, shot):
     """each measure for this view: [(row part, field, entry)]"""
     res = []
     for s in spec:
-        if s.get('view') != view:
-            continue
-        p = s['part']
-        if 'length' in s:
-            L = s['length']
-            res.append(
-                (p, 'length', {'art': round(math.dist(*L['art']), 4), 'model': round(math.dist(*L['model']), 4)})
-            )
-            continue
-        if 'joints' in s:
-            J = s['joints']
-            sd = s.get('side', 'R')
-            fig = {'model': figure(shot.mask, shot), 'art': figure(art_m, shot)}
-            M = {'model': shot.mask, 'art': art_m}
-            reach = 0.25 * fig['model'][2]
-            for seg, a_, b_ in (('upper arm', 'shoulder', 'elbow'), ('forearm', 'elbow', 'wrist')):
-                if not all(k in J[w] for w in ('art', 'model') for k in (a_, b_)):
-                    continue
-                L = {w: round(math.dist(J[w][a_], J[w][b_]), 4) for w in ('art', 'model')}
-                res.append(
-                    (p, 'segs', {'side': sd, 'seg': seg, **L, 'share': {w: round(L[w] / fig[w][2], 4) for w in L}})
-                )
-                W_ = {w: round(float(across(M[w], shot, J[w][a_], J[w][b_], reach)), 4) for w in ('art', 'model')}
-                res.append((p, 'widths', {'at': seg, **W_, 'by': 'across', 'side': sd}))
-            if 'hand' in J['art'] and 'hand' in J['model']:
-                res.append(
-                    (
-                        p,
-                        'hands_at',
-                        {
-                            'side': sd,
-                            **{
-                                w: [
-                                    round((J[w]['hand'][0] - fig[w][0]) / fig[w][2], 4),
-                                    round((J[w]['hand'][1] - fig[w][1]) / fig[w][2], 4),
-                                ]
-                                for w in ('art', 'model')
-                            },
-                        },
-                    )
-                )
-            continue
-        for cnt in ('fingers', 'toes'):
-            if cnt in s:
-                res.append((p, cnt, dict(s[cnt])))
-        if 'line' not in s:
-            continue
-        ra = run_span if s.get('span') else run_along
-        mv = ra(shot.mask, shot, *s['line'])
-        av = s['art'] if isinstance(s.get('art'), (int, float)) else ra(art_m, shot, *(s.get('art_line') or s['line']))
-        e = {'art': round(float(av), 4), 'model': round(float(mv), 4)}
-        if s.get('by'):
-            e['by'] = s['by']
-        elif s.get('span'):
-            e['by'] = 'span, first to last figure pixel along the line'
-        if PARTKEY.get(p) == 'items':
-            e = {'name': s['name'], **e}
-        else:
-            e = {'at': s['at'], **e}
-        res.append((p, PARTKEY.get(p, 'dims'), e))
+        measure_spec(art_m, res, s, shot, view)
     return res
 
 
-def write_audit(path, view, res, overlay=None, side_parts=(), overlap=None):
-    A = json.load(open(path))
-    rows = A.setdefault('rows', [])
-
-    def row(part):
-        for r in rows:
-            if r.get('view') == view and r.get('part') == part:
-                return r
-        r = {'view': view, 'part': part, 'art': '', 'model': '', 'verdict': 'mismatch', 'evidence': ''}
-        rows.append(r)
-        return r
-
+def write_measures(overlap, overlay, path, res, row, side_parts):
     for part, field, e in res:
         r = row(part)
         if field in ('length', 'fingers', 'toes'):
@@ -416,7 +422,130 @@ def write_audit(path, view, res, overlay=None, side_parts=(), overlap=None):
     if overlay:
         for part in side_parts:
             row(part)['overlay'] = os.path.relpath(overlay, os.path.dirname(os.path.abspath(path)))
+
+
+def write_audit(path, view, res, overlay=None, side_parts=(), overlap=None):
+    A = json.load(open(path))
+    rows = A.setdefault('rows', [])
+
+    def row(part):
+        for r in rows:
+            if r.get('view') == view and r.get('part') == part:
+                return r
+        r = {'view': view, 'part': part, 'art': '', 'model': '', 'verdict': 'mismatch', 'evidence': ''}
+        rows.append(r)
+        return r
+
+    write_measures(overlap, overlay, path, res, row, side_parts)
     json.dump(A, open(path, 'w'), indent=1)
+
+
+def report_measures(o, ov, res, sc_, view):
+    for part, field, e in res:
+        r_ = (
+            (' %d%%' % round(100 * e['model'] / e['art']))
+            if isinstance(e, dict)
+            and isinstance(e.get('art'), (int, float))
+            and e['art'] > 0
+            and isinstance(e.get('model'), (int, float))
+            else ''
+        )
+        print('artmeasure: %s / %s %s %s%s' % (view, part, field, json.dumps(e), r_))
+    if o.max_off is not None:
+        off_ = [
+            (part, e)
+            for part, field, e in res
+            if field in ('dims', 'widths')
+            and part in ('arms', 'legs and feet', 'hands', 'legs', 'head')
+            and isinstance(e, dict)
+            and isinstance(e.get('art'), (int, float))
+            and e['art'] > 0
+            and abs(e['model'] / e['art'] - 1) > o.max_off
+        ]
+        for part, e in off_:
+            print(
+                'artmeasure: FAIL %s / %s %s: model %.3f against the art %.3f m (%d%%, --max-off %d%%)'
+                % (
+                    view,
+                    part,
+                    e.get('at', ''),
+                    e['model'],
+                    e['art'],
+                    round(100 * e['model'] / e['art']),
+                    round(100 * o.max_off),
+                )
+            )
+        if off_:
+            sys.exit(1)
+        print('artmeasure: %s limb and head widths within %d%% of the art' % (view, round(100 * o.max_off)))
+    if o.audit:
+        from_side = (
+            ['head shape', 'face', 'face profile', 'ears', 'arms', 'expression and look'] if view == 'side' else ()
+        )
+        write_audit(o.audit, view, res, ov if view == 'side' else None, from_side, sc_)
+
+
+def report_gaps(bad_, gp_, ht_, view):
+    for a_, h_, z_, w_ in gp_:
+        mir_ = any(
+            abs(h2_ + h_) < 0.01 * ht_ and abs(z2_ - z_) < 0.01 * ht_
+            for a2_, h2_, z2_, w2_ in gp_
+            if (h2_, z2_) != (h_, z_)
+        )
+        fail_ = a_ > 2e-4 * ht_**2 or (a_ > 8e-5 * ht_**2 and mir_)
+        if fail_:
+            bad_.append(h_)
+        print(
+            'artmeasure: %s %s at h %.3f z %.3f m, %.1f mm across (%.1f mm2)%s'
+            % (
+                view,
+                'GAP' if fail_ else 'gap (look)',
+                h_,
+                z_,
+                w_ * 1000,
+                a_ * 1e6,
+                ': the art is solid there'
+                if fail_
+                else (': both sides' if mir_ else ": one side only, where the art's two sides differ"),
+            )
+        )
+
+
+def report_view(fits, o, out, shot, view):
+    sc_, flip_, (art, artm, info) = max(fits, key=lambda t: t[0])
+    print(
+        'artmeasure: %s outlines overlap %.0f%%%s%s'
+        % (
+            view,
+            100 * sc_,
+            ' (art flipped)' if flip_ else '',
+            (
+                ' (the art is cut off at its frame, %s: compared inside the frame only, L531)'
+                % ', '.join(info['cropped'])
+            )
+            if info.get('cropped')
+            else '',
+        )
+    )
+    for z_, a_, m_ in breadth(artm, shot, o.grid):
+        print(
+            'artmeasure: %s breadth at %.2f m: art %.3f, model %.3f m, %d%%' % (view, z_, a_, m_, round(100 * m_ / a_))
+        )
+    gp_ = gaps(artm, shot.mask, shot, info.get('known'))
+    ht_ = shot.mask.any(1).sum() * shot.mpp
+    bad_ = []
+    report_gaps(bad_, gp_, ht_, view)
+    if not gp_:
+        print('artmeasure: %s no gaps the art does not have' % view)
+    gp_ = bad_
+    spec = json.load(open(o.measure)) if o.measure else []
+    res = measure(spec, view, artm, shot)
+    lines = [(s['line'][0], s['line'][1], (255, 0, 255)) for s in spec if s.get('view') == view and 'line' in s]
+    ov = sheet(art, artm, shot, o.grid, out, lines)
+    report_measures(o, ov, res, sc_, view)
+    print('artmeasure: %s (%.4f m an art pixel)' % (ov, info['metres_per_art_px']))
+    if gp_:
+        return 1
 
 
 def main(argv):
@@ -468,103 +597,29 @@ def main(argv):
 
     fits = [slide(f, shot, mmask=fm_) + (w_,) for w_ in ways for f in [_fit(w_)]]
     fits = [(a_, w_, f_) for a_, f_, w_ in fits]
-    sc_, flip_, (art, artm, info) = max(fits, key=lambda t: t[0])
-    print(
-        'artmeasure: %s outlines overlap %.0f%%%s%s'
-        % (
-            view,
-            100 * sc_,
-            ' (art flipped)' if flip_ else '',
-            (
-                ' (the art is cut off at its frame, %s: compared inside the frame only, L531)'
-                % ', '.join(info['cropped'])
-            )
-            if info.get('cropped')
-            else '',
-        )
-    )
-    for z_, a_, m_ in breadth(artm, shot, o.grid):
-        print(
-            'artmeasure: %s breadth at %.2f m: art %.3f, model %.3f m, %d%%' % (view, z_, a_, m_, round(100 * m_ / a_))
-        )
-    gp_ = gaps(artm, shot.mask, shot, info.get('known'))
-    ht_ = shot.mask.any(1).sum() * shot.mpp
-    bad_ = []
-    for a_, h_, z_, w_ in gp_:
-        mir_ = any(
-            abs(h2_ + h_) < 0.01 * ht_ and abs(z2_ - z_) < 0.01 * ht_
-            for a2_, h2_, z2_, w2_ in gp_
-            if (h2_, z2_) != (h_, z_)
-        )
-        fail_ = a_ > 2e-4 * ht_**2 or (a_ > 8e-5 * ht_**2 and mir_)
-        if fail_:
-            bad_.append(h_)
-        print(
-            'artmeasure: %s %s at h %.3f z %.3f m, %.1f mm across (%.1f mm2)%s'
-            % (
-                view,
-                'GAP' if fail_ else 'gap (look)',
-                h_,
-                z_,
-                w_ * 1000,
-                a_ * 1e6,
-                ': the art is solid there'
-                if fail_
-                else (': both sides' if mir_ else ": one side only, where the art's two sides differ"),
-            )
-        )
-    if not gp_:
-        print('artmeasure: %s no gaps the art does not have' % view)
-    gp_ = bad_
-    spec = json.load(open(o.measure)) if o.measure else []
-    res = measure(spec, view, artm, shot)
-    lines = [(s['line'][0], s['line'][1], (255, 0, 255)) for s in spec if s.get('view') == view and 'line' in s]
-    ov = sheet(art, artm, shot, o.grid, out, lines)
-    for part, field, e in res:
-        r_ = (
-            (' %d%%' % round(100 * e['model'] / e['art']))
-            if isinstance(e, dict)
-            and isinstance(e.get('art'), (int, float))
-            and e['art'] > 0
-            and isinstance(e.get('model'), (int, float))
-            else ''
-        )
-        print('artmeasure: %s / %s %s %s%s' % (view, part, field, json.dumps(e), r_))
-    if o.max_off is not None:
-        off_ = [
-            (part, e)
-            for part, field, e in res
-            if field in ('dims', 'widths')
-            and part in ('arms', 'legs and feet', 'hands', 'legs', 'head')
-            and isinstance(e, dict)
-            and isinstance(e.get('art'), (int, float))
-            and e['art'] > 0
-            and abs(e['model'] / e['art'] - 1) > o.max_off
-        ]
-        for part, e in off_:
-            print(
-                'artmeasure: FAIL %s / %s %s: model %.3f against the art %.3f m (%d%%, --max-off %d%%)'
-                % (
-                    view,
-                    part,
-                    e.get('at', ''),
-                    e['model'],
-                    e['art'],
-                    round(100 * e['model'] / e['art']),
-                    round(100 * o.max_off),
-                )
-            )
-        if off_:
-            sys.exit(1)
-        print('artmeasure: %s limb and head widths within %d%% of the art' % (view, round(100 * o.max_off)))
-    if o.audit:
-        from_side = (
-            ['head shape', 'face', 'face profile', 'ears', 'arms', 'expression and look'] if view == 'side' else ()
-        )
-        write_audit(o.audit, view, res, ov if view == 'side' else None, from_side, sc_)
-    print('artmeasure: %s (%.4f m an art pixel)' % (ov, info['metres_per_art_px']))
-    if gp_:
-        return 1
+    return report_view(fits, o, out, shot, view)
+
+
+def check_arm_measures(bad, r, w):
+    if not (abs(w['model'] - 0.10) < 0.012 and abs(w['art'] - 0.12) < 0.012):
+        bad.append('arm widths %s, wanted model 0.10 art 0.12' % w)
+    if abs(r['arms']['length']['model'] - 0.4) > 1e-6:
+        bad.append('arm length %s' % r['arms']['length'])
+    acr = {x['at']: x for x in r['arms']['widths'] if x.get('by') == 'across'}
+    if not (
+        UPPER_ARM in acr and abs(acr[UPPER_ARM]['model'] - 0.10) < 0.012 and abs(acr[UPPER_ARM]['art'] - 0.12) < 0.012
+    ):
+        bad.append('arm across %s, wanted model 0.10 art 0.12' % acr.get(UPPER_ARM))
+    sg = {x['seg']: x for x in r['arms'].get('segs', [])}
+    if not (
+        'forearm' in sg
+        and abs(sg['forearm']['model'] - 0.18) < 1e-6
+        and abs(sg['forearm']['share']['model'] - 0.18) < 0.01
+    ):
+        bad.append('forearm length %s' % sg.get('forearm'))
+    ha = (r['arms'].get('hands_at') or [{}])[0]
+    if not (ha.get('model') and abs(ha['model'][0] - 0.225) < 0.02 and abs(ha['model'][1] - 0.41) < 0.02):
+        bad.append('hand at %s' % ha)
 
 
 def self_test():
@@ -604,7 +659,7 @@ def self_test():
         p0, q0 = apx(0.25, 0.8)
         p1, q1 = apx(0.37, 0.4)
         art[q0:q1, p0:p1] = (200, 170, 120)
-        Image.fromarray(art).save(os.path.join(d, 'art.png'))
+        Image.fromarray(art).save(os.path.join(d, ART_FILE))
         spec = [
             {'part': 'arms', 'view': 'front', 'at': 'elbow', 'line': [[0.22, 0.6], [0.45, 0.6]]},
             {
@@ -612,7 +667,7 @@ def self_test():
                 'view': 'front',
                 'length': {'model': [[0.3, 0.8], [0.3, 0.4]], 'art': [[0.31, 0.8], [0.31, 0.4]]},
             },
-            {'part': 'accessories and props', 'view': 'front', 'name': 'body', 'line': [[-0.3, 0.5], [0.22, 0.5]]},
+            {'part': ITEMS_SHEET, 'view': 'front', 'name': 'body', 'line': [[-0.3, 0.5], [0.22, 0.5]]},
             {
                 'part': 'arms',
                 'view': 'front',
@@ -624,44 +679,24 @@ def self_test():
             },
         ]
         json.dump(spec, open(os.path.join(d, 'm.json'), 'w'))
-        json.dump({'rows': []}, open(os.path.join(d, 'x.audit.json'), 'w'))
+        json.dump({'rows': []}, open(os.path.join(d, AUDIT_FILE), 'w'))
         main(
             [
                 '--art',
-                os.path.join(d, 'art.png'),
+                os.path.join(d, ART_FILE),
                 '--shot',
                 os.path.join(d, 's-front'),
                 '--measure',
                 os.path.join(d, 'm.json'),
                 '--audit',
-                os.path.join(d, 'x.audit.json'),
+                os.path.join(d, AUDIT_FILE),
             ]
         )
-        A = json.load(open(os.path.join(d, 'x.audit.json')))
+        A = json.load(open(os.path.join(d, AUDIT_FILE)))
         r = {x['part']: x for x in A['rows']}
         w = r['arms']['widths'][0]
-        if not (abs(w['model'] - 0.10) < 0.012 and abs(w['art'] - 0.12) < 0.012):
-            bad.append('arm widths %s, wanted model 0.10 art 0.12' % w)
-        if abs(r['arms']['length']['model'] - 0.4) > 1e-6:
-            bad.append('arm length %s' % r['arms']['length'])
-        acr = {x['at']: x for x in r['arms']['widths'] if x.get('by') == 'across'}
-        if not (
-            'upper arm' in acr
-            and abs(acr['upper arm']['model'] - 0.10) < 0.012
-            and abs(acr['upper arm']['art'] - 0.12) < 0.012
-        ):
-            bad.append('arm across %s, wanted model 0.10 art 0.12' % acr.get('upper arm'))
-        sg = {x['seg']: x for x in r['arms'].get('segs', [])}
-        if not (
-            'forearm' in sg
-            and abs(sg['forearm']['model'] - 0.18) < 1e-6
-            and abs(sg['forearm']['share']['model'] - 0.18) < 0.01
-        ):
-            bad.append('forearm length %s' % sg.get('forearm'))
-        ha = (r['arms'].get('hands_at') or [{}])[0]
-        if not (ha.get('model') and abs(ha['model'][0] - 0.225) < 0.02 and abs(ha['model'][1] - 0.41) < 0.02):
-            bad.append('hand at %s' % ha)
-        it = r['accessories and props']['items'][0]
+        check_arm_measures(bad, r, w)
+        it = r[ITEMS_SHEET]['items'][0]
         if not (abs(it['model'] - 0.4) < 0.015 and abs(it['art'] - 0.4) < 0.015):
             bad.append('item size %s' % it)
         if not os.path.exists(os.path.join(d, 's-front-overlay.jpg')):
@@ -682,7 +717,7 @@ def self_test():
             main(
                 [
                     '--art',
-                    os.path.join(d, 'art.png'),
+                    os.path.join(d, ART_FILE),
                     '--shot',
                     os.path.join(d, 'r-front'),
                     '--exclude=-0.1,1.02,0.1,1.6',

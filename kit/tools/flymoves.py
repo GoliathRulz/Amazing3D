@@ -26,6 +26,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from haunchcheck import Animal
 from taildrag import posed
 
+WING_1 = 'wing1.L'
+WING_2 = 'wing2.L'
+
+
 ALOFT = 0.12
 CLIMB, DROP = 0.20, 0.10
 BEAT = 25
@@ -169,13 +173,13 @@ def self_test():
     spun = lambda d: np.array([[np.cos(d), -np.sin(d), 0], [np.sin(d), np.cos(d), 0], [0, 0, 1]])
     if not (abs(beat(np.array([spun(np.radians(d)) for d in (0, 40, -10)])) - 40) < 0.01):
         raise AssertionError('the widest turn is the beat')
-    if judge_skin({'wing1.L': 40, 'wing2.L': 30}, ['wing1.L', 'wing2.L']):
+    if judge_skin({WING_1: 40, WING_2: 30}, [WING_1, WING_2]):
         raise AssertionError('skin on both joints is sound')
-    if 'wing2.L' not in judge_skin({'wing1.L': 70}, ['wing1.L', 'wing2.L'])[0]:
+    if WING_2 not in judge_skin({WING_1: 70}, [WING_1, WING_2])[0]:
         raise AssertionError('a joint with no skin is named')
-    if judge_bend({'wing2.L': 20}):
+    if judge_bend({WING_2: 20}):
         raise AssertionError('a wing that bends at its middle is sound')
-    if 'wing3.L' not in judge_bend({'wing2.L': 20, 'wing3.L': 1})[0]:
+    if 'wing3.L' not in judge_bend({WING_2: 20, 'wing3.L': 1})[0]:
         raise AssertionError('a stiff tip is named')
     if judge_fly(np.full(9, 0.4), 60, 0.0):
         raise AssertionError('a body held aloft on beating wings is sound')

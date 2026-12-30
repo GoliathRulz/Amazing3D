@@ -31,6 +31,25 @@ CELL, SKIN = 0.004, 0.008
 VIEWS = {'front': 0, 'side': 90, 'back': 180}
 
 
+class StopsAsFaults:
+    """Inside it, a tool that would stop the whole program raises a plain fault with the same words instead."""
+
+    def __enter__(self):
+        """Starts the guarded step; nothing needs to be set up."""
+        return self
+
+    def __exit__(self, kind, stop, trace):
+        """Turns the program's stop into a fault the caller can note; anything else goes on as it was."""
+        if kind is SystemExit:
+            raise RuntimeError(str(stop)) from stop
+
+
+def shielded(work, *given):
+    """Runs one step of a long night's work, so that a tool's stop costs that step and never the night."""
+    with StopsAsFaults():
+        return work(*given)
+
+
 def read(path):
     """Reads a file as one mesh: points with z up and the figure facing -y, and faces."""
     m = trimesh.load(path, force='mesh', process=False)

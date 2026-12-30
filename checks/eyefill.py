@@ -218,6 +218,70 @@ def face_off(proj, eyes):
     return d if d > float(opt('--face-tol', 0.01)) else 0.0
 
 
+def report(bad, eyes, off, proj):
+    if CHECK:
+        print('eyefill check: %s' % ('FAIL: an art eye is left in %d place(s) (L1190)' % bad if bad else 'pass'))
+        return 1 if bad else 0
+    if off:
+        print('eyefill: %d built eye(s) off the art eyes (L1190): move them in the spec, then build again' % off)
+    off_face = face_off(proj, eyes)
+    if off_face:
+        print(
+            'eyefill: the carved face is %.3f m off the art face (L1205): move the face under the art, then build again'
+            % off_face
+        )
+    return 0
+
+
+def art_eye_area(area, arr, how, key, r0, rx, ry, uc, vc):
+    if not (ELLIPSE or key in AT):
+        found, (y0, y1, x0, x1) = find_eye(arr, uc, vc, max(r0, max(rx, ry) / 1.4, 8.0))
+        if found.sum() > 20:
+            found = ndimage.binary_dilation(ndimage.binary_fill_holes(found), iterations=DIL)
+            area = np.zeros_like(area)
+            area[y0:y1, x0:x1] = found
+            how = 'art eye %d px' % found.sum()
+    return area, how
+
+
+def fill_view(bad, eyes, off, proj, pth, view):
+    img = Image.open(pth)
+    arr = np.array(img.convert('RGB')).astype(int)
+    hh, ww = arr.shape[:2]
+    yy, xx = np.mgrid[:hh, :ww]
+    total = np.zeros((hh, ww), bool)
+    done = []
+    for e in eyes:
+        if view == 'side' and e['c'][0] < 0 and any(q['c'][0] > 0 for q in eyes):
+            continue
+        u0, v0, s = project(proj, view, e['c'])
+        r = e.get('r', 0.03)
+        r = r if isinstance(r, list) else [r, r, r]
+        r0 = max(r) * s
+        key = '%s:%s' % (view, e['name'])
+        if key in AT:
+            uc, vc, rx, ry = AT[key]
+            off += eye_off(view, e, s, u0, v0, uc, vc)
+        else:
+            uc, vc, ri = iris_centre(arr, e, u0, v0, r0)
+            rx = max((ri or 0) * 2.3, r[0] * s * 1.4) * GROW
+            ry = max((ri or 0) * 1.8, r[2] * s * 1.25) * GROW
+        area = ((xx - uc) / rx) ** 2 + ((yy - vc) / ry) ** 2 < 1
+        how = 'ellipse'
+        if CHECK:
+            n, lim = sharp(arr, uc, vc, rx, ry)
+            print('eyefill check: %s %d sharp art-eye pixels in the eye (limit %d)' % (key, n, lim))
+            bad += n > lim
+            continue
+        area, how = art_eye_area(area, arr, how, key, r0, rx, ry, uc, vc)
+        total |= area
+        done.append('%s at %.0f,%.0f %.0fx%.0f px %s' % (key, uc, vc, rx, ry, how))
+    if not CHECK and total.any():
+        fill(img, total).save(pth)
+        print('eyefill: %s: %s' % (view, '; '.join(done)))
+    return bad, off
+
+
 def run():
     """Clear (or check) every eye in every view; exit 1 on a failed check."""
     proj = json.load(open(os.path.join(OF, 'proj.json')))
@@ -231,58 +295,8 @@ def run():
         pth = os.path.join(OF, view + '.png')
         if not os.path.exists(pth) or view not in proj:
             continue
-        img = Image.open(pth)
-        arr = np.array(img.convert('RGB')).astype(int)
-        hh, ww = arr.shape[:2]
-        yy, xx = np.mgrid[:hh, :ww]
-        total = np.zeros((hh, ww), bool)
-        done = []
-        for e in eyes:
-            if view == 'side' and e['c'][0] < 0 and any(q['c'][0] > 0 for q in eyes):
-                continue
-            u0, v0, s = project(proj, view, e['c'])
-            r = e.get('r', 0.03)
-            r = r if isinstance(r, list) else [r, r, r]
-            r0 = max(r) * s
-            key = '%s:%s' % (view, e['name'])
-            if key in AT:
-                uc, vc, rx, ry = AT[key]
-                off += eye_off(view, e, s, u0, v0, uc, vc)
-            else:
-                uc, vc, ri = iris_centre(arr, e, u0, v0, r0)
-                rx = max((ri or 0) * 2.3, r[0] * s * 1.4) * GROW
-                ry = max((ri or 0) * 1.8, r[2] * s * 1.25) * GROW
-            area = ((xx - uc) / rx) ** 2 + ((yy - vc) / ry) ** 2 < 1
-            how = 'ellipse'
-            if CHECK:
-                n, lim = sharp(arr, uc, vc, rx, ry)
-                print('eyefill check: %s %d sharp art-eye pixels in the eye (limit %d)' % (key, n, lim))
-                bad += n > lim
-                continue
-            if not (ELLIPSE or key in AT):
-                found, (y0, y1, x0, x1) = find_eye(arr, uc, vc, max(r0, max(rx, ry) / 1.4, 8.0))
-                if found.sum() > 20:
-                    found = ndimage.binary_dilation(ndimage.binary_fill_holes(found), iterations=DIL)
-                    area = np.zeros_like(area)
-                    area[y0:y1, x0:x1] = found
-                    how = 'art eye %d px' % found.sum()
-            total |= area
-            done.append('%s at %.0f,%.0f %.0fx%.0f px %s' % (key, uc, vc, rx, ry, how))
-        if not CHECK and total.any():
-            fill(img, total).save(pth)
-            print('eyefill: %s: %s' % (view, '; '.join(done)))
-    if CHECK:
-        print('eyefill check: %s' % ('FAIL: an art eye is left in %d place(s) (L1190)' % bad if bad else 'pass'))
-        return 1 if bad else 0
-    if off:
-        print('eyefill: %d built eye(s) off the art eyes (L1190): move them in the spec, then build again' % off)
-    off_face = face_off(proj, eyes)
-    if off_face:
-        print(
-            'eyefill: the carved face is %.3f m off the art face (L1205): move the face under the art, then build again'
-            % off_face
-        )
-    return 0
+        bad, off = fill_view(bad, eyes, off, proj, pth, view)
+    return report(bad, eyes, off, proj)
 
 
 if __name__ == '__main__':

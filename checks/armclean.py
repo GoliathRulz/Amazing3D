@@ -18,6 +18,9 @@ import sys
 
 import bpy
 
+HAND = 'hand.'
+
+
 ARM = ('forearm', 'hand', 'palm', 'finger', 'thumb', 'elbow')
 TRUNK = ('spine', 'chest', 'pelvis', 'neck')
 
@@ -54,8 +57,8 @@ for v in o.data.vertices:
     n += 1
 m = 0
 for sd in 'LR':
-    hb = arm.data.bones.get('hand.' + sd)
-    if not hb or 'hand.' + sd not in o.vertex_groups:
+    hb = arm.data.bones.get(HAND + sd)
+    if not hb or HAND + sd not in o.vertex_groups:
         continue
     h0 = arm.matrix_world @ hb.head_local
     for v in o.data.vertices:
@@ -67,7 +70,7 @@ for sd in 'LR':
             continue
         for k in [k for k in w if k.startswith(TRUNK)]:
             o.vertex_groups[k].remove([v.index])
-        o.vertex_groups['hand.' + sd].add([v.index], tr, 'ADD')
+        o.vertex_groups[HAND + sd].add([v.index], tr, 'ADD')
         m += 1
 print(
     'armclean: %d arm points lost their trunk weight, %d points by the wrists went from the trunk to the hand (L1178)'

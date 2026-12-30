@@ -95,39 +95,7 @@ def world(J, i, par):
     return M
 
 
-def painted_eyes(J, b, cache):
-    """S141's paint half: around each built eye, the body's own paint must not show a second, painted eye (a bright ring
-    of eye white beside the built one). FAILS when the brightest tenth of the paint in a ring one to two eye radii from
-    the eye's middle is over 60 (of 255) brighter than the paint two to four radii out, and over 120. A painted eye left
-    where no built eye is, is not found here: the look review finds it (S231)."""
-    par = {c: i for i, n in enumerate(J.get('nodes', [])) for c in n.get('children', [])}
-    eyes = []
-    skins = []
-    for i, n in enumerate(J.get('nodes', [])):
-        if 'mesh' not in n:
-            continue
-        nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
-        for pr in J['meshes'][n['mesh']]['primitives']:
-            P = acc(J, b, pr['attributes']['POSITION'])
-            if 'skin' not in n:
-                M = world(J, i, par)
-                P = P @ M[:3, :3].T + M[:3, 3]
-            if 'eye' in nm and not any(s in nm for s in NOT_EYE):
-                lo, hi = P.min(axis=0), P.max(axis=0)
-                eyes.append((nm, (lo + hi) / 2, float((hi - lo).max()) / 2))
-            elif 'skin' in n and 'indices' in pr and 'TEXCOORD_0' in pr['attributes']:
-                mat = (J.get('materials') or [{}])[pr.get('material', 0)] if 'material' in pr else {}
-                img = picture(J, b, cache, mat.get('pbrMetallicRoughness', {}).get('baseColorTexture'))
-                if img is not None:
-                    skins.append(
-                        (
-                            P,
-                            acc(J, b, pr['indices']).astype(np.int64).reshape(-1, 3),
-                            acc(J, b, pr['attributes']['TEXCOORD_0'])[:, :2],
-                            img,
-                        )
-                    )
-    out = []
+def judge_eye(eyes, out, skins):
     for nm, c, r in eyes:
         ring, outer = [], []
         for P, T, uv, img in skins:
@@ -154,6 +122,46 @@ def painted_eyes(J, b, cache):
                     'at': [round(float(v), 2) for v in c],
                 }
             )
+
+
+def read_part(J, b, cache, eyes, i, n, nm, par, skins):
+    for pr in J['meshes'][n['mesh']]['primitives']:
+        P = acc(J, b, pr['attributes']['POSITION'])
+        if 'skin' not in n:
+            M = world(J, i, par)
+            P = P @ M[:3, :3].T + M[:3, 3]
+        if 'eye' in nm and not any(s in nm for s in NOT_EYE):
+            lo, hi = P.min(axis=0), P.max(axis=0)
+            eyes.append((nm, (lo + hi) / 2, float((hi - lo).max()) / 2))
+        elif 'skin' in n and 'indices' in pr and 'TEXCOORD_0' in pr['attributes']:
+            mat = (J.get('materials') or [{}])[pr.get('material', 0)] if 'material' in pr else {}
+            img = picture(J, b, cache, mat.get('pbrMetallicRoughness', {}).get('baseColorTexture'))
+            if img is not None:
+                skins.append(
+                    (
+                        P,
+                        acc(J, b, pr['indices']).astype(np.int64).reshape(-1, 3),
+                        acc(J, b, pr['attributes']['TEXCOORD_0'])[:, :2],
+                        img,
+                    )
+                )
+
+
+def painted_eyes(J, b, cache):
+    """S141's paint half: around each built eye, the body's own paint must not show a second, painted eye (a bright ring
+    of eye white beside the built one). FAILS when the brightest tenth of the paint in a ring one to two eye radii from
+    the eye's middle is over 60 (of 255) brighter than the paint two to four radii out, and over 120. A painted eye left
+    where no built eye is, is not found here: the look review finds it (S231)."""
+    par = {c: i for i, n in enumerate(J.get('nodes', [])) for c in n.get('children', [])}
+    eyes = []
+    skins = []
+    for i, n in enumerate(J.get('nodes', [])):
+        if 'mesh' not in n:
+            continue
+        nm = (n.get('name') or J['meshes'][n['mesh']].get('name') or '').lower()
+        read_part(J, b, cache, eyes, i, n, nm, par, skins)
+    out = []
+    judge_eye(eyes, out, skins)
     return out, len(eyes)
 
 
@@ -184,6 +192,125 @@ def spread(cols):
     return float(lum.std()), cols.mean(axis=0)
 
 
+def join_flat(find, first, mean, par, t, v):
+    o = first.get(int(v))
+    if o is None:
+        first[int(v)] = int(t)
+        return
+    if np.abs(mean[o] - mean[t]).max() < FLAT:
+        ra, rb = find(o), find(int(t))
+        par[rb] = ra if ra != rb else par[rb]
+
+
+def triangle_colours(T, W, at_pts, base, bf, ef, glow, uv, vc):
+    col = np.broadcast_to(bf * 255, (len(T), len(W), 3)).copy()
+    if base is not None:
+        col = sample(base, at_pts(uv).reshape(-1, 2)).reshape(len(T), len(W), 3) * bf
+    if vc is not None:
+        col = col * at_pts(vc)
+    if ef.any():
+        col = np.clip(
+            col
+            + (sample(glow, at_pts(uv).reshape(-1, 2)).reshape(len(T), len(W), 3) if glow is not None else 255) * ef,
+            0,
+            255,
+        )
+    return col
+
+
+def read_pictures(J, at, b, cache, mat, pbr):
+    uv = acc(J, b, at['TEXCOORD_0'])[:, :2] if 'TEXCOORD_0' in at else None
+    base = picture(J, b, cache, pbr.get('baseColorTexture')) if uv is not None else None
+    glow = picture(J, b, cache, mat.get('emissiveTexture')) if uv is not None else None
+    return base, glow, uv
+
+
+def read_material(J, n, pr):
+    mat = (J.get('materials') or [{}])[pr['material']] if 'material' in pr else {}
+    pbr = mat.get('pbrMetallicRoughness', {})
+    name = n.get('name') or J['meshes'][n['mesh']].get('name') or '?'
+    return mat, name, pbr
+
+
+def flat_groups(T, flat, mean, wid):
+    idx = np.nonzero(flat)[0]
+    par = {int(t): int(t) for t in idx}
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    first = {}
+    for t in idx:
+        for v in wid[T[t]]:
+            join_flat(find, first, mean, par, t, v)
+    groups = {}
+    for t in idx:
+        groups.setdefault(find(int(t)), []).append(int(t))
+    return groups
+
+
+def check_parts(J, b, big, cache, found, least, prims, tested):
+    for n, pr, P, T in prims:
+        mat, name, pbr = read_material(J, n, pr)
+        if any(s in (name + ' ' + mat.get('name', '')).lower() for s in SKIP):
+            continue
+        at = pr['attributes']
+        base, glow, uv = read_pictures(J, at, b, cache, mat, pbr)
+        bf = np.array(pbr.get('baseColorFactor', [1, 1, 1, 1])[:3])
+        ef = np.array(mat.get('emissiveFactor', [0, 0, 0])) * (
+            mat.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1)
+        )
+        vc = acc(J, b, at['COLOR_0'])[:, :3] if 'COLOR_0' in at else None
+        W = np.array(
+            [
+                [1 / 3, 1 / 3, 1 / 3],
+                [2 / 3, 1 / 6, 1 / 6],
+                [1 / 6, 2 / 3, 1 / 6],
+                [1 / 6, 1 / 6, 2 / 3],
+                [1 / 2, 1 / 2, 0],
+                [0, 1 / 2, 1 / 2],
+                [1 / 2, 0, 1 / 2],
+            ]
+        )
+
+        def at_pts(v):
+            return np.einsum('sk,tkc->tsc', W, v[T])
+
+        col = triangle_colours(T, W, at_pts, base, bf, ef, glow, uv, vc)
+        areas = 0.5 * np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
+        mean = col.mean(axis=1)
+        flat = (col.max(axis=1) - col.min(axis=1)).max(axis=1) < FLAT
+        key = np.round(P / 1e-5).astype(np.int64)
+        _, wid = np.unique(key, axis=0, return_inverse=True)
+        wid = wid.reshape(-1)
+        groups = flat_groups(T, flat, mean, wid)
+        for g in groups.values():
+            pts = P[T[g].reshape(-1)]
+            size = float((pts.max(axis=0) - pts.min(axis=0)).max())
+            area = float(areas[g].sum())
+            if size < least or area < big:
+                continue
+            tested += 1
+            if spread(col[g].reshape(-1, 3))[0] >= FLAT:
+                continue
+            found.append(
+                {
+                    'part': name,
+                    'material': mat.get('name', ''),
+                    'size': round(size, 3),
+                    'triangles': len(g),
+                    'area': round(area, 4),
+                    'colour': [int(c) for c in mean[g].mean(axis=0)],
+                    'textured': base is not None,
+                    'at': [round(float(c), 2) for c in pts.mean(axis=0)],
+                }
+            )
+    return tested
+
+
 def check(path, minfrac=0.02):
     J, b = load(path)
     cache = {}
@@ -209,99 +336,7 @@ def check(path, minfrac=0.02):
     least = max(0.015, minfrac * height)
     big = (2 * least) ** 2
     tested = 0
-    for n, pr, P, T in prims:
-        mat = (J.get('materials') or [{}])[pr['material']] if 'material' in pr else {}
-        pbr = mat.get('pbrMetallicRoughness', {})
-        name = n.get('name') or J['meshes'][n['mesh']].get('name') or '?'
-        if any(s in (name + ' ' + mat.get('name', '')).lower() for s in SKIP):
-            continue
-        at = pr['attributes']
-        uv = acc(J, b, at['TEXCOORD_0'])[:, :2] if 'TEXCOORD_0' in at else None
-        base = picture(J, b, cache, pbr.get('baseColorTexture')) if uv is not None else None
-        glow = picture(J, b, cache, mat.get('emissiveTexture')) if uv is not None else None
-        bf = np.array(pbr.get('baseColorFactor', [1, 1, 1, 1])[:3])
-        ef = np.array(mat.get('emissiveFactor', [0, 0, 0])) * (
-            mat.get('extensions', {}).get('KHR_materials_emissive_strength', {}).get('emissiveStrength', 1)
-        )
-        vc = acc(J, b, at['COLOR_0'])[:, :3] if 'COLOR_0' in at else None
-        W = np.array(
-            [
-                [1 / 3, 1 / 3, 1 / 3],
-                [2 / 3, 1 / 6, 1 / 6],
-                [1 / 6, 2 / 3, 1 / 6],
-                [1 / 6, 1 / 6, 2 / 3],
-                [1 / 2, 1 / 2, 0],
-                [0, 1 / 2, 1 / 2],
-                [1 / 2, 0, 1 / 2],
-            ]
-        )
-
-        def at_pts(v):
-            return np.einsum('sk,tkc->tsc', W, v[T])
-
-        col = np.broadcast_to(bf * 255, (len(T), len(W), 3)).copy()
-        if base is not None:
-            col = sample(base, at_pts(uv).reshape(-1, 2)).reshape(len(T), len(W), 3) * bf
-        if vc is not None:
-            col = col * at_pts(vc)
-        if ef.any():
-            col = np.clip(
-                col
-                + (sample(glow, at_pts(uv).reshape(-1, 2)).reshape(len(T), len(W), 3) if glow is not None else 255)
-                * ef,
-                0,
-                255,
-            )
-        areas = 0.5 * np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
-        mean = col.mean(axis=1)
-        flat = (col.max(axis=1) - col.min(axis=1)).max(axis=1) < FLAT
-        key = np.round(P / 1e-5).astype(np.int64)
-        _, wid = np.unique(key, axis=0, return_inverse=True)
-        wid = wid.reshape(-1)
-        idx = np.nonzero(flat)[0]
-        par = {int(t): int(t) for t in idx}
-
-        def find(x):
-            while par[x] != x:
-                par[x] = par[par[x]]
-                x = par[x]
-            return x
-
-        first = {}
-        for t in idx:
-            for v in wid[T[t]]:
-                o = first.get(int(v))
-                if o is None:
-                    first[int(v)] = int(t)
-                    continue
-                if np.abs(mean[o] - mean[t]).max() < FLAT:
-                    ra, rb = find(o), find(int(t))
-                    par[rb] = ra if ra != rb else par[rb]
-        groups = {}
-        for t in idx:
-            groups.setdefault(find(int(t)), []).append(int(t))
-        for g in groups.values():
-            pts = P[T[g].reshape(-1)]
-            size = float((pts.max(axis=0) - pts.min(axis=0)).max())
-            area = float(areas[g].sum())
-            if size < least or area < big:
-                continue
-            tested += 1
-            m = mean[g].mean(axis=0)
-            if spread(col[g].reshape(-1, 3))[0] >= FLAT:
-                continue
-            found.append(
-                {
-                    'part': name,
-                    'material': mat.get('name', ''),
-                    'size': round(size, 3),
-                    'triangles': len(g),
-                    'area': round(area, 4),
-                    'colour': [int(c) for c in m],
-                    'textured': base is not None,
-                    'at': [round(float(c), 2) for c in pts.mean(axis=0)],
-                }
-            )
+    tested = check_parts(J, b, big, cache, found, least, prims, tested)
     painted, neyes = painted_eyes(J, b, cache)
     return {
         'file': path,

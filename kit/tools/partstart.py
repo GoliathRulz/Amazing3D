@@ -39,6 +39,9 @@ import shapematch as sm
 import threefit as tf
 from glbio import GLB
 
+CARVE_FILE = 'carve.obj'
+
+
 PARTS = {
     'hand': (
         r'^(hand|palm_\d|(finger|thumb)[\d_]*)\.%s$',
@@ -285,6 +288,36 @@ def choose(kind, joints, models, art, height, sides):
     return pairs[rows[0]['model']] if rows else None, rows
 
 
+def write_shape(now, o, report, shift):
+    if not o.check:
+        os.makedirs(o.out, exist_ok=True)
+        for n in os.listdir(o.shape):
+            if n != CARVE_FILE and os.path.isfile(os.path.join(o.shape, n)):
+                shutil.copyfile(os.path.join(o.shape, n), os.path.join(o.out, n))
+        tf.write(os.path.join(o.out, CARVE_FILE), now[0] + shift, now[1])
+        with open(os.path.join(o.out, 'partstart.json'), 'w') as out:
+            json.dump(report, out, indent=1)
+    for kind, row in report.items():
+        top = row['ranked'][0] if row['ranked'] else None
+        what = 'no approved part fits' if not top else '%s %.3f' % (os.path.basename(top['model']), top['score'])
+        kept = '' if row['used'] or o.check else ' (the shape keeps its own)'
+        print('partstart: %s: %s%s' % (kind, what, kept))
+
+
+def join_parts(f, new, now, report, v):
+    for kinds in ([list(new)] if len(new) > 1 else []) + [[k] for k in new]:
+        if any(report[k]['used'] for k in kinds):
+            break
+        rows = [row for k in kinds for row in new[k]]
+        cut = np.any([row[1] for row in rows], axis=0)
+        made = join((v, f), cut, [row[2] for row in rows])
+        if whole(*made, v, np.concatenate([row[3] for row in rows])):
+            now = made[0], biggest(*made)
+            for k in kinds:
+                report[k]['used'] = [row[0] for row in new[k]]
+    return now
+
+
 def main():
     """Picks the parts, joins them onto the shape and writes the new carve folder."""
     ap = argparse.ArgumentParser(description="Take a shape's hands and feet from approved models (L1245).")
@@ -300,7 +333,7 @@ def main():
     ap.add_argument('--side-faces', choices=('left', 'right'), default='left')
     o = ap.parse_args()
     art = tf.read_art(dict(a.split('=', 1) for a in o.art), o.side_faces)
-    v, f = sm.read(os.path.join(o.shape, 'carve.obj'))
+    v, f = sm.read(os.path.join(o.shape, CARVE_FILE))
     with open(os.path.join(o.body, 'bodystart.json')) as j:
         joints = json.load(j)['bones']
     height, low = float(np.ptp(v[:, 2])), v.min(0)
@@ -316,7 +349,7 @@ def main():
     for kind in PARTS:
         sides = [p.split('.')[1] for p in o.parts.split(',') if p.split('.')[0] == kind]
         pair, rows = choose(kind, joints, approved, art, height, sides) if sides else (None, [])
-        row = report[kind] = {'ranked': rows[:10], 'used': []}
+        report[kind] = {'ranked': rows[:10], 'used': []}
         if not pair or rows[0]['score'] < (o.bar or BARS[kind]) or o.check:
             continue
         for side, (_, begin, axes, size, home) in pair[1].items():
@@ -325,29 +358,8 @@ def main():
             near = np.linalg.norm(v - np.median(points, 0), axis=1) < 1.3 * size
             cut = near & past(kind, *home, v) & on_one_side(v, side)
             new.setdefault(kind, []).append((side, cut, (points, faces), points[past(kind, *home, points)]))
-    for kinds in ([list(new)] if len(new) > 1 else []) + [[k] for k in new]:
-        if any(report[k]['used'] for k in kinds):
-            break
-        rows = [row for k in kinds for row in new[k]]
-        cut = np.any([row[1] for row in rows], axis=0)
-        made = join((v, f), cut, [row[2] for row in rows])
-        if whole(*made, v, np.concatenate([row[3] for row in rows])):
-            now = made[0], biggest(*made)
-            for k in kinds:
-                report[k]['used'] = [row[0] for row in new[k]]
-    if not o.check:
-        os.makedirs(o.out, exist_ok=True)
-        for n in os.listdir(o.shape):
-            if n != 'carve.obj' and os.path.isfile(os.path.join(o.shape, n)):
-                shutil.copyfile(os.path.join(o.shape, n), os.path.join(o.out, n))
-        tf.write(os.path.join(o.out, 'carve.obj'), now[0] + shift, now[1])
-        with open(os.path.join(o.out, 'partstart.json'), 'w') as out:
-            json.dump(report, out, indent=1)
-    for kind, row in report.items():
-        top = row['ranked'][0] if row['ranked'] else None
-        what = 'no approved part fits' if not top else '%s %.3f' % (os.path.basename(top['model']), top['score'])
-        kept = '' if row['used'] or o.check else ' (the shape keeps its own)'
-        print('partstart: %s: %s%s' % (kind, what, kept))
+    now = join_parts(f, new, now, report, v)
+    write_shape(now, o, report, shift)
 
 
 if __name__ == '__main__':

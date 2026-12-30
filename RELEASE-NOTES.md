@@ -2,6 +2,20 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.45 (2026-12-30)
+
+- Rules from Character Rig Kit commit 9ab4971: 1245 rules.
+  - Make a person: three-quarter pictures. Give a person `"quarters": [{"art": picture}]` and the gate scores each
+    one: the head is rendered at the picture's own turn (found to half a degree), then its eyes, nose, mouth and brows
+    and its far cheek line, band by band from forehead to chin plus the worst short stretch, are each held to the bar
+    (`quartercheck.py`, L1429). A face that passes from the front and the side can no longer pass with a dent beside
+    the eye or a puffy cheek at three-quarters.
+  - Make a person: new dials that move the three-quarter cheek line beside the eye, at the cheek and from the mouth
+    to the chin, in or out (`quarterfill.py`, L1430), and the tuner scores every three-quarter picture each round, so
+    a side point is never bought with the cheek (`facetune.py --quarter`, L1431). Rebuild a person (`--from build`)
+    to get the new dials. `mpbatch.py` reads many renders' face points and classes with MediaPipe opened once.
+  - Models: long kit files are split into parts kept beside them; Python held to SonarQube's complexity limits.
+
 ## 1.17.44 (2026-12-30)
 
 - Rules from Character Rig Kit commit a80475b: 1241 rules.

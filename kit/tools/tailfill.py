@@ -124,6 +124,40 @@ def front_pass(proj, tails, rgb, alpha, view, pal):
     return ndimage.binary_dilation(art, iterations=4) & alpha, art
 
 
+def fill_view(pal, proj, tails, view):
+    pth = os.path.join(OF, view + '.png')
+    if not os.path.exists(pth) or view not in proj:
+        return pal
+    img = Image.open(pth)
+    a = np.array(img)
+    rgb = a[..., :3].astype(float)
+    alpha = a[..., 3] > 100 if a.shape[2] == 4 else np.ones(rgb.shape[:2], bool)
+    if view == 'back':
+        m, art, pal = back_pass(proj, tails, rgb, alpha)
+        if m is None:
+            print('tailfill: back: the built tail is not in the picture')
+            return pal
+    elif pal is None:
+        print('tailfill: %s: no back picture to read the tail colours from' % view)
+        return pal
+    else:
+        m, art = front_pass(proj, tails, rgb, alpha, view, pal)
+    if m.sum() < 10:
+        print('tailfill: %s: the art tail stays on the built tail' % view)
+        return pal
+    if m.sum() > BIG * outline(proj, tails, view, rgb.shape[:2], PAD).sum():
+        print('tailfill: %s: the tail is the colour of the body round it (%d px matched): left alone' % (view, m.sum()))
+        return pal
+    fill(a, m, art)
+    Image.fromarray(a, img.mode).save(pth)
+    if opt('--show'):
+        sh = rgb.copy()
+        sh[m] = sh[m] * 0.4 + np.array([255, 0, 0]) * 0.6
+        Image.fromarray(sh.astype(np.uint8)).save(opt('--show').replace('.png', '-%s.png' % view))
+    print('tailfill: %s: %d px of the art tail off the built tail filled' % (view, m.sum()))
+    return pal
+
+
 def run():
     """Clear the art's tail off the body in every picture named; print what was filled."""
     proj = json.load(open(os.path.join(OF, 'proj.json')))
@@ -133,39 +167,7 @@ def run():
         return
     pal = None
     for view in sorted(VIEWS, key=lambda v: v != 'back'):
-        pth = os.path.join(OF, view + '.png')
-        if not os.path.exists(pth) or view not in proj:
-            continue
-        img = Image.open(pth)
-        a = np.array(img)
-        rgb = a[..., :3].astype(float)
-        alpha = a[..., 3] > 100 if a.shape[2] == 4 else np.ones(rgb.shape[:2], bool)
-        if view == 'back':
-            m, art, pal = back_pass(proj, tails, rgb, alpha)
-            if m is None:
-                print('tailfill: back: the built tail is not in the picture')
-                continue
-        elif pal is None:
-            print('tailfill: %s: no back picture to read the tail colours from' % view)
-            continue
-        else:
-            m, art = front_pass(proj, tails, rgb, alpha, view, pal)
-        if m.sum() < 10:
-            print('tailfill: %s: the art tail stays on the built tail' % view)
-            continue
-        if m.sum() > BIG * outline(proj, tails, view, rgb.shape[:2], PAD).sum():
-            print(
-                'tailfill: %s: the tail is the colour of the body round it (%d px matched): left alone'
-                % (view, m.sum())
-            )
-            continue
-        fill(a, m, art)
-        Image.fromarray(a, img.mode).save(pth)
-        if opt('--show'):
-            sh = rgb.copy()
-            sh[m] = sh[m] * 0.4 + np.array([255, 0, 0]) * 0.6
-            Image.fromarray(sh.astype(np.uint8)).save(opt('--show').replace('.png', '-%s.png' % view))
-        print('tailfill: %s: %d px of the art tail off the built tail filled' % (view, m.sum()))
+        pal = fill_view(pal, proj, tails, view)
 
 
 if __name__ == '__main__':

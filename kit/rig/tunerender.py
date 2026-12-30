@@ -6,7 +6,8 @@ set, the hair and loose parts hidden, the art's expression held. Run inside Blen
 
 sets.json is a list of {dial: value 0..1}; the light dials are light:yaw (the key light's turn round the head,
 -90 to 90 degrees), light:tilt (its height, 20 to 90 degrees) and light:fill (the soft light from all round);
-front:yaw, front:tilt and front:fill, when a set has them, stand in for the three in a front render.
+front:yaw, front:tilt and front:fill, when a set has them, stand in for the three in a front render (and in a
+"quarter" one, L1429); view:yaw, when a set has it, is that set's own camera turn in degrees.
 Environment: POSE (a json of shape key values the art's face wears), SAMPLES (Cycles samples, 24).
 Flow: open the blend once, set the camera and lights, then per set: dials, render, mixed skin.
 Writes <out_dir>/<i>/<tag>.png, body_rest.npy (the skin's mixed vertices, MakeHuman's frame as built) and cam.json
@@ -120,15 +121,27 @@ HAIR_MASK_SAMPLES = 4
 
 
 PZ = json.load(open(os.environ['POSE'])) if os.environ.get('POSE') else {}
-r = math.radians(yaw)
-cam.location = c + Vector((math.sin(r) * 3, -math.cos(r) * 3, 0))
-cam.rotation_euler = (math.pi / 2, 0, r)
+
+
+def turn(deg):
+    """Puts the camera round the head at deg (0 the front, 90 the head's left side, its nose to the picture's left)."""
+    r = math.radians(deg)
+    cam.location = c + Vector((math.sin(r) * 3, -math.cos(r) * 3, 0))
+    cam.rotation_euler = (math.pi / 2, 0, r)
+
+
+turn(yaw)
 KB = sc.objects['body'].data.shape_keys.key_blocks
 basis = np.array([v.co[:] for v in KB['Basis'].data])
 for i, d in enumerate(json.load(open(sets))):
     vals = {**PZ, **d}
-    light({**d, **{'light:' + k[6:]: v for k, v in d.items() if k.startswith('front:')}} if tag == 'front' else d)
-    gaze(0.0 if tag == 'front' else d.get('side:gaze-in', 0.0), d.get('eye:forward', 0.0))
+    turn(d.get('view:yaw', yaw))
+    light(
+        {**d, **{'light:' + k[6:]: v for k, v in d.items() if k.startswith('front:')}}
+        if tag in ('front', 'quarter')
+        else d
+    )
+    gaze(0.0 if tag in ('front', 'quarter') else d.get('side:gaze-in', 0.0), d.get('eye:forward', 0.0))
     for o in sc.objects:
         if o.type == 'MESH' and o.data.shape_keys:
             for k in o.data.shape_keys.key_blocks:
@@ -149,5 +162,5 @@ for i, d in enumerate(json.load(open(sets))):
         if k.name != 'Basis' and k.value:
             mix += k.value * (np.array([v.co[:] for v in k.data]) - basis)
     np.save(os.path.join(dd, 'body_rest.npy'), mix)
-    cj = {'centre': list(c), 'ortho': ORTHO, 'res': res, 'views': {tag: {'yaw': yaw}}}
+    cj = {'centre': list(c), 'ortho': ORTHO, 'res': res, 'views': {tag: {'yaw': d.get('view:yaw', yaw)}}}
     json.dump(cj, open(os.path.join(dd, 'cam.json'), 'w'))

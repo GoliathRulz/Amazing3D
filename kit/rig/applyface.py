@@ -70,6 +70,21 @@ for m in bpy.data.materials:
                 n.inputs['Specular IOR Level'].default_value = EYE_SHINE
 
 
+def flooder(by_key, corner):
+    def flood(start):
+        """Every polygon reached from start through shared UV points."""
+        seen, todo = {start}, [start]
+        while todo:
+            for k in corner[todo.pop()]:
+                for j in by_key[k]:
+                    if j not in seen:
+                        seen.add(j)
+                        todo.append(j)
+        return seen
+
+    return flood
+
+
 def socket_faces(me):
     """The body's polygons of both eye sockets' inside walls: the UV island holding SOCKET_SEED (flooded through
     shared UV points) and the polygons made of the x-mirror of its points."""
@@ -89,16 +104,7 @@ def socket_faces(me):
     if seed is None:
         return set()
 
-    def flood(start):
-        """Every polygon reached from start through shared UV points."""
-        seen, todo = {start}, [start]
-        while todo:
-            for k in corner[todo.pop()]:
-                for j in by_key[k]:
-                    if j not in seen:
-                        seen.add(j)
-                        todo.append(j)
-        return seen
+    flood = flooder(by_key, corner)
 
     one = flood(seed)
     co = np.array([v.co[:] for v in me.vertices])

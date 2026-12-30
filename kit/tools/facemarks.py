@@ -110,6 +110,24 @@ def likeness(layers, patch, centre, reach, width):
     return float(score[y, x]), (x0 + x + w / 2, y0 + y + h / 2)
 
 
+def best_place(home, layers, planes, px, reach, sizes, start, tilts, width):
+    found = {'match': -1.0, 'rank': -9.0}
+    for size in sizes:
+        for tilt in tilts:
+            patch = np.stack([np.asarray(turned(p, px, size, tilt)) for p in planes], axis=2)
+            got, at = likeness(layers, patch, start, max(2, round(reach * width)), width)
+            rank = (
+                got
+                - 0.06 * abs(np.log(size))
+                - 0.001 * abs(tilt)
+                - FAR * np.hypot(at[0] - home[0], at[1] - home[1]) / width
+            )
+            if got > -1.0 and rank > found['rank']:
+                off = ((at[0] - home[0]) / width, (at[1] - home[1]) / width)
+                found = {'match': got, 'rank': rank, 'at': off, 'size': size, 'tilt': tilt}
+    return found
+
+
 def find(art, model, face, box, place=(0.0, 0.0), wide=REACH):
     """Find one mark on the model within `wide` of a place (its own on the art, moved by `place`): a wide search over
     sizes and tilts, then a close one round the best of them. Distances are shares of the face's width."""
@@ -132,24 +150,25 @@ def find(art, model, face, box, place=(0.0, 0.0), wide=REACH):
         tilts = TILTS if near is None else [best['tilt'] + t for t in (-4, 0, 4)]
         layer_art = evened(a, width)
         planes = [Image.fromarray(layer_art[..., i]) for i in range(3)]
-        found = {'match': -1.0, 'rank': -9.0}
-        for size in sizes:
-            for tilt in tilts:
-                patch = np.stack([np.asarray(turned(p, px, size, tilt)) for p in planes], axis=2)
-                got, at = likeness(layers, patch, start, max(2, round(reach * width)), width)
-                rank = (
-                    got
-                    - 0.06 * abs(np.log(size))
-                    - 0.001 * abs(tilt)
-                    - FAR * np.hypot(at[0] - home[0], at[1] - home[1]) / width
-                )
-                if got > -1.0 and rank > found['rank']:
-                    off = ((at[0] - home[0]) / width, (at[1] - home[1]) / width)
-                    found = {'match': got, 'rank': rank, 'at': off, 'size': size, 'tilt': tilt}
+        found = best_place(home, layers, planes, px, reach, sizes, start, tilts, width)
         if found['rank'] <= -9.0:
             return best
         best = found
     return best
+
+
+def judge_marks(bars, fails, seen, whole):
+    for name, r in seen.items():
+        dx, dy = r['at'][0] - whole[0], r['at'][1] - whole[1]
+        r['moved'] = float(np.hypot(dx, dy))
+        if r['moved'] > bars['move']:
+            across = '%.1f%% %s' % (100 * abs(dx), 'right' if dx > 0 else 'left')
+            down = '%.1f%% %s' % (100 * abs(dy), 'low' if dy > 0 else 'high')
+            fails.append('%s: the nearest likeness stands %s, %s of its place on the art' % (name, across, down))
+        if abs(r['size'] - 1) > bars['grow'] and abs(1 / r['size'] - 1) > bars['grow']:
+            fails.append('%s: %.0f%% of the size the art draws' % (name, 100 * r['size']))
+        if abs(r['tilt']) > bars['tilt'] and name != 'nose':
+            fails.append('%s: turned %.0f degrees from the art' % (name, abs(r['tilt'])))
 
 
 def check(art, model, view, bars):
@@ -169,17 +188,7 @@ def check(art, model, view, bars):
             near = find(art, model, face, view['marks'][name], whole, 0.6 * bars['move'])
             if near['match'] >= max(bars['match'], r['match'] - 0.15):
                 rows[name] = seen[name] = near
-    for name, r in seen.items():
-        dx, dy = r['at'][0] - whole[0], r['at'][1] - whole[1]
-        r['moved'] = float(np.hypot(dx, dy))
-        if r['moved'] > bars['move']:
-            across = '%.1f%% %s' % (100 * abs(dx), 'right' if dx > 0 else 'left')
-            down = '%.1f%% %s' % (100 * abs(dy), 'low' if dy > 0 else 'high')
-            fails.append('%s: the nearest likeness stands %s, %s of its place on the art' % (name, across, down))
-        if abs(r['size'] - 1) > bars['grow'] and abs(1 / r['size'] - 1) > bars['grow']:
-            fails.append('%s: %.0f%% of the size the art draws' % (name, 100 * r['size']))
-        if abs(r['tilt']) > bars['tilt'] and name != 'nose':
-            fails.append('%s: turned %.0f degrees from the art' % (name, abs(r['tilt'])))
+    judge_marks(bars, fails, seen, whole)
     return {'marks': rows, 'whole': whole, 'bars': bars, 'fails': fails, 'pass': bool(rows) and not fails}
 
 
@@ -261,19 +270,7 @@ def read_marks(path, name):
     return view
 
 
-def self_test():
-    """Draw a face, move, shrink, tilt and drop its features one at a time, and see that each is named and no other."""
-    import tempfile
-
-    base = {
-        'eye_l': (150, 190, 1, 0),
-        'eye_r': (250, 190, 1, 0),
-        'brow_l': (150, 150, 1, -6),
-        'brow_r': (250, 150, 1, 6),
-        'nose': (200, 235, 1, 0),
-        'mouth': (200, 290, 1, 0),
-    }
-
+def face_painter():
     def paint(parts, path, light=1.0):
         """Draw the face with each part at its place, size and tilt."""
         im = Image.new('RGBA', (400, 400), (0, 0, 0, 0))
@@ -295,6 +292,24 @@ def self_test():
         a = np.asarray(im).astype(float)
         a[..., :3] *= light * np.linspace(1.1, 0.8, 400)[None, :, None] if not math.isclose(light, 1.0) else 1.0
         Image.fromarray(a.clip(0, 255).astype('uint8'), 'RGBA').save(path)
+
+    return paint
+
+
+def self_test():
+    """Draw a face, move, shrink, tilt and drop its features one at a time, and see that each is named and no other."""
+    import tempfile
+
+    base = {
+        'eye_l': (150, 190, 1, 0),
+        'eye_r': (250, 190, 1, 0),
+        'brow_l': (150, 150, 1, -6),
+        'brow_r': (250, 150, 1, 6),
+        'nose': (200, 235, 1, 0),
+        'mouth': (200, 290, 1, 0),
+    }
+
+    paint = face_painter()
 
     half = {'eye': (26, 15), 'brow': (32, 11), 'nose': (17, 19), 'mouth': (38, 13)}
     marks = {}
@@ -324,27 +339,7 @@ def self_test():
     return 1 if bad else 0
 
 
-def main(argv):
-    """Run the self-test, propose marks, or check one view of a model."""
-    if '--self-test' in argv:
-        return self_test()
-    name = flag(argv, '--view', 'front')
-    if '--propose' in argv:
-        if not flag(argv, '--box'):
-            print('facemarks: --propose needs --box, the face on the art: brows to chin, ear to ear')
-            return 2
-        path, face = flag(argv, '--propose'), [float(v) for v in flag(argv, '--box').split(',')]
-        doc = json.load(open(path)) if os.path.exists(path) else {}
-        doc[name] = {'face': face, 'marks': propose(argv[0], face)}
-        if not doc[name]['marks']:
-            print('facemarks: no eyes or mouth stood out; mark them by hand')
-            return 1
-        with open(path, 'w') as f:
-            json.dump(doc, f, indent=1)
-        same = {'marks': {k: {'at': (0, 0), 'size': 1, 'match': 1} for k in doc[name]['marks']}, 'fails': []}
-        draw(argv[0], argv[0], doc[name], same, path + '.png')
-        print('facemarks: wrote %s (%s); look at %s.png and correct it' % (path, ', '.join(doc[name]['marks']), path))
-        return 0
+def check_face(argv, name):
     if len(argv) < 3 or not flag(argv, '--marks'):
         print(__doc__)
         return 2
@@ -373,6 +368,30 @@ def main(argv):
         print('FAIL %s' % f)
     print('PASS' if answer['pass'] else 'FAIL: %d of the face marks are off the art' % len(answer['fails']))
     return 0 if answer['pass'] else 1
+
+
+def main(argv):
+    """Run the self-test, propose marks, or check one view of a model."""
+    if '--self-test' in argv:
+        return self_test()
+    name = flag(argv, '--view', 'front')
+    if '--propose' in argv:
+        if not flag(argv, '--box'):
+            print('facemarks: --propose needs --box, the face on the art: brows to chin, ear to ear')
+            return 2
+        path, face = flag(argv, '--propose'), [float(v) for v in flag(argv, '--box').split(',')]
+        doc = json.load(open(path)) if os.path.exists(path) else {}
+        doc[name] = {'face': face, 'marks': propose(argv[0], face)}
+        if not doc[name]['marks']:
+            print('facemarks: no eyes or mouth stood out; mark them by hand')
+            return 1
+        with open(path, 'w') as f:
+            json.dump(doc, f, indent=1)
+        same = {'marks': {k: {'at': (0, 0), 'size': 1, 'match': 1} for k in doc[name]['marks']}, 'fails': []}
+        draw(argv[0], argv[0], doc[name], same, path + '.png')
+        print('facemarks: wrote %s (%s); look at %s.png and correct it' % (path, ', '.join(doc[name]['marks']), path))
+        return 0
+    return check_face(argv, name)
 
 
 if __name__ == '__main__':

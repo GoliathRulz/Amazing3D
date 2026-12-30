@@ -169,26 +169,7 @@ def parts(QA, QR, ai, ri):
     return {k: round(max(0.0, float(v)), 3) for k, v in out.items()}
 
 
-def main(argv):
-    """Reads the arguments, cuts both faces to the square and runs the score."""
-    pos = [
-        x
-        for i, x in enumerate(argv)
-        if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--hairseg', '--bar', '--level'))
-    ]
-    if len(pos) != 5:
-        print(
-            'usage: frontcheck.py <art.png> <art_marks.json> <render.png> <render_marks.json> <out_dir> '
-            '[--hairseg seg.npz] [--despill] [--bar 0.95 | --level lite|normal|realistic]'
-        )
-        return 2
-    art, artj, ren, renj, out = pos
-    seg = argv[argv.index('--hairseg') + 1] if '--hairseg' in argv else None
-    for f in [art, artj, ren, renj] + ([seg] if seg else []):
-        if not os.path.exists(f):
-            print('frontcheck: no file %s' % f)
-            return 2
-    A, R = place(artj), place(renj)
+def score_front(A, R, argv, art, out, ren, seg):
     if not A or not R:
         print('frontcheck: a marks file has no iris points (468, 473)')
         return 2
@@ -250,6 +231,29 @@ def main(argv):
     for k, v in sc.items():
         print('%s %s %.3f (bar %s)' % ('FAIL' if v < float(bar) else 'PASS', k, v, bar))
     return 1 if low else p.returncode
+
+
+def main(argv):
+    """Reads the arguments, cuts both faces to the square and runs the score."""
+    pos = [
+        x
+        for i, x in enumerate(argv)
+        if not x.startswith('--') and (i == 0 or argv[i - 1] not in ('--hairseg', '--bar', '--level'))
+    ]
+    if len(pos) != 5:
+        print(
+            'usage: frontcheck.py <art.png> <art_marks.json> <render.png> <render_marks.json> <out_dir> '
+            '[--hairseg seg.npz] [--despill] [--bar 0.95 | --level lite|normal|realistic]'
+        )
+        return 2
+    art, artj, ren, renj, out = pos
+    seg = argv[argv.index('--hairseg') + 1] if '--hairseg' in argv else None
+    for f in [art, artj, ren, renj] + ([seg] if seg else []):
+        if not os.path.exists(f):
+            print('frontcheck: no file %s' % f)
+            return 2
+    A, R = place(artj), place(renj)
+    return score_front(A, R, argv, art, out, ren, seg)
 
 
 if __name__ == '__main__':

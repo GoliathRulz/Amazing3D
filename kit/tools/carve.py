@@ -60,6 +60,15 @@ os.makedirs(A.out, exist_ok=True)
 H = A.height
 
 
+def nearest_leg(run, lo, hi, was):
+    k = int(abs(was[1] - run[0]) < abs(was[0] - run[0]))
+    legs = [None, None]
+    legs[k] = run
+    if lo - 0.02 <= was[1 - k] <= hi + 0.02:
+        legs[1 - k] = run
+    return legs
+
+
 def load(p, name):
     a = np.asarray(Image.open(p).convert('RGBA'))
     m = a[..., 3] > 128
@@ -370,17 +379,14 @@ for bb_ in A.barrel:
                     a_, b_ = rr_[0]
                     lo_, hi_ = ys[a_], ys[b_ - 1]
                     pl_, ph_ = min(prev_), max(prev_)
-                    if ph_ - pl_ > 0.04 and lo_ <= pl_ + 0.02 and hi_ >= ph_ - 0.02:
+                    spans_ = lo_ <= pl_ + 0.02 and hi_ >= ph_ - 0.02
+                    if ph_ - pl_ > 0.04 and spans_:
                         md_ = (pl_ + ph_) / 2
                         sl_ = ((lo_ + md_) / 2, (md_ - lo_) / 2 + r / 2)
                         sh_ = ((md_ + hi_) / 2, (hi_ - md_) / 2 + r / 2)
                         out_ = [sl_, sh_] if prev_[0] <= prev_[1] else [sh_, sl_]
                     else:
-                        c_ = ab_(a_, b_)
-                        k_ = int(abs(prev_[1] - c_[0]) < abs(prev_[0] - c_[0]))
-                        out_[k_] = c_
-                        if lo_ - 0.02 <= prev_[1 - k_] <= hi_ + 0.02:
-                            out_[1 - k_] = c_
+                        out_ = nearest_leg(ab_(a_, b_), lo_, hi_, prev_)
                 else:
                     c_ = ab_(*rr_[0])
                     out_ = [c_, c_]

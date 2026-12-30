@@ -28,6 +28,9 @@ from scipy.sparse.csgraph import connected_components
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glbio import GLB
 
+HIND_THIGH = 'leg2_1.'
+
+
 MOST = 74
 TAIL = 0.15
 DOCK = 0.11
@@ -83,7 +86,7 @@ class Animal:
     def swing(self, side):
         """The furthest one thigh turns against the hips from its standing place: (degrees, move, second)."""
         best = (0.0, '', 0.0)
-        lean = lambda held: self.turn('pelvis', held).T @ self.turn('leg2_1.' + side, held)
+        lean = lambda held: self.turn('pelvis', held).T @ self.turn(HIND_THIGH + side, held)
         still = lean({})
         for a in self.g.J.get('animations', []):
             if a.get('name') not in MOVES:
@@ -117,7 +120,7 @@ class Animal:
 
 def blend(animal, V, W, side):
     """The height the leg's share takes to rise from a quarter to three quarters under the hip, over the animal's height."""
-    hip, tall = animal.at['leg2_1.' + side], np.ptp(V[:, 1])
+    hip, tall = animal.at[HIND_THIGH + side], np.ptp(V[:, 1])
     leg = W[:, [k for k, n in enumerate(animal.names) if n.startswith('leg2') and n.endswith(side)]].sum(1)
     near = (abs(V[:, 2] - hip[2]) < 0.06 * tall) & (V[:, 0] * np.sign(hip[0]) > 0.5 * abs(hip[0]))
     steps = np.arange(hip[1] + 0.12 * tall, hip[1] - 0.3 * tall, -0.01 * tall)
@@ -188,7 +191,7 @@ def check(path, most, tail):
     except ValueError as e:
         print(f'{name}: not read, {e}')
         return 2
-    sides = [s for s in 'LR' if 'leg2_1.' + s in animal.at and 'leg2_3.' + s in animal.at]
+    sides = [s for s in 'LR' if HIND_THIGH + s in animal.at and 'leg2_3.' + s in animal.at]
     moves = {a.get('name') for a in animal.g.J.get('animations', [])} & set(MOVES)
     if not sides or 'pelvis' not in animal.at or 'leg1_1.L' not in animal.at or not moves:
         print(f'{name}: not read, it is not four-legged or has no walk or run')

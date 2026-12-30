@@ -63,17 +63,7 @@ def tail(path, below):
     return lab == 1 + int(np.argmax(sz))
 
 
-def line(T):
-    """the longest path through the mask's skeleton, as (row, col, radius px) from end to end. The mask is filled and
-    smoothed first: a ragged fur edge grows skeleton spurs, and the longest path then ran along the edge (a character)"""
-    T = ndimage.binary_fill_holes(T)
-    To = ndimage.binary_opening(T, iterations=max(4, T.shape[0] // 150))
-    lab, n = ndimage.label(To)
-    if n:
-        T = lab == 1 + int(np.argmax(ndimage.sum(To, lab, range(1, n + 1))))
-    T = ndimage.gaussian_filter(T.astype(float), max(3.0, T.shape[0] / 300)) > 0.5
-    on = set(zip(*np.nonzero(skeletonize(T))))
-
+def walker(on):
     def bfs(s):
         prev = {s: None}
         q = deque([s])
@@ -87,6 +77,22 @@ def line(T):
                         prev[nb] = p
                         q.append(nb)
         return last, prev
+
+    return bfs
+
+
+def line(T):
+    """the longest path through the mask's skeleton, as (row, col, radius px) from end to end. The mask is filled and
+    smoothed first: a ragged fur edge grows skeleton spurs, and the longest path then ran along the edge (a character)"""
+    T = ndimage.binary_fill_holes(T)
+    To = ndimage.binary_opening(T, iterations=max(4, T.shape[0] // 150))
+    lab, n = ndimage.label(To)
+    if n:
+        T = lab == 1 + int(np.argmax(ndimage.sum(To, lab, range(1, n + 1))))
+    T = ndimage.gaussian_filter(T.astype(float), max(3.0, T.shape[0] / 300)) > 0.5
+    on = set(zip(*np.nonzero(skeletonize(T))))
+
+    bfs = walker(on)
 
     e0, _ = bfs(next(iter(on)))
     e1, prev = bfs(e0)

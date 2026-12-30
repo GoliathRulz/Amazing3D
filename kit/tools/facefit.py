@@ -41,6 +41,9 @@ from scipy.optimize import lsq_linear
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
 import mhbody
 
+EXPRESSION = 'expr:'
+
+
 FACE_DIRS = ('head', 'nose', 'mouth', 'eyes', 'chin', 'cheek', 'eyebrows', 'forehead')
 NECK_TARGETS = ('neck/neck-trans-forward', 'neck/neck-trans-backward')
 LEFT_OUT = (
@@ -228,6 +231,28 @@ def side_terms(side, body, names, cols_full, Vb, idx, first, n, place=None):
     return np.array(A), np.array(b), len(rows)
 
 
+def add_expressions(a, body, cols_full, names):
+    if a.expr:
+        packs = body.face_packs(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'face')
+        )
+        for e in a.expr.split(','):
+            names.append(EXPRESSION + e)
+            cols_full.append(sum(packs[k] for k in e.split('+')))
+
+
+def hold_caps(A, b, reg, names, lo, hi, r):
+    """Fits again wherever the fit took both sides of a capped pair, with the pair held at its net move."""
+    for nm in FIT_CAPS:
+        j, k = (names.index(x) if x in names else None for x in (nm, nm.replace('-decr', '-incr')))
+        if j is not None and k is not None and min(r.x[j], r.x[k]) > SMALL:
+            net = r.x[j] - r.x[k]
+            lo[j], lo[k] = min(max(net, 0.0), FIT_CAPS[nm]), max(-net, 0.0)
+            hi[j], hi[k] = lo[j] + 1e-9, lo[k] + 1e-9
+            r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
+    return r
+
+
 def fit(a):
     """Runs the fit and returns the result written to out.json."""
     spec, body, Vb = mhbody.load_spec(a.spec, a.data)
@@ -246,13 +271,7 @@ def fit(a):
     idx = tie_points(rest, skin, cam, mod)
     names = face_targets(spec['data'])
     cols_full = [body.dense(nm) for nm in names]
-    if a.expr:
-        packs = body.face_packs(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'makehuman', 'face')
-        )
-        for e in a.expr.split(','):
-            names.append('expr:' + e)
-            cols_full.append(sum(packs[k] for k in e.split('+')))
+    add_expressions(a, body, cols_full, names)
     n, P = len(names), len(idx)
     wt = np.ones(P)
     wt[OVAL] = OVAL_WEIGHT
@@ -287,22 +306,16 @@ def fit(a):
             W, reg = np.r_[W0, nw], reg0
             first = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls').x
     r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
-    for nm in FIT_CAPS:
-        j, k = (names.index(x) if x in names else None for x in (nm, nm.replace('-decr', '-incr')))
-        if j is not None and k is not None and min(r.x[j], r.x[k]) > SMALL:
-            net = r.x[j] - r.x[k]
-            lo[j], lo[k] = min(max(net, 0.0), FIT_CAPS[nm]), max(-net, 0.0)
-            hi[j], hi[k] = lo[j] + 1e-9, lo[k] + 1e-9
-            r = lsq_linear(np.r_[A, reg], np.r_[b, np.zeros(len(reg))], bounds=(lo, hi), method='bvls')
+    r = hold_caps(A, b, reg, names, lo, hi, r)
     err = np.sqrt(np.mean(((A @ r.x - b) / W) ** 2))
     ipd = np.linalg.norm(Vb[body.group('helper-l-eye')].mean(0) - Vb[body.group('helper-r-eye')].mean(0))
-    detail = {k: round(float(v), 3) for k, v in zip(names, r.x[:n]) if v > SMALL and not k.startswith('expr:')}
+    detail = {k: round(float(v), 3) for k, v in zip(names, r.x[:n]) if v > SMALL and not k.startswith(EXPRESSION)}
     return {
         'detail': detail,
         'idx': idx.tolist(),
         'err': float(err / ipd),
         'base_err': float(base_err / ipd),
-        'expr': {k[5:]: round(float(v), 3) for k, v in zip(names, r.x[:n]) if k.startswith('expr:')},
+        'expr': {k[5:]: round(float(v), 3) for k, v in zip(names, r.x[:n]) if k.startswith(EXPRESSION)},
         's1': (place[0] if place else float(r.x[n])) if side else None,
         'side_ty': place[1] if side and place else None,
         'side_off': float(r.x[n + 3]) if side else None,

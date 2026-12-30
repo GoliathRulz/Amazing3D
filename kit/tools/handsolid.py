@@ -18,20 +18,25 @@ import sys
 FINGER = re.compile(r'(finger|thumb|f_)[^.]*\.?([LR])$')
 
 
+def finger_weights(names, plan, v):
+    add, rm = {}, []
+    for e in v.groups:
+        m = FINGER.match(names[e.group])
+        if m and e.weight > 0:
+            add[m.group(2)] = add.get(m.group(2), 0) + e.weight
+            rm.append(e.group)
+    if rm:
+        plan.append((v.index, rm, add))
+    return add, rm
+
+
 def handsolid(o):
     """Move every finger and thumb weight of mesh object o to its side's hand bone; returns how many moved."""
     names = {vg.index: vg.name for vg in o.vertex_groups}
     groups = {vg.name: vg for vg in o.vertex_groups}
     plan = []
     for v in o.data.vertices:
-        add, rm = {}, []
-        for e in v.groups:
-            m = FINGER.match(names[e.group])
-            if m and e.weight > 0:
-                add[m.group(2)] = add.get(m.group(2), 0) + e.weight
-                rm.append(e.group)
-        if rm:
-            plan.append((v.index, rm, add))
+        add, rm = finger_weights(names, plan, v)
     moved = 0
     for vi, rm, add in plan:
         for gi in rm:

@@ -29,6 +29,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from haunchcheck import Animal
 from taildrag import posed, welded
 
+EAR_L = 'ear.L'
+EAR_R = 'ear.R'
+
+
 MOST = 0.5
 FRAMES = 13
 LINE = 0.03
@@ -61,7 +65,7 @@ def skins(animal):
 
 def horn(V, at, tall):
     """The points of the slim end of what stands highest between the ears; none when that is no horn."""
-    mid, out = (at['ear.L'] + at['ear.R']) / 2, at['ear.L'] - at['ear.R']
+    mid, out = (at[EAR_L] + at[EAR_R]) / 2, at[EAR_L] - at[EAR_R]
     off = np.abs((V - mid) @ (out / np.linalg.norm(out)))
     line = np.nonzero((off < LINE * tall) & (V[:, 1] > mid[1]) & (V[:, 2] > at['head'][2]))[0]
     if not len(line):
@@ -99,7 +103,7 @@ def slide(animal, V, W):
 def parts_on_head(animal):
     """The horn and the worn pieces of a file as (name, points, joint shares)."""
     at, names, out = animal.at, animal.names, []
-    ears = [names.index('ear.L'), names.index('ear.R')]
+    ears = [names.index(EAR_L), names.index(EAR_R)]
     held = [names.index('head'), *ears]
     eyes = [at[n] for n in names if n.startswith('eyeball')]
     all_ = skins(animal)
@@ -132,7 +136,7 @@ def check(path, most):
     except ValueError as e:
         print(f'{name}: not read, {e}')
         return 2
-    if not {'head', 'ear.L', 'ear.R'} <= set(animal.names):
+    if not {'head', EAR_L, EAR_R} <= set(animal.names):
         print(f'{name}: pass  no ear bones beside a head')
         return 0
     found = [(slide(animal, V, W), what) for what, V, W in parts_on_head(animal)]
@@ -143,7 +147,7 @@ def check(path, most):
 
 def self_test():
     """A slim cone between two ears is a horn and a round brow is not; loose pieces are told apart."""
-    at = {'head': np.array([0, 1.0, 0.0]), 'ear.L': np.array([0.08, 1.1, 0.05]), 'ear.R': np.array([-0.08, 1.1, 0.05])}
+    at = {'head': np.array([0, 1.0, 0.0]), EAR_L: np.array([0.08, 1.1, 0.05]), EAR_R: np.array([-0.08, 1.1, 0.05])}
     turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
     rise = np.linspace(0, 1, 40)
     ring = lambda r, y: np.c_[r * np.cos(turn), np.full(24, y), 0.1 + r * np.sin(turn)]

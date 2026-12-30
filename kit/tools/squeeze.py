@@ -3,6 +3,9 @@ import os
 import shutil
 import numpy as np
 
+CARVE_FILE = 'carve.obj'
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
 ap.add_argument('out')
@@ -12,9 +15,9 @@ ap.add_argument('--ease', type=float, default=0.1)
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
 for f in os.listdir(A.src):
-    if f != 'carve.obj' and os.path.isfile(os.path.join(A.src, f)):
+    if f != CARVE_FILE and os.path.isfile(os.path.join(A.src, f)):
         shutil.copy(os.path.join(A.src, f), A.out)
-lines = open(os.path.join(A.src, 'carve.obj')).read().split('\n')
+lines = open(os.path.join(A.src, CARVE_FILE)).read().split('\n')
 vi = [i for i, l in enumerate(lines) if l.startswith('v ')]
 V = np.array([[float(t) for t in lines[i].split()[1:4]] for i in vi])
 x = V[:, 0].copy()
@@ -66,5 +69,5 @@ if A.smooth:
     V[:, 2] = Pm[:, 2]
 for j, i in enumerate(vi):
     lines[i] = 'v %.6f %.6f %.6f' % (x[j], V[j, 1], V[j, 2])
-open(os.path.join(A.out, 'carve.obj'), 'w').write('\n'.join(lines))
-print('squeeze: wrote', os.path.join(A.out, 'carve.obj'))
+open(os.path.join(A.out, CARVE_FILE), 'w').write('\n'.join(lines))
+print('squeeze: wrote', os.path.join(A.out, CARVE_FILE))
