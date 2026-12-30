@@ -1,3 +1,4 @@
+import itertools
 import json
 import struct
 import sys
@@ -6,6 +7,12 @@ import math
 
 inp, outp, carryf = sys.argv[1:4]
 args = sys.argv[4:]
+
+
+def joined(lists):
+    return list(itertools.chain.from_iterable(lists))
+
+
 opt = {}
 i = 0
 while i < len(args):
@@ -85,8 +92,8 @@ for A in J.get('animations', []):
         for bi, nm in enumerate(walk['names']):
             if nm not in byname:
                 continue
-            add(byname[nm], 'rotation', sum((norm(fr[bi][0]) for fr in walk['frames']), []), ti)
-            add(byname[nm], 'translation', sum((fr[bi][1] for fr in walk['frames']), []), ti)
+            add(byname[nm], 'rotation', joined(norm(fr[bi][0]) for fr in walk['frames']), ti)
+            add(byname[nm], 'translation', joined(fr[bi][1] for fr in walk['frames']), ti)
     if use_carry:
         for nm, v in carry.items():
             if nm == prop or nm not in byname:
@@ -119,12 +126,12 @@ if 'add' in opt:
     for bi, nm in enumerate(F['names']):
         if nm not in byname:
             continue
-        addc(byname[nm], 'rotation', sum((norm(fr[bi][0]) for fr in F['frames']), []))
-        addc(byname[nm], 'translation', sum((fr[bi][1] for fr in F['frames']), []))
+        addc(byname[nm], 'rotation', joined(norm(fr[bi][0]) for fr in F['frames']))
+        addc(byname[nm], 'translation', joined(fr[bi][1] for fr in F['frames']))
     if 'root' in F:
         rk = J['scenes'][J.get('scene', 0)]['nodes'][0]
-        addc(rk, 'rotation', sum((norm(q) for q, _ in F['root']), []))
-        addc(rk, 'translation', sum((p for _, p in F['root']), []))
+        addc(rk, 'rotation', joined(norm(q) for q, _ in F['root']))
+        addc(rk, 'translation', joined(p for _, p in F['root']))
     J.setdefault('animations', []).append(A)
 if opt.get('pose'):
     for nm, v in carry.items():

@@ -178,6 +178,20 @@ function line(at) {
   return { a, at0, wide, long };
 }
 
+function footPoints({ all, horns, a, at0, wide, e1, e2, foot }) {
+  for (const m of all.filter((x) => horns.includes(x) || /gold|band|ring|metal/i.test(x.name)))
+    for (const piece of pieces(m)) {
+      const near = [];
+      for (const r of piece) {
+        const d = sub(m.at[r], at0),
+          t = dot(d, a),
+          far = Math.hypot(dot(d, e1), dot(d, e2));
+        if (Math.abs(t) < wide * 2.5 && far < wide * 2)
+          near.push({ t, far, turn: Math.atan2(dot(d, e2), dot(d, e1)), m, r });
+      }
+      if (new Set(near.map((f) => Math.floor((f.turn / Math.PI + 1) * 4))).size >= 7) foot.push(...near);
+    }
+}
 export function hornSeat(buf) {
   const file = open(buf);
   if (!file) return { horn: false, gaps: [], rides: 0 };
@@ -193,18 +207,7 @@ export function hornSeat(buf) {
   const e1 = unit(cross(a, [1, 0, 0])),
     e2 = cross(a, e1);
   const foot = [];
-  for (const m of all.filter((x) => horns.includes(x) || /gold|band|ring|metal/i.test(x.name)))
-    for (const piece of pieces(m)) {
-      const near = [];
-      for (const r of piece) {
-        const d = sub(m.at[r], at0),
-          t = dot(d, a),
-          far = Math.hypot(dot(d, e1), dot(d, e2));
-        if (Math.abs(t) < wide * 2.5 && far < wide * 2)
-          near.push({ t, far, turn: Math.atan2(dot(d, e2), dot(d, e1)), m, r });
-      }
-      if (new Set(near.map((f) => Math.floor((f.turn / Math.PI + 1) * 4))).size >= 7) foot.push(...near);
-    }
+  footPoints({ all, horns, a, at0, wide, e1, e2, foot });
   const gaps = [];
   let rides = 0;
   for (let s = 0; s < ROUND; s++) {
@@ -213,7 +216,7 @@ export function hornSeat(buf) {
     if (!near.length) continue;
     const edge = Math.max(...near.map((f) => f.far)),
       rim = near.filter((f) => f.far > edge * 0.86),
-      low = rim.reduce((x, f) => (f.t < x.t ? f : x));
+      low = rim.reduce((x, f) => (f.t < x.t ? f : x), rim[0]);
     const o = at0.map((v, k) => v + (e1[k] * Math.cos(way) + e2[k] * Math.sin(way)) * edge * 0.95);
     const under = skin.flatMap((m) => hits(m, o, a, e1, e2).map((h) => ({ ...h, m }))).filter((h) => h.t < wide * 3);
     const top = under.reduce((x, h) => (!x || h.t > x.t ? h : x), null);
@@ -350,9 +353,8 @@ else if (isMain) {
     const r = hornSeat(fs.readFileSync(file)),
       fault = r.horn ? hornFault(r) : '';
     if (fault) bad++;
-    console.log(
-      `${path.basename(file)}: ${fault ? 'FAIL ' + fault : r.horn ? 'pass, the horn is joined all round' : 'no single horn'}`,
-    );
+    const good = r.horn ? 'pass, the horn is joined all round' : 'no single horn';
+    console.log(`${path.basename(file)}: ${fault ? 'FAIL ' + fault : good}`);
   }
   process.exit(bad ? 1 : 0);
 }

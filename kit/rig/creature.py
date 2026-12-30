@@ -399,7 +399,7 @@ def surface_tex(m, rgb, kind):
     bs = N['Principled BSDF']
     tc = N.new('ShaderNodeTexCoord')
     P = tc.outputs['Object']
-    if TEX_SCALE != 1.0:
+    if not math.isclose(TEX_SCALE, 1.0):
         mp_ = N.new('ShaderNodeMapping')
         mp_.inputs['Scale'].default_value = (TEX_SCALE,) * 3
         Lk.new(P, mp_.inputs['Vector'])
@@ -553,7 +553,7 @@ for L in S.get('limbs', []):
         dx_, dz_ = abs(P_[i + 1][0] - P_[i][0]), abs(P_[i + 1][2] - P_[i][2])
         if dz_ > dx_ and math.degrees(math.atan2(dx_, dz_)) > LEG_TILT:
             raise SystemExit(
-                'creature: limb %s leans %.1f degrees out from plumb between points %d and %d, seen from the front: legs stand straight up and down (STRAIGHT LEGS, L983, the owner 12-01: "their legs should be straight up and down"); put hip, knee and ankle on one upright line, or `"splay": "why"` for a sprawling crawler the art draws so'
+                'creature: limb %s leans %.1f degrees out from plumb between points %d and %d, seen from the front: legs stand straight up and down (STRAIGHT LEGS, L983); put hip, knee and ankle on one upright line, or `"splay": "why"` for a sprawling crawler the art draws so'
                 % (L['name'], math.degrees(math.atan2(dx_, dz_)), i, i + 1)
             )
     if len(P_) >= 3:
@@ -2448,7 +2448,6 @@ for L in limbs:
             dd_ = np.sqrt((ox_ / FL_[0][ii_]) ** 2 + (orr_ / FL_[1][ii_]) ** 2)
         on_ = (dd_ < 1.3 * rr[ii_]) & (np.linalg.norm(Pw_ - C[0], axis=1) > 0.8 * rr[0])
         if on_.any() and 'paint_at' in bme_.attributes:
-
             def _get(nm_, k_):
                 A_ = np.zeros(nv_ * k_)
                 bme_.attributes[nm_].data.foreach_get('vector' if k_ == 3 else 'value', A_)

@@ -30,6 +30,7 @@ Works with: tools/facegate.py (--marks renders the model, runs this and keeps th
 tools/facelike.py (the dark lines that --propose starts from), tools/layover.py (the render laid on the art).
 """
 
+import math
 import json
 import os
 import sys
@@ -292,7 +293,7 @@ def self_test():
             tile = tile.rotate(-tilt, resample=Image.BICUBIC)
             im.alpha_composite(tile, (round(x - 60), round(y - 40)))
         a = np.asarray(im).astype(float)
-        a[..., :3] *= light * np.linspace(1.1, 0.8, 400)[None, :, None] if light != 1.0 else 1.0
+        a[..., :3] *= light * np.linspace(1.1, 0.8, 400)[None, :, None] if not math.isclose(light, 1.0) else 1.0
         Image.fromarray(a.clip(0, 255).astype('uint8'), 'RGBA').save(path)
 
     half = {'eye': (26, 15), 'brow': (32, 11), 'nose': (17, 19), 'mouth': (38, 13)}

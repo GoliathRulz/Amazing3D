@@ -42,7 +42,7 @@ def main():
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.verts.ensure_lookup_table()
-    vs = [bm.verts[i] for i in np.where(sel)[0]]
+    vs = [bm.verts[i] for i in np.nonzero(sel)[0]]
     for _ in range(flag(a, '--iters', ITERS)):
         bmesh.ops.smooth_vert(bm, verts=vs, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
     bm.to_mesh(me)

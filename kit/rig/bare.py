@@ -630,8 +630,8 @@ if cr_:
         an_ = (np.abs(P[:, 0]) > wa_) | (zz_ < zl_) | (zz_ > zh_)
         fr_ = ~(hd_ | an_)
         K_ = (L.T @ L).tocsr()
-        fi_ = np.where(fr_)[0]
-        ci_ = np.where(~fr_)[0]
+        fi_ = np.nonzero(fr_)[0]
+        ci_ = np.nonzero(~fr_)[0]
         Pc_ = P.copy()
         off_ = 0.0
         for _pass in range(
@@ -1646,9 +1646,7 @@ if tight:
         lift = float(tk.get('lift', 0.005))
         ins = (nl == k_) & (nd < cov_d)
         ins = (spread(ins, int(tk.get('grow', 6))) > 1e-3) & cov
-        if (
-            'neck_v' in tk
-        ):
+        if 'neck_v' in tk:
             zb_, sl_ = tk['neck_v']
             vcut = (P[:, 2] > zb_ + sl_ * np.abs(P[:, 0])) & (P[:, 1] < 0.02) & (P[:, 2] < zb_ + 0.25)
             ins &= ~vcut
@@ -1934,19 +1932,19 @@ hin_ = float(spec.get('hand_inflate', 0.0))
 hd_ = float(spec.get('hand_depth', 1.0))
 for o in (
     [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('hand_')]
-    if (hs_ != 1.0 or hin_ or hd_ != 1.0)
+    if (not math.isclose(hs_, 1.0) or hin_ or not math.isclose(hd_, 1.0))
     else []
 ):
     n_ = len(o.data.vertices)
     Q = np.zeros(n_ * 3)
     o.data.vertices.foreach_get('co', Q)
     Q = Q.reshape(-1, 3)
-    if hd_ != 1.0:
+    if not math.isclose(hd_, 1.0):
         c0 = Q.mean(0)
         U, S_, Vt = np.linalg.svd(Q - c0, full_matrices=False)
         nx_ = Vt[2]
         Q = Q + np.outer((Q - c0) @ nx_, nx_) * (hd_ - 1)
-    if hs_ != 1.0:
+    if not math.isclose(hs_, 1.0):
         c0 = Q.mean(0)
         U, S_, Vt = np.linalg.svd(Q - c0, full_matrices=False)
         ax0 = Vt[0]
@@ -2220,8 +2218,8 @@ if ts_ and tl_ is not None:
             R0 * (1 + (gr - 1) * np.clip((sv / cum[-1] - 0.1) / 0.75, 0, 1)) * (1 + (fl_ - 1) * u_)
         )
 
-    if (
-        fl_ != 1.0
+    if not math.isclose(
+        fl_, 1.0
     ):
         _l0, nI_, _i0, _dd0 = bvh_head.find_nearest(Vector(Cl[0]))
         nI_ = np.array(nI_)
@@ -2249,10 +2247,10 @@ if ts_ and tl_ is not None:
         rr_ = rad(sv) if not (k == len(A_) - 1 and tt[k] >= 1) else Rend
         newQ[i] = pr[k] + dv / n_d * rr_
     blend = (
-        np.ones((n_, 1)) if fl_ != 1.0 else np.clip(t_ / 0.08, 0, 1)[:, None]
+        np.ones((n_, 1)) if not math.isclose(fl_, 1.0) else np.clip(t_ / 0.08, 0, 1)[:, None]
     )
     Q = Q * (1 - blend) + newQ * blend
-    fil_ = float(ts_.get('fillet', 0.025)) if fl_ != 1.0 else 0.0
+    fil_ = float(ts_.get('fillet', 0.025)) if not math.isclose(fl_, 1.0) else 0.0
     for i in np.nonzero(t_ < (0.25 if fil_ else 0.15))[0]:
         loc, nrm, _, dd = bvh_head.find_nearest(Vector(Q[i]), fil_ or 0.015)
         if loc is None or (Vector(Q[i]) - loc).dot(nrm) <= 0:

@@ -197,7 +197,7 @@ def check(path, frames):
         return posed(body, world)[first], [(posed(q, world), q['T']) for q in worn]
 
     V, cloth = scene(worlds(g))
-    points = np.where(covered(V, T, cloth) & ~on_tail)[0]
+    points = np.nonzero(covered(V, T, cloth) & ~on_tail)[0]
     area, bad = point_areas(V, T), 0
     for clip in g.J['animations']:
         end = max(float(g.acc(s['input'])[-1, 0]) for s in clip['samplers'])
@@ -231,7 +231,7 @@ def self_test():
     hidden, bad = covered(skin, T, cloth), []
     if hidden.mean() < 0.95:
         bad.append(f'only {hidden.mean():.2f} of a covered ball reads as covered')
-    points, area = np.where(hidden)[0], point_areas(skin, T)
+    points, area = np.nonzero(hidden)[0], point_areas(skin, T)
     if through(skin, T, cloth, points).any():
         bad.append('skin shows at rest')
     size, _ = largest(through(skin + [0.05, 0, 0], T, cloth, points), T, area)

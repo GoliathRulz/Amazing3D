@@ -140,13 +140,11 @@ for side, sg in (('L', 1), ('R', -1)):
     J['hand.' + side] = [J['forearm.' + side][1], r3(wv)]
 for b in ('thigh', 'shin', 'tarsus', 'foot', 'upper_arm', 'forearm', 'hand'):
     for e in (0, 1):
-        m = round((J[b + '.L'][e][0] - J[b + '.R'][e][0]) / 2, 3)
-        J[b + '.L'][e][0] = m
-        J[b + '.R'][e][0] = -m
+        left, right = J[b + '.L'][e], J[b + '.R'][e]
+        m = round((left[0] - right[0]) / 2, 3)
+        left[0], right[0] = m, -m
         for k in (1, 2):
-            a_ = round((J[b + '.L'][e][k] + J[b + '.R'][e][k]) / 2, 3)
-            J[b + '.L'][e][k] = a_
-            J[b + '.R'][e][k] = a_
+            left[k] = right[k] = round((left[k] + right[k]) / 2, 3)
 back = V[(V[:, 2] > 0.12 * H) & (V[:, 2] < sh_z) & (np.abs(V[:, 0]) < 0.06 * H)]
 tt = back[np.argmax(back[:, 1])]
 tr = [0, J['pelvis'][0][1] + 0.08 * H, S['tail_root'] * H]

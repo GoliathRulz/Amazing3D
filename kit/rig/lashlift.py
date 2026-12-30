@@ -44,7 +44,7 @@ def main(argv):
     o = bpy.data.objects.get('lashes')
     if o is None or not o.data.shape_keys:
         print('lashlift: no lashes with shape keys in %s: nothing to lift' % argv[0])
-        return 0
+        return
     me = o.data
     base = np.empty(len(me.vertices) * 3)
     me.shape_keys.key_blocks[0].data.foreach_get('co', base)
@@ -62,8 +62,7 @@ def main(argv):
     print('lashlift: %d of %d strands lifted' % (int((roots > cut).sum()), len(ids)))
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_mainfile()
-    return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[sys.argv.index('--') + 1 :]))
+    main(sys.argv[sys.argv.index('--') + 1 :])

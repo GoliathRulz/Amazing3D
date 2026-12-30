@@ -1,6 +1,6 @@
 """tools/recipe.py - THE RECIPE RUNNER (L1047): one JSON recipe builds a character from its art views to its game file and
-scores it against the art, with no one at the keyboard (the owner 2026-12-09 20:41Z: "train Amazing3D on things like the
-outline fit and such ... so it can give it a solid attempt before reaching out"). Every step a person ran by hand for a
+scores it against the art, with no one at the keyboard.
+Every step a person ran by hand for a
 model (carve, head fitter, outline fit, side rounder, paint, spec script, creature, skeleton, export, layover, limbs) is a line
 in the recipe, so the next model of its kind starts from it and a self-run loop can try its settings without an agent.
 

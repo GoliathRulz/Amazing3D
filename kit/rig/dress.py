@@ -84,7 +84,7 @@ def wsum(W, n):
 
 hv = WB.get('head', np.zeros(len(PB))) > 0.5
 mid = hv & (np.abs(PB[:, 0]) < 0.006)
-nose_i = np.where(mid)[0][np.argmin(PB[mid, 1])]
+nose_i = np.nonzero(mid)[0][np.argmin(PB[mid, 1])]
 nz, ny = PB[nose_i, 2], PB[nose_i, 1]
 cm = (np.abs(PB[:, 0]) < 0.02) & (PB[:, 1] < ny + 0.035) & (PB[:, 2] < nz) & (PB[:, 2] > nz - 0.15)
 chin = float(PB[cm, 2].min())
@@ -413,7 +413,6 @@ def skin_piece(pc):
             if cc.get(
                 'within'
             ):
-
                 def _at(e):
                     return (
                         e.co

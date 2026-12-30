@@ -21,7 +21,8 @@ the face's own proportions (EYE_BACK and EYE_UP of the nose tip to chin height, 
 guess is kept and listed as estimated: give it a low weight. Measured on three hand-marked profiles (12-26): the outline
 points within 6% of the nose-to-chin distance on two of them; on the third, small and with thin lips, the lips were off
 by up to 11%. Each point is then held to the proportions of a face (SHARE): one further than SHARE_OFF from its share is
-listed under "off" and the tool exits 3, so a beard or hair that misleads the outline asks for hand marks instead of
+listed under "off", and so is 152 when nose tip to chin is outside HEAD_SHARE of crown to chin (a set squeezed whole
+keeps its shares, L1425); the tool exits 3, so a beard or hair that misleads the outline asks for hand marks instead of
 handing on wrong points. Exit 1 when the file is missing or no profile is found.
 
 Works with: tools/facefit.py (--side "pts"), tools/facetune.py (side_marks.json), tools/facelike.py (--side-marks).
@@ -46,15 +47,16 @@ STEP_END = 1.5
 STEP_FINER = (1.0, 0.75, 0.5)
 FOOT_BACK, FOOT_RUN, FOOT_SLOPE = 0.4, 4, 0.34
 MOUTH_BAND, MOUTH_DARK, MOUTH_REACH = 0.03, 0.82, 0.45
+HEAD_SHARE = (0.19, 0.5)
 EYE_BACK, EYE_UP = 0.62, 0.41
 
 
 def profile(a, facing):
     """Each row's front-most point (larger = further forward) and the rows that hold the figure."""
-    rows = np.where(a.any(1))[0]
+    rows = np.nonzero(a.any(1))[0]
     f = np.full(a.shape[0], -1e9)
     for y in rows:
-        xs = np.where(a[y])[0]
+        xs = np.nonzero(a[y])[0]
         f[y] = xs.max() if facing == 'right' else -xs.min()
     fs = f.copy()
     fs[rows] = uniform_filter1d(f[rows], 3)
@@ -136,6 +138,9 @@ def find_at(path, facing, step):
     D = pts['152'][1] - pts['4'][1]
     pts['152'] = foot(a, f[ym], ym, y1, facing, D)
     pts['off'] = [k for k, v in SHARE.items() if D <= 0 or abs((P[k] - yn) / D - v) > SHARE_OFF]
+    crown = pts['152'][1] - y0
+    if crown <= 0 or not HEAD_SHARE[0] <= D / crown <= HEAD_SHARE[1]:
+        pts['off'].append('152')
     back = EYE_BACK * D * (1 if facing == 'left' else -1)
     pts['33'] = [pts['4'][0] + back, pts['4'][1] - EYE_UP * D]
     return pts
