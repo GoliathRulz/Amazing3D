@@ -4,7 +4,7 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.40 (2026-12-29)
 
-- Rules from Character Rig Kit commit a706fd1: 1221 rules.
+- Rules from Character Rig Kit commit 56d9e5b: 1222 rules.
   - Make a person: the catchlight is found in the brightest 3% of the art's iris, so a pale iris keeps its glint
     (`irispaint.py`, L1413).
   - Make a person: the eye socket seen past the eyeball's outer corner is a wet pink, not a black sliver
@@ -17,6 +17,9 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
   - Make a person: the hair render keeps the clothes on, and the hair's colour is set from the side as well as the
     front, so the side's hair is no longer pushed past the art's colour (L1417).
   - Make a person: the hair is pictured from just above the crown down to the shoulders only, never the chest (L1418).
+  - Make a person: a face expression no longer pushes the chest out through the clothes (each face shape is the
+    smoothed body plus only its own movement, and the build stops if one moves skin it should not); rebuild any
+    person made with an earlier pack (L1419).
 
 ## 1.17.39 (2026-12-29)
 

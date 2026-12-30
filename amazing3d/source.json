@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "a706fd1",
+    "commit": "56d9e5b",
     "copied": "2026-12-30"
   },
   "rules": {
-    "kept": 1221,
+    "kept": 1222,
     "leftOut": 73,
     "checklistKept": 23
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "751ce41914bc0fd8c41fbbd8e8b947241bb1d28bba36c20cea4d3003b3fd93ac",
+    "rules": "cd1827b0857cd97ba4759b98b6a1c2747e6d13a4d60a52bdf2aaa7d9c96051de",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -90,7 +90,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "d60ab3dfa42d458c2ab94b031e1a65bdfc89ab39a47071304aa63ab4e550158a",
+    "rules.json": "56a31f28c53f69644865bb8301d9f5a61deff56eac2193fcca823636673ac5a1",
     "artaudit.mjs": "cec8ccb007a07c9558633aeec3d12a5aeb8dd3fff391219cad88dd1a534ed5a9",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -165,7 +165,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
-    "studio/rules.js": "29a4778e9c0c29478b106d1ec324ced1c12bbd529127cc10cc2dd36ea0f7e2b9",
-    "studio/kit-source.js": "1c52d700c338406adc0322d3b5696ec76981ca0ffde94cd8415c925f46534612"
+    "studio/rules.js": "f216e5bd70f35c1e67a00551b9ab5af5a7fb51b20b4e6fd7ec28305b0d56784f",
+    "studio/kit-source.js": "b94419552a0875db31577f8d9329d402c0489177d1ff22026f566071cade6f7e"
   }
 }
