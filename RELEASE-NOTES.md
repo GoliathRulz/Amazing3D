@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.48 (2026-12-30)
+
+- Rules from Character Rig Kit commit 246d28e: 1251 rules.
+  - Make a person: hair over the face is scored. The hair check adds `hair over face`, the share of the art's bare
+    face skin the model's hair covers, so a style with strands over the brow and eyes is no longer picked for hair
+    pulled back; the hair pick and the last check both use it (`hairlike.py`, `facemake.py`, L1437).
+
 ## 1.17.47 (2026-12-30)
 
 - Rules from Character Rig Kit commit c4aadc9: 1250 rules.
