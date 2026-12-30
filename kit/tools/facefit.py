@@ -105,6 +105,7 @@ OPPOSITE = [
     ('-compress', '-uncompress'),
 ]
 TIE = 0.0025
+FRONT_NEAR, FRONT_DEEP = 0.012, 0.012
 ROW_OFF = 0.12
 SIDE_PASSES = 2
 SMALL = 0.02
@@ -123,7 +124,8 @@ def face_targets(data):
 
 
 def tie_points(rest, verts, cam, marks):
-    """The body vertex under each render face point: the front-most one within TIE of it (the face looks along -y)."""
+    """The body vertex under each render face point: the front-most one within TIE of it, or else the nearest, only
+    ever on the front skin there (the face looks along -y)."""
     c, osc, res = cam['centre'], cam['ortho'], cam['res']
     kx = c[0] + (marks[:, 0] / res - 0.5) * osc
     kz = c[2] - (marks[:, 1] / res - 0.5) * osc
@@ -131,10 +133,13 @@ def tie_points(rest, verts, cam, marks):
     out = []
     for x, z in zip(kx, kz):
         d = np.hypot(rest[head, 0] - x, rest[head, 2] - z)
-        near = head[d < TIE]
-        if not len(near):
-            near = head[np.argsort(d)[:3]]
-        out.append(verts[near[np.argmin(rest[near, 1])]])
+        by = d < max(FRONT_NEAR, np.sort(d)[2] * 1.001)
+        front = by & (rest[head, 1] < rest[head[by], 1].min() + FRONT_DEEP)
+        near = head[front & (d < TIE)]
+        if len(near):
+            out.append(verts[near[np.argmin(rest[near, 1])]])
+        else:
+            out.append(verts[head[front][np.argmin(d[front])]])
     return np.array(out)
 
 

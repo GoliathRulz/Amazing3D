@@ -34,6 +34,10 @@ EYE_FORWARD = 0.0005
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, out, res, tag, yaw, sets = a[0], a[1], int(a[2]), a[3], float(a[4]), a[5]
 bpy.ops.wm.open_mainfile(filepath=blend)
+for pic in bpy.data.images:
+    if pic.source == 'FILE' and not pic.packed_file and pic.filepath:
+        if not os.path.exists(bpy.path.abspath(pic.filepath)):
+            sys.exit('tunerender: %s reads the picture %s, which is missing' % (blend, bpy.path.abspath(pic.filepath)))
 sc = bpy.context.scene
 J = json.load(
     open(os.path.join(os.path.dirname(blend), 'joints.json'))
