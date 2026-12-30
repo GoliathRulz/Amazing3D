@@ -3,6 +3,11 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.8 (2026-12-30)
+
+- **Credits travel with the app**: the desktop app now carries LICENSE and NOTICE beside its tools, so the credit a
+  CC-BY hairstyle needs (Elvaerwyn's hair02 pack) is in every install, not only in the repository.
+
 ## 1.11.7 (2026-12-30)
 
 Make a person can choose from 56 hairstyles instead of 10.

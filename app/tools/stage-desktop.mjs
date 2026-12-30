@@ -8,8 +8,9 @@
 //                                               refused (nothing can be signed for it), which is the safe failure
 //
 // bundle/: shell/ (the bar), amazing3d/, checks/ and kit/ (each file checked against the tree's SHA256SUMS),
-// model-tools/ (the checks, Rig it, Make the model and the hash-pinned package locks), keys/, VERSION.json and
-// components.json (the rules pack's parts plus every crates.io crate in Cargo.lock, for the security scan).
+// model-tools/ (the checks, Rig it, Make the model and the hash-pinned package locks), keys/, LICENSE and NOTICE
+// (the credits a downloaded CC-BY hairstyle needs shown), VERSION.json and components.json (the rules pack's parts
+// plus every crates.io crate in Cargo.lock, for the security scan).
 // Flow: read the versions, copy the bar, the checked rules files and the keys into bundle/, write VERSION.json and
 // components.json, then write tauri.stage.json.
 // Works with: lib.mjs, desktop/src-tauri/tauri.conf.json (the config the stage file extends), the app-check and
@@ -56,6 +57,7 @@ for (const f of walk(path.join(APP, 'shell'))) put('shell/' + f, fs.readFileSync
 for (const f of rulesFiles(['kit'])) put(f.path, f.data);
 for (const f of walk(path.join(APP, 'model-tools')))
   put('model-tools/' + f, fs.readFileSync(path.join(APP, 'model-tools', f)));
+for (const f of ['LICENSE', 'NOTICE']) put(f, fs.readFileSync(path.join(APP, '..', f)));
 put('keys/update.pub', pub);
 put('keys/rules.pub', fs.readFileSync(path.join(APP, 'keys', 'rules.pub')));
 put(
