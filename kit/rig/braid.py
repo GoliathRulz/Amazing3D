@@ -44,14 +44,18 @@ H_DEFAULT = 0.087
 BRAID_DEFAULT = {'tie': 0.44, 'length': 2.9, 'width': 0.47}
 CROSS = 3.0
 STRAND_ACROSS, STRAND_DEPTH = 0.42, 0.30
-SWING, LIFT = 0.30, 0.12
+SWING, LIFT = (
+    0.36,
+    0.12,
+)
 NARROW = 0.5
 GAP = 0.004
 KNOT_REACH = 0.04
 TAIL_BELOW = 0.02
 BAND_AT = 0.82
-BAND_LONG = 0.014
+BAND_LONG = 0.008
 TIE_UP = 2
+BAND_AIM = 6
 BAND_SIZE = 0.6
 TUFT_LOCKS, TUFT_SPREAD = 20, 0.12
 PULL_REACH = 0.07
@@ -64,13 +68,16 @@ LINE_SMOOTH = 12
 FALL = 0.5
 BRAID_MATERIAL = 'hair.braid'
 BAND_MATERIAL = 'hair.band'
-COLOUR_OPTS = ('--root', '--tip')
-OPAQUE = 3.0
+COLOUR_OPTS = ('--root', '--tip', '--band')
+GAP_SHADE = 0.6
 EMERGE = 1.2
 LOBE = (0.75, 0.25)
 SOFT = 6
-BAND_SHADE = 0.6
+BAND_SHADE = 0.4
+GATHER = 1.1
+TUFT_LEN = (0.7, 1.0)
 VOLUME = 0.12
+VOLUME_HOLD = 0.3
 VOLUME_FRONT = 0.6
 VOLUME_TIE = 0.6
 
@@ -78,7 +85,15 @@ VOLUME_TIE = 0.6
 def args():
     """The blends in and out, and the options."""
     a = sys.argv[sys.argv.index('--') + 1 :]
-    opt = {'--fit': None, '--tie': None, '--length': None, '--width': None, '--root': None, '--tip': None}
+    opt = {
+        '--fit': None,
+        '--tie': None,
+        '--length': None,
+        '--width': None,
+        '--root': None,
+        '--tip': None,
+        '--band': None,
+    }
     for k in opt:
         if k in a:
             v = a[a.index(k) + 1]
@@ -202,19 +217,24 @@ def pull_cap(hair, tree, old, tie):
     return moved
 
 
-def lift_cap(hair, tree, eye, h, tie):
-    """The cap lifted off the skull along the skin's normal (L1453): VOLUME h at the crown and back, fading in over
-    VOLUME_FRONT h behind the eye corners and over VOLUME_TIE h from the tie, every shape key moved too."""
+def lift_cap(hair, eye, h, tie):
+    """The cap lifted off the skull (L1453): VOLUME h at the crown and back, nothing for VOLUME_HOLD h behind the eye
+    corners, then fading in over VOLUME_FRONT h and over VOLUME_TIE h from the tie, every shape key moved too. It
+    lifts away from the cap's own middle, a direction that changes smoothly from point to point (L1455: lifted along
+    the nearest skin's normal, sheets that met above the ear and at the nape parted, like folded paper)."""
     mw, inv = hair.matrix_world, hair.matrix_world.to_3x3().inverted()
     keys = hair.data.shape_keys.key_blocks if hair.data.shape_keys else []
-    for v in hair.data.vertices:
-        p = np.array(mw @ v.co)
-        wf = np.clip((p[1] - eye[1]) / (VOLUME_FRONT * h), 0, 1)
+    P = np.array([mw @ v.co for v in hair.data.vertices])
+    top = P[P[:, 2] > tie[2]]
+    mid = (top.min(0) + top.max(0)) / 2
+    for v, p in zip(hair.data.vertices, P):
+        wf = np.clip((p[1] - eye[1] - VOLUME_HOLD * h) / (VOLUME_FRONT * h), 0, 1)
         wt = np.clip(np.linalg.norm(p - tie) / (VOLUME_TIE * h), 0, 1)
-        hit = tree.find_nearest(Vector(p))
-        if hit[0] is None or wf * wt == 0:
+        out = p - mid
+        if wf * wt == 0 or not out.any():
             continue
-        step = inv @ Vector(np.array(hit[1]) * VOLUME * h * float(wf * wf * (3 - 2 * wf) * wt * wt * (3 - 2 * wt)))
+        out /= np.linalg.norm(out)
+        step = inv @ Vector(out * VOLUME * h * float(wf * wf * (3 - 2 * wf) * wt * wt * (3 - 2 * wt)))
         v.co += step
         for k in keys:
             k.data[v.index].co += step
@@ -277,13 +297,14 @@ def frames(line):
 def strand_path(line, W, k):
     """Strand k's middle line, its half sizes across and in depth, and its frames: it swings across the braid and in
     and out over the middle, a third of a turn behind the strand before it, fat and flat enough to touch its
-    neighbours (L1451: thin round cords left see-through gaps)."""
+    neighbours (L1451: thin round cords left see-through gaps), and grows out of one bundle at the tie."""
     T, N, B = frames(line)
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
     t = np.cumsum(np.concatenate([[0.0], np.diff(s) * 2 * math.pi / (CROSS * W[1:])])) + 2 * math.pi * k / 3
-    P = line + B * (SWING * W * np.sin(t))[:, None] + N * (LIFT * W * np.sin(2 * t))[:, None]
-    lobe = LOBE[0] + LOBE[1] * np.cos(2 * t)
-    lobe *= np.clip(0.4 + 0.6 * s / (EMERGE * W[0]), 0, 1)
+    e = np.clip(s / (EMERGE * W[0]), 0, 1)
+    e = e * e * (3 - 2 * e)
+    P = line + (B * (SWING * W * np.sin(t))[:, None] + N * (LIFT * W * np.sin(2 * t))[:, None]) * e[:, None]
+    lobe = (LOBE[0] - LOBE[1] * np.cos(2 * t)) * e + GATHER * (1 - e)
     return P, (STRAND_ACROSS * W * lobe, STRAND_DEPTH * W * lobe), (T, N, B)
 
 
@@ -307,27 +328,34 @@ def tube(P, size, axes, v_span=(1.0, 0.0)):
 
 
 def band(line, W, at):
-    """A band round the braid at point index at: a short fat ring just wider than the strands."""
+    """A band round the braid at point index at: a thin round ring gripping the strands, square to the braid's
+    run over BAND_AIM points (L1455: square to its own two points, the tie's band stood out from the nape)."""
     n = max(2, int(BAND_LONG / STEP) + 1)
-    seg = line[at : at + n] if len(line[at : at + n]) >= 2 else line[-2:]
+    at = min(at, len(line) - BAND_AIM)
+    seg = line[at : at + n]
+    axes = [a[:n] for a in frames(np.linspace(line[at], line[at + BAND_AIM - 1], BAND_AIM))]
     r = np.full(len(seg), BAND_SIZE * (SWING + STRAND_ACROSS) * W[min(at, len(W) - 1)])
-    return tube(seg, (r, r * (STRAND_DEPTH + LIFT) / (SWING + STRAND_ACROSS)), frames(seg))
+    return tube(seg, (r, r), axes)
 
 
 def tuft(line, W, at, rng):
-    """The loose tuft below the end band: thin locks fanning a little from the line, tapering to points."""
+    """The loose tuft below the end band: locks that bulge out from the line and taper together to a point, each
+    its own length (L1455: fanned locks all ending at once read as a square-cut brush)."""
     seg = line[at:]
     if len(seg) < 3:
         return []
     T, N, B = frames(seg)
     w0 = W[min(at, len(W) - 1)]
-    grow = np.linspace(0, 1, len(seg))[:, None]
-    r = np.linspace(0.2, 0.03, len(seg)) * w0
+    x = np.linspace(0, 1, len(seg))
+    swell = np.sin(math.pi * (0.25 + 0.75 * x))
+    r = (0.03 + 0.17 * swell) * w0
     locks = []
     for _ in range(TUFT_LOCKS):
         a, spread = rng.uniform(0, 2 * math.pi), rng.uniform(0.2, 1.0) * TUFT_SPREAD
         off = (math.cos(a) * B + math.sin(a) * N) * 0.3 * w0
-        locks.append(tube(seg + off * (1 + grow * spread * 4), (r, r), (T, N, B), (0.55, 0.0)))
+        n = max(3, int(len(seg) * rng.uniform(*TUFT_LEN)))
+        path = seg[:n] + off[:n] * (swell[:n, None] * (1 + spread * 4))
+        locks.append(tube(path, (r[:n], r[:n]), (T[:n], N[:n], B[:n]), (0.55, 0.0)))
     return locks
 
 
@@ -347,21 +375,29 @@ def hair_colours(hair):
 
 
 def thicken(path):
-    """The strand picture made near solid (OPAQUE of its strands' alpha: a plaited strand is packed tight, and a
-    tube of loose strands showed the far side through) and its colour softened across the strands (SOFT)."""
+    """The strand picture made solid (L1455: a plaited strand is packed tight, and see-through gaps between its hairs
+    read as a bundle of wires): the hairs' colour softened across them (SOFT) and the gaps painted GAP_SHADE of each
+    row's own colour, so the hair lines are light and dark paint only."""
     from PIL import Image
 
     from PIL import ImageFilter
 
-    pic = Image.open(path)
-    soft = pic.filter(ImageFilter.BoxBlur(SOFT)) if SOFT else pic
-    im = np.asarray(soft).astype(np.float32)
-    im[..., 3] = np.clip(np.asarray(pic).astype(np.float32)[..., 3] * OPAQUE, 0, 255)
-    Image.fromarray(im.astype(np.uint8), 'RGBA').save(path)
+    pic = np.asarray(Image.open(path).convert('RGBA')).astype(np.float32) / 255
+    a = pic[..., 3:]
+    lay = np.concatenate([pic[..., :3] * a, a], -1)
+    if SOFT:
+        lay = np.asarray(Image.fromarray((lay * 255).astype(np.uint8), 'RGBA').filter(ImageFilter.BoxBlur(SOFT)))
+        lay = lay.astype(np.float32) / 255
+    cover = lay[..., 3:]
+    hairs = lay[..., :3] / np.maximum(cover, 1e-3)
+    row = lay[..., :3].sum(1) / np.maximum(cover.sum(1), 1e-3)
+    rgb = hairs * cover + row[:, None, :] * GAP_SHADE * (1 - cover)
+    out = np.concatenate([rgb, np.ones_like(cover)], -1)
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), 'RGBA').save(path)
 
 
-def image_material(name, path):
-    """A material reading its colour and alpha from one packed picture."""
+def image_material(name, path, solid=False):
+    """A material reading its colour, and unless solid its alpha, from one packed picture."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -370,15 +406,18 @@ def image_material(name, path):
     tex.image = bpy.data.images.load(path)
     tex.image.pack()
     nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    if solid:
+        return mat
     nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
     if hasattr(mat, 'surface_render_method'):
         mat.surface_render_method = 'DITHERED'
     return mat
 
 
-def braid_materials(hair, out, art=None):
+def braid_materials(hair, out, art=None, band_rgb=None):
     """The strands' material (strands in the hair's colours, or the art's own from the tie to the tip, L1453: the
-    art's braid fades from mauve at the tie to pink at the tip) and the bands' (a plain tie in the root colour)."""
+    art's braid fades from mauve at the tie to pink at the tip) and the bands' (a plain tie: band_rgb, 0 to 255, or
+    BAND_SHADE of the root colour)."""
     root, tip, shine = hair_colours(hair)
     if art:
         root, tip = art
@@ -388,14 +427,14 @@ def braid_materials(hair, out, art=None):
     tie = bpy.data.materials.new(BAND_MATERIAL)
     tie.use_nodes = True
     tie.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = [
-        (c / 255 * BAND_SHADE) ** 2.2 for c in root
+        (c / 255) ** 2.2 for c in (band_rgb or [c * BAND_SHADE for c in root])
     ] + [1]
-    return image_material(BRAID_MATERIAL, path), tie
+    return image_material(BRAID_MATERIAL, path, solid=True), tie
 
 
 def braid_mesh(pieces, hair, made):
     """The strands, bands and tuft as one mesh, each face with its piece's material slot; made is the out blend's
-    path (the strand picture is written beside it) and the art's root and tip colours, or None."""
+    path (the strand picture is written beside it), the art's root and tip colours or None, and the band colour or None."""
     V, F, UV, M = [], [], [], []
     for (pv, pf, pu), slot in pieces:
         o = len(V)
@@ -440,14 +479,17 @@ def join(hair, ob):
     bpy.ops.object.join()
 
 
-def plait(line, width):
+def plait(line, width, snug=None):
     """The braid's pieces down its line, each with its material slot (0 strands, 1 bands): three strands narrowing to
-    the end band, a band at the tie and one at the end, and the tuft below."""
+    the end band, a band at the tie and one at the end, and the tuft below. snug, the body's tree and how far the
+    line keeps off it, lays the tie's band on the head (L1455: reaching straight up, it stood off it at the side)."""
     end = max(2, int(len(line) * BAND_AT))
     W = np.concatenate([width * (1 - (1 - NARROW) * np.linspace(0, 1, end)), np.full(len(line) - end, width * NARROW)])
     pieces = [(tube(*strand_path(line[: end + 1], W[: end + 1], k)), 0) for k in range(3)]
     up = line[0] + (line[0] - line[1]) * np.arange(TIE_UP, 0, -1)[:, None]
-    pieces += [(band(np.vstack([up, line]), np.concatenate([np.full(TIE_UP, W[0]), W]), 0), 1)]
+    if snug:
+        up = np.array([hug(snug[0], p, snug[1]) for p in up])
+    pieces += [(band(np.vstack([up, line]), np.concatenate([np.full(TIE_UP, W[0]), W]), TIE_UP), 1)]
     pieces += [(band(line, W, end - 1), 1)]
     return pieces + [(lock, 0) for lock in tuft(line, W, end, np.random.default_rng(5))]
 
@@ -464,15 +506,16 @@ def main():
     eye, h, fitted = face_scale(body, opt['--fit'], old)
     size = {k: (opt['--' + k] if opt['--' + k] is not None else v) * h for k, v in BRAID_DEFAULT.items()}
     tree = body_tree(body)
-    tie = new_tie(tree, old, eye[2] - size['tie'], size['width'] * STRAND_DEPTH + GAP)
+    keep = size['width'] * (STRAND_DEPTH + LIFT) + GAP
+    tie = new_tie(tree, old, eye[2] - size['tie'], keep)
     drop_tail(hair, tail)
     moved = pull_cap(hair, tree, old, tie)
     if fitted:
-        lift_cap(hair, tree, eye, h, tie)
+        lift_cap(hair, eye, h, tie)
     even_cap(hair)
-    line = braid_line(tree, tie, size['length'], size['width'] * (STRAND_DEPTH + LIFT) + GAP)
+    line = braid_line(tree, tie, size['length'], keep)
     art = (opt['--root'], opt['--tip']) if opt['--root'] and opt['--tip'] else None
-    join(hair, braid_object(plait(line, size['width']), hair, arm, (out, art)))
+    join(hair, braid_object(plait(line, size['width'], (tree, keep)), hair, arm, (out, art, opt['--band'])))
     print(
         'braid: tie %.3f m below the eye line (h %.3f), %.3f m long, %.3f m wide, %d cap points pulled'
         % (eye[2] - tie[2], h, size['length'], size['width'], moved)
