@@ -8,7 +8,9 @@
 # Works with: person.rs (runs it with the model tools' Python), personsetup.py (where the person tools are),
 # shapesteps.py (progress, Stop and running a program), kit/tools/facemake.py and kit/tools/persontiers.py.
 # Usage: autoperson.py <kit folder> <person tools folder> <art folder> <woman|man> <age> <level> <left|right> <out>
-# The art folder holds face.png (the face from the front) and side.png (the head from the side, facing left or right).
+# The art folder holds face.png (the face from the front) and side.png (the head from the side, facing left or right),
+# and may hold quarter-left.png and quarter-right.png (the face turned a little either way) and side-other.png (the head
+# from its other side): the face is held to each one given, and tuned against the three-quarter views.
 # Writes person.glb, person.pc.glb, person.phone.glb, compare.png (the art, the model and where they differ) and
 # report.json in out. The last line printed is what the person reads.
 # Exit 0 made, 3 not made: short of the level, a picture it cannot read, or stopped; 1 anything else.
@@ -19,8 +21,8 @@ import os
 import shutil
 import sys
 
-from PIL import Image
 from personsetup import where
+from PIL import Image
 from shapesteps import leave, run, say
 
 # The height both pictures are brought to on the sheet, in pixels.
@@ -44,9 +46,14 @@ STEP_WORDS = {
     'tune': 'Tuning the face: the longest part',
     'gaze': 'Turning the eyes to look where the pictures do',
     'tone': 'Matching the skin and lash colour',
+    'hair': 'Picking the hairstyle and matching its colour',
     'gate': 'Checking the face against your level',
 }
 
+
+# The pictures a person may add: three-quarter views (facemake.py "quarters") and the other profile ("sides").
+QUARTERS = ('quarter-left.png', 'quarter-right.png')
+OTHER_SIDE = 'side-other.png'
 
 SHEET_KIND = 'clear'  # how the sheet is laid: a face made on the older black sheet is made again
 
@@ -75,7 +82,8 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
     """Writes the base spec and the person file facemake.py reads, and returns the person file's path."""
     have = where(tools)
     base = 'base-%s-human.json' % ('female' if gender == 'woman' else 'male')
-    spec = json.load(open(os.path.join(kit, 'specs', base)))
+    with open(os.path.join(kit, 'specs', base), encoding='utf-8') as f:
+        spec = json.load(f)
     spec.update(data=have['data'], packs=have['packs'], gender=0.0 if gender == 'woman' else 1.0, age=age)
     spec['hair_style'] = {'pack': 'makehuman_system_assets_cc0.zip', 'style': 'auto', 'colour': 'auto'}
     with open(os.path.join(work, 'spec.json'), 'w', encoding='utf-8') as f:
@@ -93,10 +101,34 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
         'level': level,
         'learn': os.path.join(tools, 'learned-faces.jsonl'),
     }
+    person.update(more_views(art, facing))
     path = os.path.join(work, 'person.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(person, f, indent=1)
     return path
+
+
+def read(path):
+    """One text file's words."""
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def sha(path):
+    """One file's SHA-256, as hex."""
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def more_views(art, facing):
+    """The added pictures in the person file: each three-quarter view, and the other profile facing the other way."""
+    more = {}
+    quarters = [os.path.join(art, n) for n in QUARTERS if os.path.isfile(os.path.join(art, n))]
+    if quarters:
+        more['quarters'] = [{'art': p} for p in quarters]
+    if os.path.isfile(os.path.join(art, OTHER_SIDE)):
+        more['sides'] = [{'art': os.path.join(art, OTHER_SIDE), 'facing': 'left' if facing == 'right' else 'right'}]
+    return more
 
 
 def where_now(said):
@@ -114,24 +146,25 @@ def main():
     if gender not in ('woman', 'man') or level not in LEVELS or facing not in ('left', 'right'):
         leave('Pick woman or man, a fit level, and which way the side view faces.')
     if not AGES[0] <= age <= AGES[1]:
-        leave('The age is %d to %d.' % AGES)
+        leave('The age is {} to {}.'.format(*AGES))
     work = os.path.join(tools, 'work')
     os.makedirs(work, exist_ok=True)
     os.makedirs(out, exist_ok=True)
-    pics = [os.path.join(art, n) for n in ('face.png', 'side.png')]
+    pics = [os.path.join(art, n) for n in ('face.png', 'side.png', *QUARTERS, OTHER_SIDE)]
     # the pictures are named by what is in them: the page writes both again on every Make, so a time would always
     # differ and throw the finished tuning away
-    pics = [hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.isfile(p)]
+    # an added picture, or one taken away, starts a new face: the tune is held to every picture given
+    pics = [os.path.basename(p) + sha(p) for p in pics if os.path.isfile(p)]
     # a new rules pack can find other marks and scores, so its tools are part of what was asked
     made = sorted(glob.glob(os.path.join(kit, 'tools', '*.py')))
-    rules = hashlib.sha256(b''.join(open(p, 'rb').read() for p in made)).hexdigest()
+    rules = hashlib.sha256(''.join(sha(p) for p in made).encode()).hexdigest()
     asked = json.dumps([gender, age, level, facing] + pics + [rules, SHEET_KIND])
     mark = os.path.join(work, 'asked.json')
-    if not (os.path.isfile(mark) and open(mark).read() == asked):
+    if not (os.path.isfile(mark) and read(mark) == asked):
         # other pictures or choices start a new face; the same ones go on from where the last Make stopped
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
-        with open(mark, 'w') as f:
+        with open(mark, 'w', encoding='utf-8') as f:
             f.write(asked)
     person = person_file(kit, tools, art, work, gender, age, level, facing)
     # only a face that was built and painted goes on from the tune: a run that stopped earlier writes its report too,
@@ -150,15 +183,15 @@ def main():
     face = os.path.join(work, 'face')
     rep = {}
     if os.path.isfile(os.path.join(face, 'report.json')):
-        rep = json.load(open(os.path.join(face, 'report.json')))
+        rep = json.loads(read(os.path.join(face, 'report.json')))
         shutil.copyfile(os.path.join(face, 'report.json'), os.path.join(out, 'report.json'))
     look = os.path.join(face, 'front', 'facelike', 'facelike-front.png')
     if os.path.isfile(look):
         shutil.copyfile(look, os.path.join(out, 'compare.png'))
     if code == 3 and 'front' in rep:
         leave(
-            'The face is short of the %s level (worst part %.2f, side %.2f against %.2f). Make again goes on tuning.'
-            % (level, rep['front'], rep['side'], rep['bars']['front'])
+            f'The face is short of the {level} level (worst part {rep["front"]:.2f}, side {rep["side"]:.2f} against '
+            f'{rep["bars"]["front"]:.2f}). Make again goes on tuning.'
         )
     if code != 0:
         owed = (rep.get('owed') or [said.strip().splitlines()[-1] if said.strip() else 'no reason given'])[-1]
@@ -166,14 +199,14 @@ def main():
     say(tools, 'Making the Original, PC and Phone versions')
     blend = next(
         os.path.join(face, d, 'painted.blend')
-        for d in ('toned', 'gazed', 'build')
+        for d in ('haired', 'toned', 'gazed', 'build')  # the newest: the hair step's head carries the hair picked
         if os.path.isfile(os.path.join(face, d, 'painted.blend'))
     )
     cmd = [sys.executable, os.path.join(kit, 'tools', 'persontiers.py'), blend, os.path.join(face, 'tune', 'best.json')]
     code, said = run(tools, cmd + [out, '--name', 'person'], MOST_SECONDS)
     if code != 0:
         leave('The three versions could not be made: ' + (said.strip().splitlines() or ['no reason given'])[-1])
-    print('Made: the face passed the %s level (worst part %.2f, side %.2f).' % (level, rep['front'], rep['side']))
+    print(f'Made: the face passed the {level} level (worst part {rep["front"]:.2f}, side {rep["side"]:.2f}).')
 
 
 if __name__ == '__main__':

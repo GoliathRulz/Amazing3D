@@ -1,6 +1,7 @@
 // app/shell/person.js - Make a person in the Models window (desktop app): set up the person tools, send a face
-// picture and a side picture with who the person is and the fit level, follow the long run, and put the three
-// versions made in the Original, PC and Phone boxes. The web edition does not have it.
+// picture and a side picture (and, if given, three-quarter views and the other side) with who the person is and the
+// fit level, follow the long run, and put the three versions made in the Original, PC and Phone boxes. The web
+// edition does not have it.
 // Flow: the section shows when the model tools are ready (as Rig it does) and asks person_status; Set up runs
 // person_setup; Make the person sends both pictures (person_art) and runs person_make while person_progress is asked
 // every few seconds; a person made is shown beside the art, and Use the person fills the three boxes.
@@ -13,6 +14,9 @@
   const $ = (id) => document.getElementById(id);
   // The two pictures a person is made from, by their box on the page.
   const VIEWS = ['face', 'side'];
+  // The pictures a person may add, each with the name its notes use: the face turned a little either way, and the
+  // head from its other side.
+  const MORE_VIEWS = { 'quarter-left': 'first turned', 'quarter-right': 'second turned', 'side-other': 'other side' };
   // The largest picture taken, in bytes.
   const MOST_ART = 30 * 1024 * 1024;
   // How often a running job is asked how far it is, in milliseconds.
@@ -107,6 +111,13 @@
       if (f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
       // a flat background is cleared first (ground.js), as the side view is read from its outline
       const bytes = await window.A3DGround.read(f, v === 'face' ? 'front' : 'side', notes);
+      await tauri.invoke('person_art', bytes, { headers: { 'a3d-view': v } });
+    }
+    for (const [v, said] of Object.entries(MORE_VIEWS)) {
+      const f = $('pp-' + v).files[0];
+      if (f && f.size > MOST_ART) throw new Error(f.name + ' is over 30 MB');
+      // no picture in a box takes away the one kept from before, so the face is held only to the ones given now
+      const bytes = f ? await window.A3DGround.read(f, said, notes) : new Uint8Array(0);
       await tauri.invoke('person_art', bytes, { headers: { 'a3d-view': v } });
     }
     $('pp-said').textContent =

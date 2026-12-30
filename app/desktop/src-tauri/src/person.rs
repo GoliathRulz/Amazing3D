@@ -19,6 +19,9 @@ use std::path::PathBuf;
 
 /// The pictures a person is made from: the face from the front, and the head from the side.
 pub const VIEWS: [&str; 2] = ["face", "side"];
+/// The pictures a person may add: the face turned a little to the left and to the right (three-quarter views), and
+/// the head from its other side. The face is held to each one given (rules 1.17.45 and later).
+pub const MORE_VIEWS: [&str; 3] = ["quarter-left", "quarter-right", "side-other"];
 /// The files Make a person leaves for the page: the three versions and the picture comparing the face with the art.
 pub const FILES: [&str; 4] = ["person.glb", "person.pc.glb", "person.phone.glb", "compare.png"];
 /// What the rules pack must hold for a person to be made: the face route, the three versions, the base bodies, the
@@ -119,6 +122,7 @@ impl Person {
     pub fn status(&self) -> Value {
         let art: Vec<&str> = VIEWS
             .iter()
+            .chain(MORE_VIEWS.iter())
             .copied()
             .filter(|v| self.dir.join("art").join(format!("{v}.png")).is_file())
             .collect();
@@ -175,13 +179,21 @@ impl Person {
         Ok(self.status())
     }
 
-    /// Keeps one picture for the next person: the face from the front, or the head from the side.
+    /// Keeps one picture for the next person: the face from the front, the head from the side, or one of the
+    /// pictures a person may add. No bytes for one of those takes it away, so the next person is not held to it.
     pub fn put_art(&self, view: &str, png: &[u8]) -> Result<(), String> {
-        if !VIEWS.contains(&view) {
-            return Err("a picture is the face or the side".into());
+        let more = MORE_VIEWS.contains(&view);
+        if !VIEWS.contains(&view) && !more {
+            return Err("a picture is the face, the side, a three-quarter view or the other side".into());
+        }
+        let art = self.dir.join("art");
+        if more && png.is_empty() {
+            return match std::fs::remove_file(art.join(format!("{view}.png"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            };
         }
         check_png(png)?;
-        let art = self.dir.join("art");
         std::fs::create_dir_all(&art).map_err(|e| e.to_string())?;
         write_whole(&art.join(format!("{view}.png")), png)
     }
@@ -296,6 +308,12 @@ mod tests {
             assert!(p.put_art(view, &png).is_err());
         }
         assert!(p.put_art("side", b"not a picture").is_err());
+        assert_eq!(p.status()["art"], json!(["face"]));
+        p.put_art("quarter-left", &png).unwrap();
+        assert_eq!(p.status()["art"], json!(["face", "quarter-left"]));
+        p.put_art("quarter-left", b"").unwrap();
+        p.put_art("side-other", b"").unwrap();
+        assert!(p.put_art("face", b"").is_err(), "the face picture is never taken away");
         assert_eq!(p.status()["art"], json!(["face"]));
         std::fs::create_dir_all(p.dir.join("out")).unwrap();
         std::fs::write(p.dir.join("out/person.glb"), b"glb").unwrap();
