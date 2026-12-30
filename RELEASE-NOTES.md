@@ -4,7 +4,7 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.40 (2026-12-29)
 
-- Rules from Character Rig Kit commit fc1b356: 1221 rules.
+- Rules from Character Rig Kit commit 67c8a53: 1222 rules.
   - Make a person: the catchlight is found in the brightest 3% of the art's iris, so a pale iris keeps its glint
     (`irispaint.py`, L1413).
   - Make a person: the eye socket seen past the eyeball's outer corner is a wet pink, not a black sliver
@@ -14,6 +14,8 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
     unlike the art's now fails the gate.
   - Make a person: the hair render is framed wide enough for a tail, colourless blotches are scored (grey patches),
     and a new hair step brings the hair to the art's colour before the gate (`hairtone.py`, L1416).
+  - Make a person: the hair render keeps the clothes on, and the hair's colour is set from the side as well as the
+    front, so the side's hair is no longer pushed past the art's colour (L1417).
 
 ## 1.17.39 (2026-12-29)
 

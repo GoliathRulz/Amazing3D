@@ -93,7 +93,7 @@ cam = bpy.data.objects.new('c', cd)
 sc.collection.objects.link(cam)
 sc.camera = cam
 for o in sc.objects:
-    if o.name.startswith('part_') or (o.name == 'hair' and not os.environ.get('HAIR')):
+    if not os.environ.get('HAIR') and (o.name.startswith('part_') or o.name == 'hair'):
         o.hide_render = True
 PZ = json.load(open(os.environ['POSE'])) if os.environ.get('POSE') else {}
 r = math.radians(yaw)

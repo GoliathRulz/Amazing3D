@@ -3,10 +3,12 @@ channel, by the art hair's median over the render hair's (tools/hairlike.py meas
 on). A copper head of hair rendered brown (colour 0.60): the spec's colour is the art's, but the strands' own shade and
 the light take it darker. Run inside Blender's Python (bpy).
 
-    python3 rig/hairtone.py -- <painted.blend> <hair.json> <out.blend>
+    python3 rig/hairtone.py -- <painted.blend> <hair.json> <out.blend> [<more.json> ...]
 
-hair.json is tools/hairlike.py's answer, with "colour_art" and "colour_render" (sRGB medians). Flow: the gain per
-channel is their ratio within GAIN; every TEX_IMAGE picture of the "hair" material is multiplied by it (clipped to 1,
+hair.json is tools/hairlike.py's answer, with "colour_art" and "colour_render" (sRGB medians); each more.json the
+same two medians from another view (facemake's side). Flow: the gain per channel is their ratio within GAIN, and
+with several views the one nearest 1, or 1 where the views disagree on the way (L1417: a gain from the front alone
+took the side's copper to tomato red, the front's cap being seen edge on and darker); every TEX_IMAGE picture of the "hair" material is multiplied by it (clipped to 1,
 its alpha kept) and packed in; the blend is saved as out.blend. A blend with no hair material is saved unchanged.
 
 Works with: tools/hairlike.py, tools/facemake.py (the hair step), rig/human.py (builds the hair).
@@ -21,9 +23,8 @@ import numpy as np
 GAIN = (0.5, 2.5)
 
 a = sys.argv[sys.argv.index('--') + 1 :]
-blend, measure, out = a[:3]
+blend, measure, out, more = a[0], a[1], a[2], a[3:]
 bpy.ops.wm.open_mainfile(filepath=blend)
-m = json.load(open(measure))
 
 
 def lin(c):
@@ -38,8 +39,16 @@ def srgb(c):
     return np.where(c > 0.0031308, 1.055 * c ** (1 / 2.4) - 0.055, 12.92 * c)
 
 
-art, ren = np.asarray(m['colour_art']) / 255, np.asarray(m['colour_render']) / 255
-gain = np.clip(lin(art) / np.maximum(lin(ren), 1e-4), *GAIN)
+def view_gain(f):
+    """One view's gain per channel, in linear light as the renderer adds it, within GAIN."""
+    m = json.load(open(f))
+    art, ren = np.asarray(m['colour_art']) / 255, np.asarray(m['colour_render']) / 255
+    return np.clip(lin(art) / np.maximum(lin(ren), 1e-4), *GAIN)
+
+
+logs = np.log([view_gain(f) for f in [measure] + more])
+same = (np.all(logs > 0, 0) | np.all(logs < 0, 0)).astype(float)
+gain = np.exp(same * np.take_along_axis(logs, np.abs(logs).argmin(0)[None], 0)[0])
 done = 0
 for mat in bpy.data.materials:
     if mat.name.split('.')[0] != 'hair' or not mat.node_tree:
