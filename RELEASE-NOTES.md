@@ -2,6 +2,18 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.53 (2026-12-30)
+
+- Rules from Character Rig Kit commit 7e6ba9b: 1267 rules.
+  - Make a person: the hair finder sees any hair colour. It reads the figure again on grey and grows the hair by
+    colour from what it is sure of; one face's purple hair had been read as 4% hair where about half was (L1452).
+  - Make a person: the braid is round and full, with fat teardrop strands growing out of the tie's band, the cap
+    lifted off the skull at the crown and back and its blotches evened, and the art's own colours from tie to tip
+    (L1453).
+  - Make a person: the art's own cut-out is the side's figure. The segmenter had taken a block of cleared ground under
+    one face's chin as body, and her throat scored 0 (L1454). A person made before this update needs her steps run
+    again from the start, so her masks and side are cut again.
+
 ## 1.17.52 (2026-12-30)
 
 - Rules from Character Rig Kit commit a6e9bfa: 1264 rules.

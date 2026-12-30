@@ -161,6 +161,33 @@ def side_box(pts, size, facing):
     return tune, fit
 
 
+BG_EVEN, BG_NEAR, BG_PIECE = 12.0, 30.0, 0.02
+
+
+def figure(art, box, cat):
+    """The figure in art's box, as a bool mask (L1454): the picture's own cut-out where it has one (an alpha
+    channel with clear pixels), else the segmenter's not-background (cat != 0) less the picture's plain ground
+    colour, keeping only the figure's main pieces. The segmenter alone took 142,075 pixels of one art's cleared
+    ground under her chin as body, and her throat read 0."""
+    from scipy.ndimage import label
+
+    crop = Image.open(art).crop(box)
+    if 'A' in crop.getbands():
+        alpha = np.asarray(crop.getchannel('A'))
+        if alpha.min() < 128:
+            return alpha > 127
+    rgb = np.asarray(crop.convert('RGB')).astype(float)
+    keep = cat != 0
+    edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    if edge.std(0).max() < BG_EVEN:
+        keep &= np.linalg.norm(rgb - np.median(edge, 0), axis=-1) > BG_NEAR
+    parts, n = label(keep)
+    if n > 1:
+        size = np.bincount(parts.ravel())[1:]
+        keep = np.isin(parts, 1 + np.nonzero(size >= BG_PIECE * size.max())[0])
+    return keep
+
+
 def step_marks(P, w):
     """The art's front face points and its hair masks, front and side."""
     box = ['--box', ','.join(str(int(v)) for v in P['front']['box'])] if P['front'].get('box') else []
@@ -184,8 +211,8 @@ def step_marks(P, w):
     h = np.squeeze(S['hair']) > 0.25
     Image.fromarray((h * 255).astype(np.uint8)).save(w(SIDE_HAIR))
     im = np.asarray(Image.open(w(SIDE_CROP)))
-    keep = (np.squeeze(S['cat']) != 0).astype(np.uint8) * 255
-    Image.fromarray(np.dstack([im, keep])).save(w(SIDE_FILE))
+    keep = figure(P['front']['art'], (x0, y0, x1, y1), np.squeeze(S['cat']))
+    Image.fromarray(np.dstack([im, keep.astype(np.uint8) * 255])).save(w(SIDE_FILE))
 
 
 def lash_style(art, marks):
@@ -606,8 +633,8 @@ def profile_cut(P, d, sd):
     S = np.load(seg)
     hair, side, marks = os.path.join(d, 'hair.png'), os.path.join(d, 'side.png'), os.path.join(d, 'marks.json')
     Image.fromarray(((np.squeeze(S['hair']) > 0.25) * 255).astype(np.uint8)).save(hair)
-    keep = (np.squeeze(S['cat']) != 0).astype(np.uint8) * 255
-    Image.fromarray(np.dstack([np.asarray(Image.open(crop)), keep])).save(side)
+    keep = figure(sd['art'], (x0, y0, x1, y1), np.squeeze(S['cat']))
+    Image.fromarray(np.dstack([np.asarray(Image.open(crop)), keep.astype(np.uint8) * 255])).save(side)
     if sd.get('marks'):
         shutil.copy(sd['marks'], marks)
         return side, marks, hair
@@ -851,6 +878,8 @@ def score_style(P, w, d, on, st):
 
 BRAID_TIE, BRAID_WIDE, BRAID_LONG = 0.44, 0.47, 2.9
 BRAID_LENGTHS = (1.5, 4.5)
+BRAID_FOOT = 0.015
+BRAID_ROWS, BRAID_PIXELS = 0.25, 200
 
 
 def braid_size(w):
@@ -861,9 +890,31 @@ def braid_size(w):
     rows = np.nonzero(mask.any(1))[0]
     h = max(1.0, pts['152'][1] - pts['33'][1])
     long_ = BRAID_LONG
-    if len(rows) and rows.max() < mask.shape[0] - 2:
+    if len(rows) and rows.max() < mask.shape[0] * (1 - BRAID_FOOT):
         long_ = float(np.clip((rows.max() - pts['33'][1]) / h - BRAID_TIE, *BRAID_LENGTHS))
-    return ['--tie', '%.3f' % BRAID_TIE, '--length', '%.3f' % long_, '--width', '%.3f' % BRAID_WIDE]
+    out = ['--tie', '%.3f' % BRAID_TIE, '--length', '%.3f' % long_, '--width', '%.3f' % BRAID_WIDE]
+    return out + braid_colours(w, mask, pts['33'][1] + (BRAID_TIE + 0.4) * h, rows)
+
+
+def braid_colours(w, mask, top, rows):
+    """The art braid's colour near its tie (from top, BRAID_ROWS high) and at its tip (its lowest BRAID_ROWS of hair
+    rows), the medians of the art's side picture under its hair mask (L1453: a braid fading from mauve to pink came
+    out one dark mauve); none when either part has too few hair pixels."""
+    art = np.asarray(Image.open(w(SIDE_CROP)).convert('RGB'))
+    if art.shape[:2] != mask.shape or not len(rows):
+        return []
+    y = np.arange(mask.shape[0])[:, None]
+    span = max(1.0, BRAID_ROWS * (rows.max() - top))
+    near = mask & (y >= top) & (y < top + span)
+    tip = mask & (y >= rows.max() - span)
+    if near.sum() < BRAID_PIXELS or tip.sum() < BRAID_PIXELS:
+        return []
+    return ['--root', median_rgb(art, near), '--tip', median_rgb(art, tip)]
+
+
+def median_rgb(art, mask):
+    """The median colour of art's pixels under mask, as r,g,b."""
+    return ','.join('%d' % c for c in np.median(art[mask], 0))
 
 
 def plait(P, w, d, on, st):
