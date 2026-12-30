@@ -114,7 +114,9 @@ def self_test():
         for name, blocks, moved, code, words in cases:
             path = os.path.join(folder, 'legs.glb')
             two_legs(path, blocks, moved)
-            run = subprocess.run([sys.executable, os.path.abspath(__file__), path], capture_output=True, text=True)
+            run = subprocess.run(
+                [sys.executable, os.path.abspath(__file__), path], capture_output=True, text=True, check=False
+            )
             if run.returncode != code or words not in run.stdout:
                 said = (run.stdout + run.stderr)[-600:]
                 bad.append('%s: exit %d, wanted %d: %s' % (name, run.returncode, code, said))

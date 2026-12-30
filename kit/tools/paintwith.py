@@ -43,7 +43,8 @@ for arg in sys.argv[3:]:
     old, new = pair.split(',')
     _, _, oy0, oy1, ox0, ox1 = crop(old)
     a, m, y0, y1, x0, x1 = crop(new)
-    assert (y0, y1) == (oy0, oy1), (v, oy0, oy1, y0, y1)
+    if not ((y0, y1) == (oy0, oy1)):
+        raise AssertionError((v, oy0, oy1, y0, y1))
     a = a[y0 : y1 + 1, x0 : x1 + 1]
     m = m[y0 : y1 + 1, x0 : x1 + 1]
     idx = ndimage.distance_transform_edt(~m, return_distances=False, return_indices=True)

@@ -2,6 +2,22 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.41 (2026-12-30)
+
+- Rules from Character Rig Kit commit 112cab9: 1236 rules.
+  - Make a person: a headset view of a finished person, for each eye at life size from 1 m, and again from 0.4 m
+    to show how fine the skin picture is up close (new `vrview.py`, L1420 and L1421).
+  - Make a person: the hair render writes its own exact hair mask, and the hair score reads it instead of guessing
+    (L1422).
+  - Make a person: the hair step tries every hairstyle in every CC0 or CC-BY hair pack on the finished head and keeps
+    the one most like the art's hair (new `hairswap.py`, L1423). A CC-BY style writes its author's credit into the
+    person's spec. Pictures with a broken colour profile load, styles fitted by shear boxes build, and a style that
+    does not build is left out (L1424). Needs app 1.11.7 for the extra packs.
+  - Models: stacked level shelves are measured and failed (`shelfcheck.py`, L1250); robes get two legs, a lone mouth
+    corner builds, armless figures rig and a foot with no sole gets a toe (L1211 to L1214); a wing bends at every
+    joint (L1354); every code file passes Prettier, ESLint and Ruff, and a spec's formula is read by a safe parser
+    (L1366 to L1368).
+
 ## 1.17.40 (2026-12-29)
 
 - Rules from Character Rig Kit commit 56d9e5b: 1222 rules.

@@ -149,14 +149,19 @@ def self_test():
     ring = lambda r, y: np.c_[r * np.cos(turn), np.full(24, y), 0.1 + r * np.sin(turn)]
     cone = np.vstack([ring(0.03 * (1 - t), 1.12 + 0.3 * t) for t in rise])
     brow = np.vstack([ring(0.15 * np.sqrt(1 - t * t), 1.0 + 0.15 * t) for t in rise])
-    assert len(horn(cone, at, 1.4)), 'a cone between the ears is a horn'
-    assert not len(horn(brow, at, 1.4)), 'a round brow is no horn'
+    if not (len(horn(cone, at, 1.4))):
+        raise AssertionError('a cone between the ears is a horn')
+    if len(horn(brow, at, 1.4)):
+        raise AssertionError('a round brow is no horn')
     two = pieces(np.zeros((6, 3)), np.array([[0, 1, 2], [3, 4, 5]]))
-    assert two[0] == two[2] != two[3], 'two loose pieces are told apart'
+    if not (two[0] == two[2] != two[3]):
+        raise AssertionError('two loose pieces are told apart')
     root = np.linspace(0, 1, 5)
     ear = np.r_[np.c_[root, 0 * root], np.tile([1.0, 0.0], (20, 1))]
-    assert ears_own(ear), 'an ear whose root blends into the head is an ear'
-    assert not ears_own(np.tile([0.6, 0.0], (20, 1))), 'a horn that leans on an ear is no ear'
+    if not (ears_own(ear)):
+        raise AssertionError('an ear whose root blends into the head is an ear')
+    if ears_own(np.tile([0.6, 0.0], (20, 1))):
+        raise AssertionError('a horn that leans on an ear is no ear')
     print('hornride self-test: ok')
     return 0
 

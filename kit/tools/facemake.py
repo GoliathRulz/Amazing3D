@@ -41,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import numpy as np
 from PIL import Image
@@ -71,6 +72,8 @@ HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponyta
 LEVEL = 'realistic'
 TONE_PASSES = 2
 HAIR_PASSES = 2
+PICK_VIEW = ('512', 4)
+HAIR_LICENCES = ('CC0', 'CC-BY')
 GAZE_PASSES = 2
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
 BEARD_ROUGH = 2.0
@@ -90,7 +93,7 @@ class Stop(Exception):
 
 def run(cmd, cwd=None):
     """Runs one tool; stops the route with its last lines when it fails. Returns its exit code and its output."""
-    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, cwd=cwd)
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, cwd=cwd, check=False)
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
@@ -455,7 +458,7 @@ def front_check(P, w, blend, out):
         '0',
         w('best-set.json'),
     ]
-    p = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     if p.returncode:
         raise Stop('front render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
     marks = os.path.join(out, 'marks.json')
@@ -522,12 +525,12 @@ def side_check(P, w):
     return json.load(open(w('gate-side/tune.json')))[-1]['score']
 
 
-def hair_check(P, w, blend, out):
+def hair_check(P, w, blend, out, res='1024', samples=None):
     """The hair scored with it on (L1415): a front render of blend with the hair kept (rig/tunerender.py HAIR=1), its
     face points and hair (tools/mpmarks.py, tools/hairseg.py), and tools/hairlike.py's parts against the art's."""
-    env = dict(os.environ, POSE=w('pose.json'), HAIR='1')
-    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, '1024', 'front', '0']
-    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env)
+    env = dict(os.environ, POSE=w('pose.json'), HAIR='1', **({'SAMPLES': str(samples)} if samples else {}))
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, res, 'front', '0']
+    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env, check=False)
     if p.returncode:
         raise Stop('hair render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
     pic, marks, seg = os.path.join(out, '0', 'front.png'), os.path.join(out, 'marks.json'), os.path.join(out, 'seg.npz')
@@ -547,13 +550,18 @@ def hair_side(P, w, blend, out):
     env = dict(os.environ, POSE=w('pose.json'), HAIR='1')
     tag, yaw = ('left', '270') if P['side']['facing'] == 'right' else ('side', '90')
     cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, '1024', tag, yaw]
-    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env)
+    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env, check=False)
     if p.returncode:
         raise Stop('side hair render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
     pic, seg = os.path.join(out, '0', tag + '.png'), os.path.join(out, 'seg.npz')
     must([P['mp'], tool('hairseg.py'), pic, seg, '--model', P['segmenter']], 'side render hair')
     ren = np.asarray(Image.open(pic).convert('RGB')).astype(float)
-    rh = np.squeeze(np.load(seg)['hair']) > 0.5
+    own = os.path.join(out, '0', tag + '-hair.png')
+    rh = (
+        np.asarray(Image.open(own).convert('RGBA').getchannel('A')) > 127
+        if os.path.exists(own)
+        else np.squeeze(np.load(seg)['hair']) > 0.5
+    )
     art = np.asarray(Image.open(w('side-crop.png')).convert('RGB')).astype(float)
     ah = np.asarray(Image.open(w('side-hair.png'))) > 127
     if not rh.any() or not ah.any():
@@ -564,10 +572,72 @@ def hair_side(P, w, blend, out):
     return f
 
 
-def step_hair(P, w):
-    """The hair brought to the art's colour (L1416): measured with it on, from the front (hair_check) and the side
-    (hair_side, L1417), and toned (rig/hairtone.py) by the gain both views allow."""
+def hair_styles(S):
+    """Every hairstyle the person tools hold (L1424): (pack, style, credit) for each folder under hair/ in each pack zip
+    beside the spec's own, those whose pack list marks them CC0 or CC-BY (credit: the author to name for CC-BY)."""
+    packs = S.get('packs', os.path.join(KIT, 'third_party', 'makehuman', 'packs'))
+    found = []
+    for zn in sorted(f for f in os.listdir(packs) if f.endswith('.zip')):
+        with zipfile.ZipFile(os.path.join(packs, zn)) as z:
+            names = z.namelist()
+            info = {}
+            for n in names:
+                if n.startswith('packs/') and n.endswith('.json'):
+                    info.update(json.loads(z.read(n)))
+            for st in sorted({n.split('/')[1] for n in names if n.startswith('hair/') and n.count('/') > 1}):
+                lic = (info.get(st) or {}).get('license', 'CC0' if zn == S['hair_style']['pack'] else '')
+                if lic in HAIR_LICENCES:
+                    found.append((zn, st, (info.get(st) or {}).get('author', '') if lic == 'CC-BY' else ''))
+    return found
+
+
+def pick_hair(P, w):
+    """The hairstyle most like the art's (L1423): the spec built once with each style of its pack, each hair put on
+    the finished head (rig/hairswap.py) and scored with it on (hair_check), and the best by hair shape and hairline
+    kept in w('haired') and written into spec-t.json. The look step's style from the hair's height and length chose a
+    slicked tail for loose waves (shape .32 where a long style scored .60)."""
+    S = json.load(open(w('spec-t.json')))
+    if not S.get('hair_style'):
+        return
+    src, rows = blend_of(w), []
+    for pack, st, credit in hair_styles(S):
+        d = w('hairpick', st)
+        if not os.path.exists(os.path.join(d, 'build', 'rigged.blend')):
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, 'spec.json'), 'w', encoding='utf-8') as fo:
+                json.dump({**S, 'hair_style': {**S['hair_style'], 'pack': pack, 'style': st}}, fo)
+            cmd = [P['bpy'], 'human.py', '--', os.path.join(d, 'spec.json'), os.path.join(d, 'build'), '--views', '']
+            code, said = run(cmd, os.path.join(KIT, 'rig'))
+            if code:
+                print('facemake: hair style %s left out, it did not build: %s' % (st, said.strip().splitlines()[-1:]))
+                continue
+        on = os.path.join(d, 'on')
+        os.makedirs(on, exist_ok=True)
+        for f in os.listdir(os.path.dirname(src)):
+            if f.endswith('.json'):
+                shutil.copy(os.path.join(os.path.dirname(src), f), on)
+        swap = [P['bpy'], os.path.join(KIT, 'rig', 'hairswap.py'), '--', src, os.path.join(d, 'build', 'rigged.blend')]
+        must(swap + [os.path.join(on, 'painted.blend')], 'hair swap %s' % st)
+        parts = hair_check(P, w, os.path.join(on, 'painted.blend'), os.path.join(d, 'check'), *PICK_VIEW)
+        rows.append(((parts['hair shape'] + parts['hairline']) / 2, st, on, pack, credit))
+        print('facemake: hair style %s: shape %.3f, hairline %.3f' % (st, parts['hair shape'], parts['hairline']))
+    value, st, on, pack, credit = max(rows)
     shutil.rmtree(w('haired'), ignore_errors=True)
+    shutil.copytree(on, w('haired'))
+    S['hair_style'].update(pack=pack, style=st)
+    if credit:
+        S['hair_style']['credit'] = '%s by %s (CC-BY)' % (st, credit)
+    with open(w('spec-t.json'), 'w', encoding='utf-8') as fo:
+        json.dump(S, fo, indent=1)
+    print('facemake: hair style %s picked (%.3f)' % (st, value))
+
+
+def step_hair(P, w):
+    """The hair most like the art's: its style picked by score (pick_hair, L1423), then brought to the art's colour
+    (L1416): measured with it on, from the front (hair_check) and the side (hair_side, L1417), and toned
+    (rig/hairtone.py) by the gain both views allow."""
+    shutil.rmtree(w('haired'), ignore_errors=True)
+    pick_hair(P, w)
     for n in range(HAIR_PASSES):
         src = blend_of(w)
         hair_check(P, w, src, w('hair-%d' % n))

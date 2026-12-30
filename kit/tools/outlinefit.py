@@ -1,3 +1,4 @@
+import sys
 import os
 import json
 import shutil
@@ -7,6 +8,9 @@ import trimesh
 import scipy.sparse as sp
 from scipy import ndimage as nd
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
@@ -35,7 +39,7 @@ deg[deg == 0] = 1
 keep = np.zeros(n, bool)
 if A.keep:
     keep = np.broadcast_to(
-        eval(A.keep, {'__builtins__': {}}, {'x': V[:, 0], 'y': V[:, 1], 'z': V[:, 2], 'abs': np.abs, 'np': np}), (n,)
+        formula(A.keep, {'x': V[:, 0], 'y': V[:, 1], 'z': V[:, 2], 'abs': np.abs, 'np': np}), (n,)
     ).copy()
 
 
@@ -109,7 +113,7 @@ names = [v for v in A.views.split(',') if v]
 for nm in names:
     k, c, art, right, look = view(nm)
     rep[nm] = {'before': layover(silhouette(V, k, c, right, art), art)}
-for rnd in range(A.rounds):
+for _rnd in range(A.rounds):
     for nm in names:
         k, c, art, right, look = view(nm)
         sd = nd.distance_transform_edt(art) - nd.distance_transform_edt(~art)

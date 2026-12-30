@@ -199,7 +199,7 @@ def self_test():
         uvh = np.full((8, 2), 0.01, np.float32)
         blobs = [Pb.tobytes(), Tb.tobytes(), uv.tobytes(), Ph.tobytes(), Th.tobytes(), uvh.tobytes(), png]
         bvs, accs, bin_ = [], [], b''
-        for k, bl in enumerate(blobs):
+        for _k, bl in enumerate(blobs):
             while len(bin_) % 4:
                 bin_ += b'\0'
             bvs.append({'buffer': 0, 'byteOffset': len(bin_), 'byteLength': len(bl)})

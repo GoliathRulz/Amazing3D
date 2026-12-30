@@ -225,7 +225,7 @@ def main(argv):
         bar,
     ]
     cmd += ['--marks', os.path.join(out, 'art.json') + ',' + os.path.join(out, 'render.json')]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
     print((p.stdout + p.stderr).strip())
     sc = parts(QA, QR, ai, ri)
     rj = os.path.join(out, 'facelike', 'facelike-front.json')

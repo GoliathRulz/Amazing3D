@@ -8,6 +8,9 @@ from scipy import ndimage as nd
 from scipy.cluster.vq import kmeans2
 import scipy.sparse as sp
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
+
 a = sys.argv[sys.argv.index('--') + 1 :]
 src, out, vdir, pre, pj = a[:5]
 
@@ -90,9 +93,8 @@ for nm in USE:
     for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--only']:
         ex, vl = spec.rsplit('@', 1)
         if nm not in vl.split(','):
-            msk = eval(
+            msk = formula(
                 ex,
-                {'__builtins__': {}},
                 {
                     'x': P[:, 0],
                     'y': P[:, 1],
@@ -122,7 +124,7 @@ C2, l0 = kmeans2(feat(pix), K, minit='++', seed=1)
 C = np.array([pix[l0 == i].mean(0) if (l0 == i).any() else np.zeros(3) for i in range(K)])
 V = np.zeros((n, K))
 lab_ = []
-for nm, col, wgt, _ in views:
+for _nm, col, wgt, _ in views:
     l_ = np.argmin(((feat(col)[:, None, :] - C2[None]) ** 2).sum(2), 1)
     lab_.append(l_)
     V[np.arange(n), l_] += wgt
@@ -139,16 +141,15 @@ dg = np.asarray(A.sum(1)).ravel()
 dg[dg == 0] = 1
 if '--probe' in a:
     x_, y_, z_ = P[:, 0], P[:, 1], P[:, 2]
-    pm = eval(opt('--probe', 'x>9'), {'__builtins__': {}}, {'x': x_, 'y': y_, 'z': z_, 'abs': np.abs})
-    for (nm, col, wgt, _), l_ in zip(views, lab_):
+    pm = formula(opt('--probe', 'x>9'), {'x': x_, 'y': y_, 'z': z_, 'abs': np.abs})
+    for (nm, _col, wgt, _), l_ in zip(views, lab_):
         vv = pm & (wgt > 0)
         print('probe', nm, vv.sum(), np.bincount(l_[vv], weights=wgt[vv], minlength=K).round(1).tolist())
 SKIN = (C[:, 0] - C[:, 2] > 50) & (C[:, 0] > 120)
 for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--favor']:
     ex, fa = spec.rsplit('@', 1)
-    msk = eval(
+    msk = formula(
         ex,
-        {'__builtins__': {}},
         {
             'x': P[:, 0],
             'y': P[:, 1],
@@ -174,7 +175,7 @@ for _ in range(30):
     none &= ~ok
 S = np.zeros((n, 3))
 Wt = np.zeros(n)
-for (nm, col, wgt, _), l_ in zip(views, lab_):
+for (_nm, col, wgt, _), l_ in zip(views, lab_):
     m_ = (l_ == win) * wgt
     S += col * m_[:, None]
     Wt += m_
@@ -294,9 +295,8 @@ for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--limb']:
         print('partpaint: limb %+d %d points from its axis' % (sgn, sel.sum()))
 for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--set']:
     ex, rgb_ = spec.rsplit('@', 1)
-    msk = eval(
+    msk = formula(
         ex,
-        {'__builtins__': {}},
         {
             'x': P[:, 0],
             'y': P[:, 1],
@@ -314,9 +314,8 @@ for spec in [
     a[i + 1] for i in range(len(a) - 1) if a[i] == '--recolor'
 ]:
     ex, rgb_ = spec.rsplit('@', 1)
-    msk = eval(
+    msk = formula(
         ex,
-        {'__builtins__': {}},
         {
             'x': P[:, 0],
             'y': P[:, 1],
@@ -336,9 +335,8 @@ for spec in [
 for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--unify']:
     ex, rg = spec.rsplit('@', 1)
     lo, hi = [float(v) for v in rg.split(',')]
-    msk = eval(
+    msk = formula(
         ex,
-        {'__builtins__': {}},
         {
             'x': P[:, 0],
             'y': P[:, 1],
@@ -362,9 +360,8 @@ for spec in [a[i + 1] for i in range(len(a) - 1) if a[i] == '--unify']:
 pw = np.ones(n)
 if KEEP:
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
-    kp = eval(
+    kp = formula(
         KEEP,
-        {'__builtins__': {}},
         {'x': x, 'y': y, 'z': z, 'nx': N[:, 0], 'ny': N[:, 1], 'nz': N[:, 2], 'np': np, 'abs': np.abs},
     ).astype(float)
     for _ in range(4):
@@ -378,7 +375,7 @@ if KEEP:
     pw = np.maximum(pw, np.clip(gw, 0, 1))
     print('partpaint: %d green face points take the part colour' % gr.sum())
 print('partpaint: parts', np.bincount(win, minlength=K).tolist(), 'colours', np.round(C).astype(int).tolist())
-for nm_, dt in (('part_col', 'FLOAT_VECTOR'), ('part_w', 'FLOAT')):
+for nm_, _dt in (('part_col', 'FLOAT_VECTOR'), ('part_w', 'FLOAT')):
     if nm_ in me.attributes:
         me.attributes.remove(me.attributes[nm_])
 me.attributes.new('part_col', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', (colr / 255.0).ravel())

@@ -44,7 +44,7 @@ for o in bpy.data.objects:
 bad = []
 for i, (nm, k, P, bv) in enumerate(isl):
     best = 1e9
-    for j, (nm2, k2, P2, bv2) in enumerate(isl):
+    for j, (_nm2, _k2, _P2, bv2) in enumerate(isl):
         if j == i:
             continue
         if bv.overlap(bv2):

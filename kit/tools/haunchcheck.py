@@ -237,17 +237,25 @@ def self_test():
     """Known turns are read back, a move is read between its keys, and each fault is named by itself."""
     half = np.radians(60) / 2
     M = spin([np.sin(half), 0, 0, np.cos(half)])
-    assert abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 60) < 1e-6
+    if not (abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 60) < 1e-6):
+        raise AssertionError('abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 60) < 1e-06 does not hold')
     keys = np.array([[0, 0, 0, 1], [np.sin(half), 0, 0, np.cos(half)]])
     M = spin(turned(np.array([0.0, 1.0]), keys, 0.5))
-    assert abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 30) < 0.1
-    assert not judge({'L': (66, 'run', 0.4)}, 0.01)
-    assert len(judge({'L': (97, 'run', 0.4), 'R': (66, 'run', 0.1)}, None)) == 1
-    assert 'tail' in judge({'L': (50, 'run', 0.4)}, 0.4)[0]
+    if not (abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 30) < 0.1):
+        raise AssertionError('abs(np.degrees(np.arctan2(M[2, 1], M[1, 1])) - 30) < 0.1 does not hold')
+    if judge({'L': (66, 'run', 0.4)}, 0.01):
+        raise AssertionError("not judge({'L': (66, 'run', 0.4)}, 0.01) does not hold")
+    if not (len(judge({'L': (97, 'run', 0.4), 'R': (66, 'run', 0.1)}, None)) == 1):
+        raise AssertionError("len(judge({'L': (97, 'run', 0.4), 'R': (66, 'run', 0.1)}, None)) == 1 does not hold")
+    if 'tail' not in judge({'L': (50, 'run', 0.4)}, 0.4)[0]:
+        raise AssertionError("'tail' in judge({'L': (50, 'run', 0.4)}, 0.4)[0] does not hold")
     hair, V = rump_and_tail(joined=False)
-    assert hair[V[:, 2] < -0.5].any(), 'hair that hangs free is hair'
-    assert not hair[V[:, 2] > -0.4].any(), 'the rump is not hair'
-    assert not rump_and_tail(joined=True)[0].any(), 'hair joined to the rump below the dock still counts as rump'
+    if not (hair[V[:, 2] < -0.5].any()):
+        raise AssertionError('hair that hangs free is hair')
+    if hair[V[:, 2] > -0.4].any():
+        raise AssertionError('the rump is not hair')
+    if rump_and_tail(joined=True)[0].any():
+        raise AssertionError('hair joined to the rump below the dock still counts as rump')
     print('haunchcheck self-test: ok')
     return 0
 

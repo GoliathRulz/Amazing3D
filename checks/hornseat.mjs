@@ -60,6 +60,7 @@ function local(n) {
 function meshes(file) {
   const { g } = file,
     above = new Map(),
+    joints = new Set((g.skins || []).flatMap((s) => s.joints)),
     seen = new Map();
   g.nodes.forEach((n, i) => (n.children || []).forEach((c) => above.set(c, i)));
   const world = (i) => {
@@ -73,6 +74,8 @@ function meshes(file) {
     const skin = n.skin === undefined ? null : g.skins[n.skin],
       back = skin && rows(file, skin.inverseBindMatrices),
       bones = skin && skin.joints.map((j, k) => times(world(j), back[k]));
+    let hung = i;
+    while (hung !== undefined && !joints.has(hung)) hung = above.get(hung);
     for (const p of g.meshes[n.mesh].primitives) {
       const raw = rows(file, p.attributes.POSITION),
         J = skin && rows(file, p.attributes.JOINTS_0),
@@ -90,6 +93,7 @@ function meshes(file) {
       const material = g.materials?.[p.material]?.name || '';
       const ride = (r) => {
         const o = {};
+        if (!skin && hung !== undefined) o[hung] = 1;
         if (skin) W[r].forEach((w, k) => (o[skin.joints[J[r][k]]] = (o[skin.joints[J[r][k]]] || 0) + w));
         return o;
       };
@@ -239,7 +243,7 @@ export function hornFault({ gaps, rides }) {
     : '';
 }
 
-function sample({ drop = 0, ear = 0, side = 0, horn = 'horn' }) {
+function sample({ drop = 0, ear = 0, side = 0, horn = 'horn', hung = -1 }) {
   const brow = { at: [], faces: [], w: [] },
     cone = { at: [], faces: [], w: [] };
   const back = [-0.3, 0, 0.3].map((z) => [z, z < 0.1 ? 1 - drop : 1]);
@@ -299,6 +303,10 @@ function sample({ drop = 0, ear = 0, side = 0, horn = 'horn' }) {
   g.meshes = [mesh('body', brow), mesh(horn, cone)];
   g.skins = [{ joints: [0, 1], inverseBindMatrices: add([still, still], 'MAT4', 5126) }];
   g.nodes = [{ name: 'head' }, { name: 'ear' }, { mesh: 0, skin: 0 }, { mesh: 1, skin: 0 }];
+  if (hung >= 0) {
+    delete g.nodes[3].skin;
+    g.nodes[hung].children = [3];
+  }
   let json = Buffer.from(JSON.stringify(g));
   json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]);
   const bin = Buffer.concat(parts),
@@ -317,6 +325,8 @@ function selfTest() {
     ['a horn set into a level brow', {}, true, ''],
     ['a brow that falls away behind the horn', { drop: 0.05 }, true, 'not joined'],
     ['a brow that moves with the ears', { ear: 0.6 }, true, 'other bones'],
+    ['a horn hung on the head bone, not skinned', { hung: 0 }, true, ''],
+    ['a horn hung on the ear bone', { hung: 1 }, true, 'other bones'],
     ['a horn to one side, one of a pair', { side: 0.12, drop: 0.05 }, false, ''],
     ['a head with no horn', { horn: 'hat', drop: 0.05 }, false, ''],
   ];

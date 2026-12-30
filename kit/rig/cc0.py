@@ -12,6 +12,8 @@ REC = os.path.join(OUT, 'SOURCES.json')
 
 
 def get(url):
+    if not url.startswith('https://'):
+        sys.exit('cc0: only https addresses are read, not ' + url)
     req = urllib.request.Request(url, headers={'User-Agent': 'char-rig/1.0'})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()

@@ -84,7 +84,7 @@ def self_test():
             f = os.path.join(d, name)
             Image.fromarray(im).save(f + '-in.png')
             cmd = [sys.executable, os.path.abspath(__file__), f + '-in.png', f + '.png', '--split', 'a,b,c']
-            code = subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode
+            code = subprocess.run(cmd, stdout=subprocess.DEVNULL, check=False).returncode
             made = [f'{f}-{v}.png' for v in 'abc' if os.path.exists(f'{f}-{v}.png')]
             wide = [Image.open(m).width for m in made]
             if code != want or len(made) != (0 if want else 3) or any(abs(q - 96) > 4 for q in wide):

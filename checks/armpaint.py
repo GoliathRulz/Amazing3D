@@ -120,11 +120,11 @@ def scan(path, share_max=0.004, above=None, spare=None):
     rep = {'file': path, 'meshes': [], 'fails': []}
     work = []
     meshes = []
-    for ni, nd in enumerate(j.get('nodes', [])):
+    for _ni, nd in enumerate(j.get('nodes', [])):
         if 'mesh' not in nd or 'skin' not in nd:
             continue
         names = [j['nodes'][x].get('name', '') for x in j['skins'][nd['skin']]['joints']]
-        for pi, pr in enumerate(j['meshes'][nd['mesh']]['primitives']):
+        for _pi, pr in enumerate(j['meshes'][nd['mesh']]['primitives']):
             at = pr['attributes']
             if 'TEXCOORD_0' not in at or 'JOINTS_0' not in at or pr.get('material') is None:
                 continue
@@ -433,15 +433,24 @@ def record(a, rep):
 def self_test():
     """Check the patch filter, the colour centres and the buffer rewrite on made-up data."""
     T = np.array([[0, 1, 2], [1, 2, 3], [10, 11, 12]])
-    assert keep_patches(np.array([True, True, True]), T, 2).tolist() == [True, True, False]
+    if not (keep_patches(np.array([True, True, True]), T, 2).tolist() == [True, True, False]):
+        raise AssertionError(
+            'keep_patches(np.array([True, True, True]), T, 2).tolist() == [True, True, False] does not hold'
+        )
     c = kmeans(np.array([[0, 0, 0]] * 20 + [[200, 0, 0]] * 20, float), 2)
-    assert sorted(round(x) for x in c[:, 0]) == [0, 200]
+    if not (sorted(round(x) for x in c[:, 0]) == [0, 200]):
+        raise AssertionError('sorted((round(x) for x in c[:, 0])) == [0, 200] does not hold')
     j = {
         'bufferViews': [{'byteOffset': 0, 'byteLength': 3}, {'byteOffset': 4, 'byteLength': 4}],
         'buffers': [{'byteLength': 8}],
     }
     b = put_view(j, bytearray(b'abc\x00defg'), 0, b'xyzw1')
-    assert j['bufferViews'][1]['byteOffset'] % 4 == 0 and bytes(b[j['bufferViews'][1]['byteOffset'] :][:4]) == b'defg'
+    if not (
+        j['bufferViews'][1]['byteOffset'] % 4 == 0 and bytes(b[j['bufferViews'][1]['byteOffset'] :][:4]) == b'defg'
+    ):
+        raise AssertionError(
+            "j['bufferViews'][1]['byteOffset'] % 4 == 0 and bytes(b[j['bufferViews'][1]['byteOffset']:] does not hold"
+        )
     print('armpaint: self-test passes')
 
 

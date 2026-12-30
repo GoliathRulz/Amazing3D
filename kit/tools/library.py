@@ -74,6 +74,8 @@ ACG_MAPS = {
 
 
 def get(url):
+    if not url.startswith('https://'):
+        sys.exit('library: only https addresses are read, not ' + url)
     req = urllib.request.Request(url, headers={'User-Agent': UA})
     with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
@@ -326,7 +328,7 @@ def fetch_one(i, it, res):
     else:
         for k, f in m.items():
             data = get(f['url'])
-            if hashlib.md5(data).hexdigest() != f['md5']:
+            if hashlib.md5(data, usedforsecurity=False).hexdigest() != f['md5']:
                 sys.exit(f'library.py: {i} {res} {k} does not match its checksum')
             with open(os.path.join(tmp, k + '.jpg'), 'wb') as fh:
                 fh.write(data)

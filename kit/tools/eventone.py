@@ -1,9 +1,13 @@
+import os
 import sys
 import json
 import struct
 import io
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
 
 a = sys.argv[1:]
 
@@ -85,7 +89,7 @@ if REG:
             if 'NORMAL' in pr['attributes']:
                 N_ = acc(pr['attributes']['NORMAL']).astype(float)
                 env_.update(nx=N_[:, 0], ny=-N_[:, 2], nz=N_[:, 1])
-            ok = np.asarray(eval(REG, env_), bool)
+            ok = np.asarray(formula(REG, env_), bool)
             for t in I_[ok[I_].all(1)]:
                 dr.polygon([(UV[k, 0] * img.width, UV[k, 1] * img.height) for k in t], fill=255)
                 nt_ += 1
@@ -117,7 +121,7 @@ if REG:
                     Pp = W_ @ Pf[t]
                     Np = W_ @ Nf[t]
                     okp = np.asarray(
-                        eval(
+                        formula(
                             REG,
                             {
                                 'np': np,

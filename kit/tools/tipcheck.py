@@ -17,7 +17,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith(
     [kd.insert(p, i) for i, p in enumerate(P)]
     kd.balance()
     tips = []
-    for i, p in enumerate(P):
+    for _i, p in enumerate(P):
         if any(b[0] < p[0] < b[1] and b[2] < p[1] < b[3] and b[4] < p[2] < b[5] for b in SKIP):
             continue
         nb = [j for (_, j, d) in kd.find_range(p, R) if d > 0.3 * R]
@@ -68,7 +68,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith(
                 break
         else:
             groups.append([v, p, 1, ax])
-    for v, p, k, ax in groups:
+    for _v, p, k, ax in groups:
         if k >= MIN:
             fails += 1
             print(

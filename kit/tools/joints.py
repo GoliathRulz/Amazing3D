@@ -59,6 +59,12 @@ if A.hips:
 elif crotch < 0.38 * H:
     print('the legs close at %.2f m, under clothes: hips set to %.2f m' % (crotch, 0.46 * H))
     crotch = 0.46 * H
+if not legs:
+    s_ = V[V[:, 2] < V[:, 2].min() + 0.05 * H]
+    xm_ = float(np.abs(s_[:, 0]).max()) if len(s_) else 0.1 * H
+    ym_ = float(s_[:, 1].mean()) if len(s_) else 0.0
+    print('no parted legs (a robe to the floor): legs straight under each half of the hem, %.2f m apart' % (0.9 * xm_))
+    legs = [(z, [round(0.45 * xm_, 3), round(ym_, 3)], [round(-0.45 * xm_, 3), round(ym_, 3)]) for z in zs]
 
 
 def leg_at(z):
@@ -69,14 +75,17 @@ def leg_at(z):
 ank = 0.06 * H
 knee = ank + (crotch - ank) * 0.48
 hip = crotch + 0.05
-s0 = V[V[:, 2] < 0.03 * H]
+s0 = V[V[:, 2] < V[:, 2].min() + 0.03 * H]
 J = {}
 for side, sg, k in (('L', 1, 1), ('R', -1, 2)):
     a = leg_at(ank)[k]
     kn = leg_at(knee)[k]
     hp = leg_at(crotch - 0.01)[k]
     ft = s0[(s0[:, 0] * sg) > 0]
-    toe = [round(float(ft[:, 0].mean()), 3), round(float(ft[:, 1].min() + 0.02), 3), 0.02]
+    if len(ft):
+        toe = [round(float(ft[:, 0].mean()), 3), round(float(ft[:, 1].min() + 0.02), 3), 0.02]
+    else:
+        toe = [a[0], round(a[1] - 0.10, 3), 0.02]
     J['thigh.' + side] = [[round(hp[0] * 0.8, 3), hp[1], round(hip, 3)], [kn[0], kn[1], round(knee, 3)]]
     J['shin.' + side] = [[kn[0], kn[1], round(knee, 3)], [a[0], a[1], round(ank, 3)]]
     J['foot.' + side] = [[a[0], a[1], round(ank, 3)], toe]
@@ -152,7 +161,7 @@ c = lambda z: c3(min(runs(z) or [V[:1]], key=lambda p: abs(p[:, 0].mean())))
 for s_ in 'LR':
     if 'upper_arm.' + s_ in J:
         J['upper_arm.' + s_][0][2] = round(pit + 0.4 * (neck - pit), 3)
-for s_, sg_ in (('L', 1), ('R', -1)):
+for s_, _sg in (('L', 1), ('R', -1)):
     if 'upper_arm.' + s_ not in J or s_ not in arm:
         continue
     sh_ = np.array(J['upper_arm.' + s_][0], float)

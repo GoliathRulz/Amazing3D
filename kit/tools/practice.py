@@ -103,7 +103,7 @@ def by_carve(art, settings, height, folder):
     args += ['--height', str(height)]
     for k, value in flags(settings, 'carve').items():
         args += ['--' + k, str(value)]
-    said = subprocess.run(args, capture_output=True, text=True, timeout=CARVE_SECONDS)
+    said = subprocess.run(args, capture_output=True, text=True, timeout=CARVE_SECONDS, check=False)
     if said.returncode:
         raise RuntimeError('carve.py: ' + (said.stderr.strip().splitlines() or ['no reason'])[-1][:200])
     v, f = sm.read(os.path.join(folder, 'carve.obj'))
@@ -154,7 +154,7 @@ def make_shape(o, model):
         + ['%s=%s-%s.png' % (n, shot, n) for n in sm.VIEWS],
     ]
     for args in steps:
-        said = subprocess.run(args, capture_output=True, text=True, timeout=SHAPE_SECONDS)
+        said = subprocess.run(args, capture_output=True, text=True, timeout=SHAPE_SECONDS, check=False)
         if said.returncode:
             why = (said.stdout + said.stderr).strip().splitlines() or ['no reason given']
             print('practice: no shape for %s: %s' % (model['id'], why[-1][:200]), flush=True)
@@ -215,7 +215,10 @@ class Book:
         if not self.o.busy_cmd:
             return False
         try:
-            return subprocess.run(shlex.split(self.o.busy_cmd), capture_output=True, timeout=60).returncode != 0
+            return (
+                subprocess.run(shlex.split(self.o.busy_cmd), capture_output=True, timeout=60, check=False).returncode
+                != 0
+            )
         except (OSError, subprocess.SubprocessError):
             return True
 

@@ -45,7 +45,7 @@ def cut(art, height, side_faces, folder):
     """Cuts a shape out of the three outlines with tools/carve.py; returns its points and faces, or None and why not."""
     args = [sys.executable, os.path.join(HERE, 'carve.py'), art['front'], art['side'], art['back'], folder]
     args += ['--height', str(height), '--side-faces', side_faces, *CUT]
-    said = subprocess.run(args, capture_output=True, text=True, timeout=CUT_SECONDS)
+    said = subprocess.run(args, capture_output=True, text=True, timeout=CUT_SECONDS, check=False)
     if said.returncode:
         return None, (said.stderr.strip().splitlines() or ['no reason given'])[-1][:200]
     v, f = sm.read(os.path.join(folder, 'carve.obj'))

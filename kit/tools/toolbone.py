@@ -52,11 +52,12 @@ N = J['nodes']
 up = {c: k for k, n in enumerate(N) for c in n.get('children', [])}
 sk, tl = g.node('skel'), g.node('tools')
 moved = set(c.get('target', {}).get('node') for a in J.get('animations', []) for c in a['channels'])
-assert up.get(sk) == up.get(tl), 'skel and tools must share a parent'
-assert sk not in moved and tl not in moved, 'skel and tools must have no keys'
-assert all(not N[x].get(k) for x in (sk, tl) for k in ('translation', 'rotation', 'scale', 'matrix')), (
-    'skel and tools must have no transform'
-)
+if not (up.get(sk) == up.get(tl)):
+    raise AssertionError('skel and tools must share a parent')
+if not (sk not in moved and tl not in moved):
+    raise AssertionError('skel and tools must have no keys')
+if not (all(not N[x].get(k) for x in (sk, tl) for k in ('translation', 'rotation', 'scale', 'matrix'))):
+    raise AssertionError('skel and tools must have no transform')
 W = np.eye(4)
 k = sk
 while k is not None:

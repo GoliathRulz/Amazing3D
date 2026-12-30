@@ -1,12 +1,16 @@
+import os
 import sys
 import numpy as np
 import trimesh
 import scipy.sparse as sp
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rig'))
+from formula import formula
+
 m = trimesh.load(sys.argv[1], process=False)
 V = m.vertices.copy()
 x, y, z = V[:, 0], -V[:, 2], V[:, 1]
-reg = eval(sys.argv[3], {'__builtins__': {}}, {'x': x, 'y': y, 'z': z, 'abs': np.abs, 'np': np})
+reg = formula(sys.argv[3], {'x': x, 'y': y, 'z': z, 'abs': np.abs, 'np': np})
 E = m.edges_unique
 n = len(V)
 A = sp.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(n, n)).tocsr()

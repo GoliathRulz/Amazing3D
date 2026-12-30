@@ -389,7 +389,7 @@ def score(a, rdir, work, idx, art, pts):
     json.dump({'pts': mpts}, open(mm, 'w'))
     fs = [sys.executable, os.path.join(HERE, 'faceshape.py'), files['flat-art'], files['flat-mod'], work + '/fs']
     fs += ['--view', 'side', '--band', a.box, '--facing', a.facing, '--align', '--tol', '0.05']
-    p = subprocess.run(fs, capture_output=True, text=True)
+    p = subprocess.run(fs, capture_output=True, text=True, check=False)
     lines = p.stdout.strip().splitlines()
     ok = bool(lines) and 'PASS' in lines[-1]
     fl = [sys.executable, os.path.join(HERE, 'facelike.py'), files['grey-art'], files['grey-mod'], work + '/fl']
@@ -398,7 +398,7 @@ def score(a, rdir, work, idx, art, pts):
     ImageDraw.Draw(ig).rectangle(eye_window(pts, a.facing, art.size), fill=255)
     ig.save(os.path.join(work, 'ignore.png'))
     fl += ['--ignore', os.path.join(work, 'ignore.png')]
-    subprocess.run(fl, capture_output=True, text=True)
+    subprocess.run(fl, capture_output=True, text=True, check=False)
     rj = os.path.join(work, 'fl', 'facelike-side.json')
     if not os.path.exists(rj):
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
@@ -454,11 +454,13 @@ def front_score(a, rdir, work):
     pic, rm = os.path.join(rdir, 'front.png'), os.path.join(work, 'front-marks.json')
     if not os.path.exists(pic):
         return {}
-    subprocess.run([a.mp, os.path.join(HERE, 'mpmarks.py'), pic, rm, '--model', a.landmarker], capture_output=True)
+    subprocess.run(
+        [a.mp, os.path.join(HERE, 'mpmarks.py'), pic, rm, '--model', a.landmarker], capture_output=True, check=False
+    )
     if not os.path.exists(rm):
         return {}
     cmd = [sys.executable, os.path.join(HERE, 'frontcheck.py'), art, marks, pic, rm, work + '/fc', '--hairseg', seg]
-    subprocess.run(cmd + ['--despill'], capture_output=True)
+    subprocess.run(cmd + ['--despill'], capture_output=True, check=False)
     rj = os.path.join(work, 'fc', 'parts.json')
     if not os.path.exists(rj):
         return {}
@@ -484,11 +486,11 @@ def render(a, sets, work, idx, art, pts):
     json.dump(sets, open(work + '/sets.json', 'w'))
     env = dict(os.environ, SAMPLES=str(a.samples), **({'POSE': a.pose} if a.pose else {}))
     cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, work, str(a.size), a.tag, str(a.yaw)]
-    subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True)
+    subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True, check=False)
     if a.front:
         fwork = os.path.join(work, 'front')
         cmd = [a.python, os.path.join(RIG, 'tunerender.py'), '--', a.blend, fwork, str(a.size), 'front', '0']
-        subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True)
+        subprocess.run(cmd + [work + '/sets.json'], env=env, capture_output=True, check=False)
     out = []
     for i in range(len(sets)):
         r = score(a, os.path.join(work, str(i)), os.path.join(work, 's%d' % i), idx, art, pts)
@@ -612,7 +614,7 @@ def main(argv):
         a.front = front
         x = looks[max(range(len(looks)), key=lambda j: res[j]['value'])]
         best = render(a, [x], work, idx, art, pts)[0]
-        for rnd in range(LIGHT_ROUNDS):
+        for _rnd in range(LIGHT_ROUNDS):
             x, best, moved = step_round(a, x, best, step, lights, work, idx, art, pts)
             step = step if moved else round(step / 2, 3)
             if step < SMALLEST:
