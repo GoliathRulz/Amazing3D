@@ -61,6 +61,8 @@ FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
 SIDE_GAZE = ['side:gaze-in']
 EYE_DIALS = ['eye:forward']
 SMALLEST = 0.05
+HALF = 0.5
+PART_DROP, TRADE_GAIN = 0.05, 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
 FINE_DIALS = {
     'tune:neck/neck-trans-backward': 0.25,
@@ -501,6 +503,7 @@ def render(a, sets, work, idx, art, pts):
             r['front'] = min(fp.values()) if fp else 0.0
             r['score'] = min(r['side'], r['front'])
             held.update({'front ' + k: v for k, v in fp.items()} if fp else {'front': 0.0})
+        r['parts'] = {k: round(v, 4) for k, v in held.items()}
         r['short'] = round(shortfall(held, a.bar, a.kept), 4)
         r['passing'] = sorted(k for k, v in held.items() if v >= a.bar)
         r['refused'] = refused(r)
@@ -516,12 +519,21 @@ def light_text(x):
     return ', '.join('%s %.3f' % (k, v) for k, v in sorted(x.items()) if k.startswith(('light:', 'front:', 'side:')))
 
 
+def trades_away(r, best):
+    """True when a set drops one part by more than PART_DROP for a value gain under TRADE_GAIN (L1411)."""
+    was = best.get('parts', {})
+    drop = max((was[k] - v for k, v in r.get('parts', {}).items() if k in was), default=0.0)
+    return drop > PART_DROP and r['value'] - best['value'] < TRADE_GAIN
+
+
 def step_round(a, x, best, step, dials, work, idx, art, pts):
-    """One round: every one-dial step either way, then the best three together; returns the new dials and best."""
+    """One round: every one-dial step either way (half steps too on a moved dial), then the best three together;
+    returns the new dials and best."""
     sets = []
     for k in dials:
         f = FINE_DIALS.get(k, 1.0)
-        for s in (step * f, -step * f):
+        tries = (step * f, -step * f) + ((step * f * HALF, -step * f * HALF) if x.get(k, 0) else ())
+        for s in tries:
             v = round(x.get(k, 0) + s, 3)
             o = other_end(k)
             if s > 0 and any(w in k for w in LIDS) and x.get(k, 0) + s > LID_CAP + 1e-6:
@@ -535,7 +547,11 @@ def step_round(a, x, best, step, dials, work, idx, art, pts):
             if c != x and c not in sets:
                 sets.append(c)
     res = render(a, sets, work, idx, art, pts)
-    top = [q for q in sorted(zip(res, sets), key=lambda q: -q[0]['value']) if q[0]['value'] > best['value'] + GAIN]
+    top = [
+        q
+        for q in sorted(zip(res, sets), key=lambda q: -q[0]['value'])
+        if q[0]['value'] > best['value'] + GAIN and not trades_away(q[0], best)
+    ]
     if not top:
         return x, best, False
     moved = {}

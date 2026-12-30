@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.39 (2026-12-29)
+
+- Rules from Character Rig Kit commit c233554: 1217 rules.
+  - Make a person: the tune also tries half a step on every dial it has moved, and refuses a step that drops one
+    part by more than 0.05 for a value gain under 0.05 (`facetune.py`, L1411).
+  - Make a person: the iris is lifted below the pupil by the art's own ratio and carries the art's catchlight where
+    both art eyes agree on it (`irispaint.py`, L1412).
+
 ## 1.17.38 (2026-12-29)
 
 - Rules from Character Rig Kit commit 2879dfa: 1215 rules.
