@@ -39,15 +39,17 @@ J = json.load(
 )
 h, t = Vector(J['head'][0]), Vector(J['head'][1])
 c = h + (t - h) * 0.3
-ORTHO_HAIR, HAIR_DROP = 0.6, 0.15
+ORTHO_HAIR, HAIR_TOP = 0.6, 0.05
+TALL = 1.0
 if os.environ.get('HAIR'):
-    ORTHO, c = ORTHO_HAIR, c - Vector((0, 0, HAIR_DROP))
+    top, low = t.z + HAIR_TOP, J['upper_arm.L'][0][2]
+    ORTHO, TALL, c = ORTHO_HAIR, (top - low) / ORTHO_HAIR, Vector((c.x, c.y, (top + low) / 2))
 sc.render.engine = 'CYCLES'
 sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
 sc.cycles.device = 'CPU'
 sc.view_settings.view_transform = 'Standard'
 sc.view_settings.look = 'None'
-sc.render.resolution_x = sc.render.resolution_y = res
+sc.render.resolution_x, sc.render.resolution_y = res, max(1, round(res * TALL))
 w = bpy.data.worlds.new('w')
 sc.world = w
 w.use_nodes = True

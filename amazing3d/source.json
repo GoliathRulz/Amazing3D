@@ -1,12 +1,12 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "67c8a53",
+    "commit": "a706fd1",
     "copied": "2026-12-30"
   },
   "rules": {
     "kept": 1221,
-    "leftOut": 72,
+    "leftOut": 73,
     "checklistKept": 23
   },
   "engine": {
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "b600decaebfbf03a7422f008a2c14cde5fe4a64b3388f72a8fc84a7c7a7818ee",
+    "rules": "751ce41914bc0fd8c41fbbd8e8b947241bb1d28bba36c20cea4d3003b3fd93ac",
     "artaudit": "96e13422f48608eecf44908f35ee8c3d5d9ca555c11ee25b10fd02ba8e7d99e9",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "70ef82fb650464bd93fc4a3ed00a6ed6d623bfa0225e57ba299623845ffce1b0",
@@ -166,6 +166,6 @@
     "STUDIO-GUIDE.md": "3776d30836003dfdccf383e93873c709a29c797bbe8ec18bc90c10b37f5bf5a5",
     "studio/help-pack.js": "6ff2d31976df01e8671e62609ce3a25c25b7305517ae5caf788165cf7e29e9a4",
     "studio/rules.js": "29a4778e9c0c29478b106d1ec324ced1c12bbd529127cc10cc2dd36ea0f7e2b9",
-    "studio/kit-source.js": "3841b9ba48a0ed172707f2592dab83002782049a1279e106ae5ddea33532e318"
+    "studio/kit-source.js": "1c52d700c338406adc0322d3b5696ec76981ca0ffde94cd8415c925f46534612"
   }
 }
