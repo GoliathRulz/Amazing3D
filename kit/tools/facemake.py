@@ -849,7 +849,24 @@ def score_style(P, w, d, on, st):
     return (parts['hair shape'] + parts['hairline'] + over + side) / 4
 
 
-def plait(P, d, on, st):
+BRAID_TIE, BRAID_WIDE, BRAID_LONG = 0.44, 0.47, 2.9
+BRAID_LENGTHS = (1.5, 4.5)
+
+
+def braid_size(w):
+    """The braid's tie, length and width for rig/braid.py, in eye line to chin heights (L1451): its length from the
+    art's side hair, the lowest hair below the tie, unless that hair runs off the picture's foot."""
+    pts = json.load(open(w(SIDE_MARKS)))['pts']
+    mask = np.asarray(Image.open(w(SIDE_HAIR))) > 127
+    rows = np.nonzero(mask.any(1))[0]
+    h = max(1.0, pts['152'][1] - pts['33'][1])
+    long_ = BRAID_LONG
+    if len(rows) and rows.max() < mask.shape[0] - 2:
+        long_ = float(np.clip((rows.max() - pts['33'][1]) / h - BRAID_TIE, *BRAID_LENGTHS))
+    return ['--tie', '%.3f' % BRAID_TIE, '--length', '%.3f' % long_, '--width', '%.3f' % BRAID_WIDE]
+
+
+def plait(P, w, d, on, st):
     """The style on the head in on/ with its tail plaited into one braid (rig/braid.py, L1450), in d/braided/, or
     None when it would not plait."""
     bon = os.path.join(d, 'braided')
@@ -857,8 +874,9 @@ def plait(P, d, on, st):
     for f in os.listdir(on):
         if f.endswith(JSON):
             shutil.copy(os.path.join(on, f), bon)
-    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--']
-    code, said = run(cmd + [os.path.join(on, PAINTED_NAME), os.path.join(bon, PAINTED_NAME)])
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--', os.path.join(on, PAINTED_NAME)]
+    cmd += [os.path.join(bon, PAINTED_NAME), '--fit', w(FIT_FILE)] + braid_size(w)
+    code, said = run(cmd)
     if code:
         print('facemake: hair style %s not braided: %s' % (st, said.strip().splitlines()[-1:]))
         return None
@@ -902,7 +920,7 @@ def pick_hair(P, w):
         if not on:
             continue
         rows.append((score_style(P, w, d, on, st), st, on, pack, credit))
-        bon = plait(P, d, on, st) if st in BRAID_FROM else None
+        bon = plait(P, w, d, on, st) if st in BRAID_FROM else None
         if bon:
             rows.append((score_style(P, w, d, bon, st + BRAIDED), st + BRAIDED, bon, pack, credit))
     value, st, on, pack, credit = max(rows)

@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.52 (2026-12-30)
+
+- Rules from Character Rig Kit commit a6e9bfa: 1264 rules.
+  - Make a person: the braid is tied where the art ties it, at the nape, and the back of the cap is pulled down to
+    it, so no stub or bare patch is left; its strands are fat and touch, narrowing to a band near the end with a
+    tuft below and a band at the tie; it lies on the neck and back; the cap's dark blotches are evened; its length
+    is read from the art's side hair (L1451).
+
 ## 1.17.51 (2026-12-30)
 
 - Rules from Character Rig Kit commit 15aa416: 1263 rules.
