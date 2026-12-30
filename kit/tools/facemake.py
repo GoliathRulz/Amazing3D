@@ -413,7 +413,11 @@ def step_pose(P, w):
 
 
 def step_tune(P, w, rounds):
-    """The profile tuned: tools/facetune.py over the dials and the light."""
+    """The profile tuned: tools/facetune.py over the dials and the light, on a head whose eyes already look where the
+    art's do (L1428): the bare build's eyes look straight ahead, so from the side no iris showed and the side eye was
+    tuned on a white wedge that the later gaze step then changed."""
+    if not os.path.exists(w('tune/best.json')) and not os.path.exists(w('gazed/painted.blend')):
+        step_gaze(P, w)
     pts = json.load(open(w('side-marks.json')))['pts']
     box, _ = side_box(pts, Image.open(w('side.png')).size, P['side']['facing'])
     cmd = [
@@ -443,7 +447,8 @@ def step_tune(P, w, rounds):
 def front_check(P, w, blend, out):
     """A front render of blend with the tuned dials and the pose, its face points and tools/frontcheck.py's parts in
     out/parts.json (the bar P['bar']). Returns the parts."""
-    best = json.load(open(w('tune/best.json')))
+    tuned = w('tune/best.json')
+    best = json.load(open(tuned)) if os.path.exists(tuned) else {}
     with open(w('best-set.json'), 'w', encoding='utf-8') as fo:
         json.dump([best], fo)
     env = dict(os.environ, POSE=w('pose.json'))

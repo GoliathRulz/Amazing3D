@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.44 (2026-12-30)
+
+- Rules from Character Rig Kit commit a80475b: 1241 rules.
+  - Make a person: the eyes are turned to the art's gaze before the tune as well as after it, so the tuner scores the
+    side eye the finished head will have instead of one looking straight ahead (`facemake.py`, L1428).
+
 ## 1.17.43 (2026-12-30)
 
 - Rules from Character Rig Kit commit abda3fe: 1240 rules.
