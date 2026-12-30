@@ -3,6 +3,11 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.11 (2026-12-30)
+
+- **A braid's tie keeps its colour**: a band colour set for a person (the "band" setting in the person file, for a
+  braid's hair tie) is no longer dropped when you press Make again.
+
 ## 1.11.10 (2026-12-30)
 
 - **More pictures, a more exact face from every angle**: Make a person now takes three more pictures, all optional:
