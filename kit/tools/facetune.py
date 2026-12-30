@@ -72,7 +72,20 @@ PAST_WEIGHT = 10.0
 MAX_TILT = 15.0
 GAIN = 0.003
 KEEP_WEIGHT = 3.0
-SIDE_PARTS = ('likeness', 'eye', EYE_PLACE, 'nose', 'bridge', 'lips', 'mouth corner', 'lip fold', 'chin', 'throat')
+SIDE_PARTS = (
+    'likeness',
+    'eye',
+    EYE_PLACE,
+    'forehead',
+    'nose',
+    'bridge',
+    'lips',
+    'mouth corner',
+    'lip fold',
+    'chin',
+    'throat',
+)
+FOREHEAD_FROM, FOREHEAD_HAIR, FOREHEAD_ROWS = 0.25, 3, 0.1
 PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
@@ -376,7 +389,25 @@ def score_spans(A, M, facing, h, out, pts, spans):
         out[name] = round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3) if gaps else 0.0
 
 
-def profile_parts(art, mod, pts, facing, mpts=None):
+def forehead_gap(A, M, pts, facing, h, hair):
+    """The forehead's score (L1445): the mean gap of the two outlines' front edges over its rows, from FOREHEAD_FROM
+    above the eye corner up to the art's hairline, on the scale of the nose and chin; None with too few rows."""
+    gaps = []
+    for y in range(int(pts['33'][1] - FOREHEAD_FROM * h), -1, -1):
+        xa, xm = np.nonzero(A[y])[0], np.nonzero(M[y])[0]
+        if not (len(xa) and len(xm)):
+            break
+        fa, fm = (xa.min(), xm.min()) if facing == 'left' else (xa.max(), xm.max())
+        back = range(fa, fa + FOREHEAD_HAIR) if facing == 'left' else range(fa - FOREHEAD_HAIR + 1, fa + 1)
+        if hair is not None and any(0 <= x < A.shape[1] and hair[y, x] for x in back):
+            break
+        gaps.append(abs(float(fa - fm)))
+    if len(gaps) < FOREHEAD_ROWS * h:
+        return None
+    return round(max(0.0, 1 - PROFILE_K * float(np.mean(gaps)) / h), 3)
+
+
+def profile_parts(art, mod, pts, facing, mpts=None, hair=None):
     """The nose (eye corner to under the nose), the lips (under the nose to the lower lip's foot, L1371) and the chin
     (lower lip's foot to the chin's foot) scored on their own
     outline: each row's front-most point in the art and in the laid model, their mean gap over eye to chin height, so
@@ -396,6 +427,9 @@ def profile_parts(art, mod, pts, facing, mpts=None):
         out['mouth corner'] = round(max(0.0, 1 - PROFILE_K * float(gap) / h), 3)
     if '4' in pts:
         out['bridge'] = bridge_bend(A, M, pts, facing, h)
+    fh = forehead_gap(A, M, pts, facing, h, hair)
+    if fh is not None:
+        out['forehead'] = fh
     ea, em = side_eye(art, pts, facing), side_eye(mod, pts, facing)
     if ea:
         ha, la = ea[1] - ea[0] + 1, abs(ea[3] - ea[2]) + 1
@@ -447,7 +481,8 @@ def score(a, rdir, work, idx, art, pts):
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
     r = json.load(open(rj))
     pp = r.get('points', {})
-    parts = profile_parts(art, mod, pts, a.facing, mpts)
+    hair = np.asarray(Image.open(a.hair).convert('L')) > 128 if a.hair else None
+    parts = profile_parts(art, mod, pts, a.facing, mpts, hair)
     tone = tone_gap(art, mod, np.asarray(ig) > 128, a.box)
     res = {
         'tone': tone,

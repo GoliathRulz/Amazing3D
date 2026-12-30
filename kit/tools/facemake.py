@@ -367,9 +367,8 @@ def step_build(P, w):
     for band in ('orbit', 'cheek', 'jaw'):
         for way in ('out', 'in'):
             keys['tune:quarter-%s-%s' % (band, way)] = {'detail': {}}
-    for part in ('brow-ridge', 'nose-root', 'forehead'):
-        for way in ('out', 'in'):
-            keys['tune:%s-%s' % (part, way)] = {'detail': {}}
+    for name in ('brow-ridge-out', 'nose-root-out', 'nose-root-in', 'forehead-out', 'forehead-in'):
+        keys['tune:%s' % name] = {'detail': {}}
     S['keys'] = keys
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)

@@ -31,6 +31,7 @@ KEYS = {
     'nose-root': {'band': ('share', 0.11, 0.27), 'across': ((133, 362), 0.6), 'move': 0.006, 'normal': True},
 }
 FOREHEAD_KEY = {'ramp': (0.35, 0.48, 0.70), 'across': ((54, 284), 1.0), 'move': 0.008}
+WAYS = {'brow-ridge': (('out', 1.0),)}
 ACROSS_EASE = 0.008
 SCALP_EASE = 0.025
 WIDEST = (234, 454)
@@ -135,7 +136,7 @@ def main(argv):
         w *= 1.0 / max(w.max(), 1e-9)
         move, normal = key_move(name)
         way = nrm if normal else ahead
-        for side, sign in (('out', 1.0), ('in', -1.0)):
+        for side, sign in WAYS.get(name, (('out', 1.0), ('in', -1.0))):
             kname = 'tune:%s-%s' % (name, side)
             k = keys.get(kname) or body.shape_key_add(name=kname, from_mix=False)
             k.data.foreach_set('co', (base + way * (sign * move * w)[:, None]).ravel())
