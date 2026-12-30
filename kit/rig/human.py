@@ -327,6 +327,8 @@ if S.get('talking_face'):
         if len(ix_): Vf_[ix_] += d_
         FV[n_] = Vf_
     FACE = sorted(FV)
+    KR = to_kit(Vb)
+    def fk(V): return Kb + to_kit(V) - KR
     def face_keys(o, at):
         """each face shape as a shape key on o (0 to 1, at rest 0); at(V) gives o's points for a base mesh V"""
         if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
@@ -334,7 +336,7 @@ if S.get('talking_face'):
             kb = o.shape_key_add(name=n_, from_mix=False); kb.slider_min, kb.slider_max = 0.0, 1.0
             for j, v in enumerate(at(FV[n_])): kb.data[j].co = Vector(v)
             kb.value = 0.0
-    face_keys(body, lambda V: to_kit(V)[bvs])
+    face_keys(body, lambda V: fk(V)[bvs])
     face_keys(eyes, lambda V: to_kit(eyes_at(V)))
     teeth_m = material('teeth', lin('#EDE6D6'), 0.3); tongue_m = material('tongue', lin('#B8545C'), 0.45, 0.1)
     for gn_, nm_, mt_ in (('helper-upper-teeth', 'teeth_upper', teeth_m), ('helper-lower-teeth', 'teeth_lower', teeth_m),
@@ -343,11 +345,16 @@ if S.get('talking_face'):
         o_, ovs_ = mesh_obj(nm_, [f[0] for f in ff_], [f[1] for f in ff_], Kb, Kk, KW, mt_)
         miss_ = [v.index for v in o_.data.vertices if not v.groups]
         if miss_: (o_.vertex_groups.get('head') or o_.vertex_groups.new(name='head')).add(miss_, 1.0, 'REPLACE')
-        face_keys(o_, lambda V, ovs_=ovs_: to_kit(V)[ovs_]); MOUTH.append(o_)
+        face_keys(o_, lambda V, ovs_=ovs_: fk(V)[ovs_]); MOUTH.append(o_)
     moved = {}
     for n_ in FACE:
         ix_ = FD[n_][0]
-        moved[n_] = round(1000 * float(np.linalg.norm((to_kit(FV[n_]) - Kb)[ix_], axis=1).max()) if len(ix_) else 0.0, 2)
+        moved[n_] = round(1000 * float(np.linalg.norm((fk(FV[n_]) - Kb)[ix_], axis=1).max()) if len(ix_) else 0.0, 2)
+    BODY_STILL = 1e-6
+    bix_ = np.array(bvs)
+    stray = {n_: float(np.linalg.norm((fk(FV[n_]) - Kb)[np.setdiff1d(bix_, FD[n_][0])], axis=1).max()) for n_ in FACE}
+    bad_ = [n_ for n_, d_ in stray.items() if d_ > BODY_STILL]
+    if bad_: sys.exit('human: face shapes move skin their packs leave alone: %s (%.2f mm)' % (bad_[:5], 1000 * max(stray.values())))
     still = [n_ for n_ in FACE if moved[n_] < 0.3 and n_ != 'viseme_sil']
     print('talking face: %d shapes (52 face, 15 speech), teeth and tongue; each moves %.1f to %.1f mm' % (
         len(FACE), min(v for k, v in moved.items() if k != 'viseme_sil'), max(moved.values())))

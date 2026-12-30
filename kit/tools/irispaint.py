@@ -30,7 +30,8 @@ STOCK = {'size': 1024, 'pupil': 38.0, 'limbus': 118.0, 'centres': ((722, 302), (
 IRIS_SIDES = np.radians(np.r_[np.arange(-35, 36, 3), np.arange(145, 216, 3)])
 IRIS_LOW = np.radians(np.arange(55, 126, 3))
 LOW_GAIN = (1.0, 1.5)
-GLINT_K, GLINT_MIN = 1.6, 170.0
+GLINT_K, GLINT_MIN = 1.3, 170.0
+GLINT_TOP, GLINT_IN = 3.0, 0.8
 GLINT_AGREE = 0.25
 GLINT_R = (0.06, 0.25)
 
@@ -82,7 +83,9 @@ def glint(art, A):
         ys, xs = np.mgrid[int(cy - r) : int(cy + r) + 1, int(cx - r) : int(cx + r) + 1]
         px = art[ys.clip(0, art.shape[0] - 1), xs.clip(0, art.shape[1] - 1)]
         d, L = np.hypot(xs - cx, ys - cy) / r, px.mean(2)
-        hot = (d < 0.95) & (L > max(GLINT_K * np.median(L[(d > 0.35) & (d < 0.9)]), GLINT_MIN))
+        inside = d < GLINT_IN
+        top = np.percentile(L[inside], 100 - GLINT_TOP)
+        hot = inside & (L >= top) & (L > max(GLINT_K * np.median(L[(d > 0.35) & (d < 0.9)]), GLINT_MIN))
         if not hot.any():
             return None
         found.append(

@@ -62,6 +62,7 @@ STEPS = [
     'tune',
     'gaze',
     'tone',
+    'hair',
     'gate',
 ]
 HAIR_TALL, HAIR_LONG, HAIR_BOB, HAIR_TIED, HAIR_TAIL = 0.7, 0.6, -0.15, 0.12, 0.28
@@ -69,6 +70,7 @@ LASHES = 'mindfront_eyelashes_05'
 HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponytail01', 'short': 'short02'}
 LEVEL = 'realistic'
 TONE_PASSES = 2
+HAIR_PASSES = 2
 GAZE_PASSES = 2
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
 BEARD_ROUGH = 2.0
@@ -468,8 +470,8 @@ def front_check(P, w, blend, out):
 
 
 def blend_of(w):
-    """The blend the gate shows: the newest of the toned skin, the turned eyes and the painted build."""
-    for d in ('toned', 'gazed', 'build'):
+    """The blend the gate shows: the newest of the toned hair, the toned skin, the turned eyes and the painted build."""
+    for d in ('haired', 'toned', 'gazed', 'build'):
         if os.path.exists(w(d + '/painted.blend')):
             return w(d + '/painted.blend')
     return w('build/painted.blend')
@@ -520,8 +522,70 @@ def side_check(P, w):
     return json.load(open(w('gate-side/tune.json')))[-1]['score']
 
 
+def hair_check(P, w, blend, out):
+    """The hair scored with it on (L1415): a front render of blend with the hair kept (rig/tunerender.py HAIR=1), its
+    face points and hair (tools/mpmarks.py, tools/hairseg.py), and tools/hairlike.py's parts against the art's."""
+    env = dict(os.environ, POSE=w('pose.json'), HAIR='1')
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, '1024', 'front', '0']
+    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env)
+    if p.returncode:
+        raise Stop('hair render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
+    pic, marks, seg = os.path.join(out, '0', 'front.png'), os.path.join(out, 'marks.json'), os.path.join(out, 'seg.npz')
+    must([P['mp'], tool('mpmarks.py'), pic, marks, '--model', P['landmarker']], 'hair render points')
+    must([P['mp'], tool('hairseg.py'), pic, seg, '--model', P['segmenter']], 'hair render hair')
+    cmd = [P['bpy'], tool('hairlike.py'), P['front']['art'], w('art-marks.json'), w('seg.npz'), pic, marks, seg]
+    box = ['--box', ','.join(str(int(v)) for v in P['front']['box'])] if P['front'].get('box') else []
+    cmd += [os.path.join(out, 'check'), '--bar', str(P['bar'])] + box
+    must(cmd, 'hair check', ok=(0, 1))
+    return json.load(open(os.path.join(out, 'check', 'hair.json')))['parts']
+
+
+def hair_side(P, w, blend, out):
+    """The hair's median colour from the side, art and render (L1417), as hairtone.py reads it: a side render with the
+    hair on (rig/tunerender.py HAIR=1, turned as side_check turns it), its hair (tools/hairseg.py), and the art's side
+    under its own hair mask (side-crop.png, side-hair.png). Writes out/hair.json and returns its path."""
+    env = dict(os.environ, POSE=w('pose.json'), HAIR='1')
+    tag, yaw = ('left', '270') if P['side']['facing'] == 'right' else ('side', '90')
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'tunerender.py'), '--', blend, out, '1024', tag, yaw]
+    p = subprocess.run(cmd + [w('best-set.json')], capture_output=True, text=True, env=env)
+    if p.returncode:
+        raise Stop('side hair render failed: ' + (p.stdout + p.stderr).strip().splitlines()[-1])
+    pic, seg = os.path.join(out, '0', tag + '.png'), os.path.join(out, 'seg.npz')
+    must([P['mp'], tool('hairseg.py'), pic, seg, '--model', P['segmenter']], 'side render hair')
+    ren = np.asarray(Image.open(pic).convert('RGB')).astype(float)
+    rh = np.squeeze(np.load(seg)['hair']) > 0.5
+    art = np.asarray(Image.open(w('side-crop.png')).convert('RGB')).astype(float)
+    ah = np.asarray(Image.open(w('side-hair.png'))) > 127
+    if not rh.any() or not ah.any():
+        return None
+    f = os.path.join(out, 'hair.json')
+    with open(f, 'w', encoding='utf-8') as fo:
+        json.dump({'colour_art': np.median(art[ah], 0).tolist(), 'colour_render': np.median(ren[rh], 0).tolist()}, fo)
+    return f
+
+
+def step_hair(P, w):
+    """The hair brought to the art's colour (L1416): measured with it on, from the front (hair_check) and the side
+    (hair_side, L1417), and toned (rig/hairtone.py) by the gain both views allow."""
+    shutil.rmtree(w('haired'), ignore_errors=True)
+    for n in range(HAIR_PASSES):
+        src = blend_of(w)
+        hair_check(P, w, src, w('hair-%d' % n))
+        side = hair_side(P, w, src, w('hair-side-%d' % n))
+        tmp = w('haired-new')
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        for f in os.listdir(os.path.dirname(src)):
+            if f.endswith('.json'):
+                shutil.copy(os.path.join(os.path.dirname(src), f), tmp)
+        cmd = [P['bpy'], os.path.join(KIT, 'rig', 'hairtone.py'), '--', src, w('hair-%d/check/hair.json' % n)]
+        must(cmd + [os.path.join(tmp, 'painted.blend')] + ([side] if side else []), 'hair tone')
+        shutil.rmtree(w('haired'), ignore_errors=True)
+        os.rename(tmp, w('haired'))
+
+
 def step_gate(P, w):
-    """The gate: every front part (tools/frontcheck.py) on the finished head, and its side (side_check, L1386; the
+    """The gate: every front part (tools/frontcheck.py) and the hair (hair_check) on the finished head, and its side (side_check, L1386; the
     tuner's last row for an older tune). Returns the worst front part, the side score and the parts."""
     parts = front_check(P, w, blend_of(w), w('gate'))
     shutil.rmtree(w('front'), ignore_errors=True)
@@ -532,6 +596,7 @@ def step_gate(P, w):
         rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
         side = rows[-1].get('side', rows[-1]['score'])
     shown = gate_scores(parts)
+    shown.update(hair_check(P, w, blend_of(w), w('gate-hair')))
     return min(shown.values()), side, shown
 
 
