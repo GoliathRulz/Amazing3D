@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.47 (2026-12-30)
+
+- Rules from Character Rig Kit commit b5cd128: 1247 rules.
+  - Make a person paints again. On 1.17.46 every face stopped at the paint step with an error, before any tuning:
+    two things in `facebake.py` shared one name. The paint now matches the paint from before that change pixel for
+    pixel (L1433). Update from 1.17.46 before making a person.
+
 ## 1.17.46 (2026-12-30)
 
 - Rules from Character Rig Kit commit 08a4ac5: 1246 rules.
