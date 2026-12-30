@@ -48,11 +48,23 @@ DATA = {
     'licence': 'LICENSE.ASSETS.md',
     'sha256': '533aec0f2aeedadf7a41116999f1fc46f3865229650f36478dfdc0a9a881ec7b',
 }
-# MakeHuman's system assets (every one of its 94 assets is marked CC0 in the pack's own list): the hair the kit puts on
-# a person. Kept as downloaded; the kit reads the zip itself.
-PACK = (
-    'https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip',
-    'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107',
+# The hair the kit puts on a person, kept as downloaded (the kit reads each zip itself): MakeHuman's system assets
+# (every one of its 94 assets marked CC0 in the pack's own list) and the community hair packs hair01 (25 styles, all
+# marked CC0) and hair02 (21 styles by Elvaerwyn, all marked CC-BY: a person wearing one names the author, see NOTICE).
+# The kit's hair step tries every style and keeps the one most like the art.
+PACKS = (
+    (
+        'https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip',
+        'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107',
+    ),
+    (
+        'https://files.makehumancommunity.org/asset_packs/hair01/hair01_cc0.zip',
+        '49445d69848a313ec41a9970f6a0fe4bcf925c9f1c6ef40a76f119c2e07940c9',
+    ),
+    (
+        'https://files.makehumancommunity.org/asset_packs/hair02/hair02_ccby.zip',
+        'c681e5efd37df4007a52253a8d071aedbfe3b614f199d8dae4ae76d5bd7d95c9',
+    ),
 )
 
 
@@ -122,7 +134,7 @@ def whole(folder, lock):
     if not (os.path.isdir(home) and data_digest(home) == DATA['sha256']):
         return False
     files = [(os.path.join(folder, 'models', n), w) for n, (_, w) in MODELS.items()]
-    files.append((os.path.join(folder, 'packs', os.path.basename(PACK[0])), PACK[1]))
+    files += [(os.path.join(folder, 'packs', os.path.basename(url)), want) for url, want in PACKS]
     return all(kept(folder, p, w, os.path.basename(p)) for p, w in files)
 
 
@@ -150,8 +162,9 @@ def main():
     for name, (url, want) in MODELS.items():
         fetch(folder, url, os.path.join(folder, 'models', name), want, 'the face model ' + name)
     data(folder)
-    url, want = PACK
-    fetch(folder, url, os.path.join(folder, 'packs', os.path.basename(url)), want, "MakeHuman's hair")
+    for url, want in PACKS:
+        name = os.path.basename(url)
+        fetch(folder, url, os.path.join(folder, 'packs', name), want, 'the hair pack ' + name)
     print('The person tools are set up.')
 
 

@@ -3,6 +3,16 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.7 (2026-12-30)
+
+Make a person can choose from 56 hairstyles instead of 10.
+
+- **More hairstyles**: setting up the person tools now also downloads the MakeHuman community hair packs hair01 (25
+  styles, CC0) and hair02 (21 realistic styles by Elvaerwyn, CC-BY), each checked against its fingerprint. With rules
+  1.17.41 or newer, Make a person tries every style on the finished head and keeps the one most like the art's hair.
+  A person wearing an Elvaerwyn style carries the credit to show with her (see NOTICE). Setting up again downloads
+  about 300 MB more.
+
 ## 1.11.6 (2026-12-29)
 
 Make a person tunes a realistic face until it stops getting better.
