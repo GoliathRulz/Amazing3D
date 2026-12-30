@@ -367,6 +367,9 @@ def step_build(P, w):
     for band in ('orbit', 'cheek', 'jaw'):
         for way in ('out', 'in'):
             keys['tune:quarter-%s-%s' % (band, way)] = {'detail': {}}
+    for part in ('brow-ridge', 'nose-root', 'forehead'):
+        for way in ('out', 'in'):
+            keys['tune:%s-%s' % (part, way)] = {'detail': {}}
     S['keys'] = keys
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)
@@ -380,6 +383,8 @@ def step_build(P, w):
     must([P['bpy'], os.path.join(KIT, 'rig', 'nosewing.py'), '--', w(BUILT_FILE), w(FIT_FILE)], 'nose wing')
     quarter = [P['bpy'], os.path.join(KIT, 'rig', 'quarterfill.py'), '--', w(BUILT_FILE), w(FIT_FILE)]
     must(quarter, 'three-quarter outline keys')
+    profile = [P['bpy'], os.path.join(KIT, 'rig', 'profilefill.py'), '--', w(BUILT_FILE), w(FIT_FILE)]
+    must(profile, 'brow, nose root and forehead keys')
 
 
 def beard(P, w):
