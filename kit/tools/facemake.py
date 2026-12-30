@@ -832,6 +832,61 @@ def hair_side_shape(P, w, blend, out):
     return round(float((ga & gr).sum() / max(1, (ga | gr).sum())), 3)
 
 
+BRAID_FROM, BRAIDED = ('ponytail01',), ' braided'
+
+
+def score_style(P, w, d, on, st):
+    """One style's hair score on the finished head: the mean of its shape, hairline and hair over the face from the
+    front (L1437) and its outline from the side (L1448)."""
+    tag = 'check' if not st.endswith(BRAIDED) else 'check-braided'
+    parts = hair_check(P, w, os.path.join(on, PAINTED_NAME), os.path.join(d, tag), *PICK_VIEW)
+    over = parts.get('hair over face', 1.0)
+    side = hair_side_shape(P, w, os.path.join(on, PAINTED_NAME), os.path.join(d, tag.replace('check', 'side')))
+    print(
+        'facemake: hair style %s: shape %.3f, hairline %.3f, over face %.3f, side %.3f'
+        % (st, parts['hair shape'], parts['hairline'], over, side)
+    )
+    return (parts['hair shape'] + parts['hairline'] + over + side) / 4
+
+
+def plait(P, d, on, st):
+    """The style on the head in on/ with its tail plaited into one braid (rig/braid.py, L1450), in d/braided/, or
+    None when it would not plait."""
+    bon = os.path.join(d, 'braided')
+    os.makedirs(bon, exist_ok=True)
+    for f in os.listdir(on):
+        if f.endswith(JSON):
+            shutil.copy(os.path.join(on, f), bon)
+    cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--']
+    code, said = run(cmd + [os.path.join(on, PAINTED_NAME), os.path.join(bon, PAINTED_NAME)])
+    if code:
+        print('facemake: hair style %s not braided: %s' % (st, said.strip().splitlines()[-1:]))
+        return None
+    return bon
+
+
+def style_on(P, S, src, d, pack, st):
+    """One style built once with the spec (rig/human.py) and its hair put on the finished head src (rig/hairswap.py),
+    in d/on/; None when the style did not build."""
+    if not os.path.exists(os.path.join(d, 'build', 'rigged.blend')):
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'spec.json'), 'w', encoding='utf-8') as fo:
+            json.dump({**S, 'hair_style': {**S['hair_style'], 'pack': pack, 'style': st}}, fo)
+        cmd = [P['bpy'], HUMAN_TOOL, '--', os.path.join(d, 'spec.json'), os.path.join(d, 'build'), '--views', '']
+        code, said = run(cmd, os.path.join(KIT, 'rig'))
+        if code:
+            print('facemake: hair style %s left out, it did not build: %s' % (st, said.strip().splitlines()[-1:]))
+            return None
+    on = os.path.join(d, 'on')
+    os.makedirs(on, exist_ok=True)
+    for f in os.listdir(os.path.dirname(src)):
+        if f.endswith(JSON):
+            shutil.copy(os.path.join(os.path.dirname(src), f), on)
+    swap = [P['bpy'], os.path.join(KIT, 'rig', 'hairswap.py'), '--', src, os.path.join(d, 'build', 'rigged.blend')]
+    must(swap + [os.path.join(on, PAINTED_NAME)], 'hair swap %s' % st)
+    return on
+
+
 def pick_hair(P, w):
     """The hairstyle most like the art's (L1423): the spec built once with each style of its pack, each hair put on
     the finished head (rig/hairswap.py) and scored with it on (hair_check), and the best by hair shape and hairline
@@ -843,34 +898,17 @@ def pick_hair(P, w):
     src, rows = blend_of(w), []
     for pack, st, credit in hair_styles(S):
         d = os.path.join(w('hairpick'), st)
-        if not os.path.exists(os.path.join(d, 'build', 'rigged.blend')):
-            os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, 'spec.json'), 'w', encoding='utf-8') as fo:
-                json.dump({**S, 'hair_style': {**S['hair_style'], 'pack': pack, 'style': st}}, fo)
-            cmd = [P['bpy'], HUMAN_TOOL, '--', os.path.join(d, 'spec.json'), os.path.join(d, 'build'), '--views', '']
-            code, said = run(cmd, os.path.join(KIT, 'rig'))
-            if code:
-                print('facemake: hair style %s left out, it did not build: %s' % (st, said.strip().splitlines()[-1:]))
-                continue
-        on = os.path.join(d, 'on')
-        os.makedirs(on, exist_ok=True)
-        for f in os.listdir(os.path.dirname(src)):
-            if f.endswith(JSON):
-                shutil.copy(os.path.join(os.path.dirname(src), f), on)
-        swap = [P['bpy'], os.path.join(KIT, 'rig', 'hairswap.py'), '--', src, os.path.join(d, 'build', 'rigged.blend')]
-        must(swap + [os.path.join(on, PAINTED_NAME)], 'hair swap %s' % st)
-        parts = hair_check(P, w, os.path.join(on, PAINTED_NAME), os.path.join(d, 'check'), *PICK_VIEW)
-        over = parts.get('hair over face', 1.0)
-        side = hair_side_shape(P, w, os.path.join(on, PAINTED_NAME), os.path.join(d, 'side'))
-        rows.append(((parts['hair shape'] + parts['hairline'] + over + side) / 4, st, on, pack, credit))
-        print(
-            'facemake: hair style %s: shape %.3f, hairline %.3f, over face %.3f, side %.3f'
-            % (st, parts['hair shape'], parts['hairline'], over, side)
-        )
+        on = style_on(P, S, src, d, pack, st)
+        if not on:
+            continue
+        rows.append((score_style(P, w, d, on, st), st, on, pack, credit))
+        bon = plait(P, d, on, st) if st in BRAID_FROM else None
+        if bon:
+            rows.append((score_style(P, w, d, bon, st + BRAIDED), st + BRAIDED, bon, pack, credit))
     value, st, on, pack, credit = max(rows)
     shutil.rmtree(w('haired'), ignore_errors=True)
     shutil.copytree(on, w('haired'))
-    S['hair_style'].update(pack=pack, style=st)
+    S['hair_style'].update(pack=pack, style=st.removesuffix(BRAIDED), braid=st.endswith(BRAIDED))
     if credit:
         S['hair_style']['credit'] = '%s by %s (CC-BY)' % (st, credit)
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:

@@ -4,12 +4,15 @@ Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
 ## 1.17.51 (2026-12-30)
 
-- Rules from Character Rig Kit commit 524455e: 1262 rules.
+- Rules from Character Rig Kit commit 15aa416: 1263 rules.
   - Make a person: the hair pick also looks at each style from the side and scores how alike its outline is to the
     art's side hair, so a long tail down the back beats a short cut that only matches from the front (L1448).
   - Make a person: the front check scores each brow's slope and its inner end's height, and the tuner tunes both, so
     brows that sit low at the inner end and read stern no longer pass on their points' mean distance (L1449). A
     person tuned before this update gets the new scores on a rerun from the tune.
+  - Make a person: a braid builder. `rig/braid.py` plaits a slicked ponytail's tail into one three strand braid down
+    the back, in the hair's own colours, and the hair pick scores the braided style beside the others, so art with
+    one braid gets one (L1450).
 
 ## 1.17.50 (2026-12-30)
 
