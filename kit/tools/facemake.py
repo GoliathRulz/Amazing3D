@@ -10,7 +10,9 @@ person's README, which names man or woman and the age), "front": {"art": picture
 "box": [x0, y0, x1, y1] (the front face on it, pixels; optional)}, "side": {"box": the profile's head on the same
 picture (pixels), "facing": "left" or "right", "marks": hand-marked side_marks.json in the box's own pixels (optional:
 tools/profilemarks.py finds them)}, "quarters": [{"art": a three-quarter picture, "box": its face (pixels; optional)},
-...] (optional: each is held to the bar at the gate by tools/quartercheck.py, L1429),
+...] (optional: each is held to the bar at the gate by tools/quartercheck.py, L1429), "sides": [{"art": another
+profile, the other side's (or the same side's again), "facing", "box" and "marks" as "side" has them}, ...] (optional:
+each is scored at the gate as the side is, and the side's score is the lowest of all of them, L1432),
 "bpy": a python with Blender's bpy and scipy, "mp": a python with mediapipe, "landmarker": face_landmarker.task,
 "segmenter": selfie_multiclass_256x256.tflite, "data": MakeHuman's data folder}. Paths are as given (absolute is best).
 Flow: the steps (STEPS, each writes into work_dir and is skipped when its answer is there): marks (the art's 478 face
@@ -70,6 +72,7 @@ MARKS_TOOL = 'mpmarks.py'
 PAINTED_NAME = 'painted.blend'
 POSE_FILE = 'pose.json'
 HAIR_MAP = 'seg.npz'
+TUNE_TOOL = 'facetune.py'
 SIDE_CROP = 'side-crop.png'
 SIDE_HAIR = 'side-hair.png'
 SIDE_MARKS = 'side-marks.json'
@@ -466,7 +469,7 @@ def step_tune(P, w, rounds):
     box, _ = side_box(pts, Image.open(w(SIDE_FILE)).size, P['side']['facing'])
     cmd = [
         sys.executable,
-        tool('facetune.py'),
+        tool(TUNE_TOOL),
         w(FITTED_SPEC),
         blend_of(w),
         w(SIDE_FILE),
@@ -577,7 +580,7 @@ def side_check(P, w):
         return None
     pts = json.load(open(w(SIDE_MARKS)))['pts']
     box, _ = side_box(pts, Image.open(w(SIDE_FILE)).size, P['side']['facing'])
-    cmd = [sys.executable, tool('facetune.py'), w(FITTED_SPEC), blend_of(w), w(SIDE_FILE), w(SIDE_MARKS)]
+    cmd = [sys.executable, tool(TUNE_TOOL), w(FITTED_SPEC), blend_of(w), w(SIDE_FILE), w(SIDE_MARKS)]
     cmd += [w(FIT_FILE), w('gate-side'), '--box', ','.join('%.3f' % v for v in box), '--facing', P['side']['facing']]
     cmd += ['--hair', w(SIDE_HAIR), '--pose', w(POSE_FILE), '--rounds', '0', '--python', P['bpy']]
     cmd += ['--bar', str(P['bar']), '--start', w(BEST_FILE), '--laid', w('tune/laid.json')]
@@ -586,6 +589,49 @@ def side_check(P, w):
     shutil.rmtree(w('gate-side'), ignore_errors=True)
     must(cmd, 'side check', ok=(0, 2))
     return json.load(open(w('gate-side/tune.json')))[-1]['score']
+
+
+def profile_cut(P, d, sd):
+    """Another profile's picture cut out (L1432): its box (or the whole picture), the segmenter's hair mask and its
+    background made clear, as step_marks does for the side, and its points (given, or found). Returns the folder's
+    side picture, points and hair mask."""
+    x0, y0, x1, y1 = (int(v) for v in sd.get('box') or (0, 0, *Image.open(sd['art']).size))
+    crop, seg = os.path.join(d, 'crop.png'), os.path.join(d, HAIR_MAP)
+    Image.open(sd['art']).convert('RGB').crop((x0, y0, x1, y1)).save(crop)
+    must([P['mp'], tool(HAIR_TOOL), crop, seg, '--model', P['segmenter']], 'other profile hair mask')
+    S = np.load(seg)
+    hair, side, marks = os.path.join(d, 'hair.png'), os.path.join(d, 'side.png'), os.path.join(d, 'marks.json')
+    Image.fromarray(((np.squeeze(S['hair']) > 0.25) * 255).astype(np.uint8)).save(hair)
+    keep = (np.squeeze(S['cat']) != 0).astype(np.uint8) * 255
+    Image.fromarray(np.dstack([np.asarray(Image.open(crop)), keep])).save(side)
+    if sd.get('marks'):
+        shutil.copy(sd['marks'], marks)
+        return side, marks, hair
+    code, out = run([P['bpy'], tool('profilemarks.py'), side, marks, '--facing', sd['facing']])
+    if code:
+        raise Stop(
+            'the other profile %s needs hand marks ("marks"): %s' % (sd['art'], out.strip().splitlines()[-1:]), 3
+        )
+    return side, marks, hair
+
+
+def other_side(P, w, i, sd):
+    """Another profile scored as the side is at the gate (L1432): tools/facetune.py with no rounds on the finished head
+    at the tune's best dials, turned to face the way that picture does. A face built from one profile can pass it and
+    miss the other: no face is the same on both sides. Returns its score."""
+    d = w('profile-%d' % i)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    side, marks, hair = profile_cut(P, d, sd)
+    box, _ = side_box(json.load(open(marks))['pts'], Image.open(side).size, sd['facing'])
+    cmd = [sys.executable, tool(TUNE_TOOL), w(FITTED_SPEC), blend_of(w), side, marks, w(FIT_FILE)]
+    cmd += [os.path.join(d, 'check'), '--box', ','.join('%.3f' % v for v in box), '--facing', sd['facing']]
+    cmd += ['--hair', hair, '--pose', w(POSE_FILE), '--rounds', '0', '--python', P['bpy']]
+    cmd += ['--bar', str(P['bar']), '--start', w(BEST_FILE)]
+    if sd['facing'] == 'right':
+        cmd += ['--tag', 'left', '--yaw', '270']
+    must(cmd, 'other profile check', ok=(0, 2))
+    return json.load(open(os.path.join(d, 'check', 'tune.json')))[-1]['score']
 
 
 def quarter_render(P, w, blend, d, A, turns):
@@ -653,7 +699,7 @@ def quarter_check(P, w, blend, i, q):
     rows += [r for r in quarter_render(P, w, blend, d, A, [near + f for f in QUARTER_HALF]) if fit_of(r) is not None]
     close = [r for r in rows if abs(r['yaw'] - near) <= TURN_NEAR]
     for r in close:
-        r['seg'] = os.path.join(os.path.dirname(r['pic']), 'seg.npz')
+        r['seg'] = os.path.join(os.path.dirname(r['pic']), HAIR_MAP)
     mp_batch(P, [{'pic': r['pic'], 'seg': r['seg']} for r in close], os.path.join(d, 'classes.json'))
     with open(os.path.join(d, 'renders.json'), 'w', encoding='utf-8') as fo:
         json.dump(rows, fo)
@@ -798,7 +844,8 @@ def step_hair(P, w):
 def step_gate(P, w):
     """The gate: every front part (tools/frontcheck.py), the hair (hair_check) and each three-quarter art's parts and
     outline bands (quarter_check, L1429) on the finished head, and its side (side_check, L1386; the tuner's last row
-    for an older tune). Returns the worst part, the side score and the parts."""
+    for an older tune), the lowest of it and each other profile's (other_side, L1432). Returns the worst part, the
+    side score and the parts."""
     parts = front_check(P, w, blend_of(w), w('gate'))
     shutil.rmtree(w('front'), ignore_errors=True)
     shutil.copytree(w('gate/check'), w('front'))
@@ -809,6 +856,10 @@ def step_gate(P, w):
         side = rows[-1].get('side', rows[-1]['score'])
     shown = gate_scores(parts)
     shown.update(hair_check(P, w, blend_of(w), w('gate-hair')))
+    for i, sd in enumerate(P.get('sides', [])):
+        other = other_side(P, w, i, sd)
+        shown['profile %d (%s)' % (i, sd['facing'])] = other
+        side = min(side, other)
     for i, q in enumerate(P.get('quarters', [])):
         rep = quarter_check(P, w, blend_of(w), i, q)
         name = '3/4 %s' % rep['facing'] + (' %d' % i if any('3/4 %s ' % rep['facing'] in k for k in shown) else '')
