@@ -55,6 +55,8 @@ STEP_WORDS = {
 QUARTERS = ('quarter-left.png', 'quarter-right.png')
 OTHER_SIDE = 'side-other.png'
 
+# what a person sets by hand in person.json, kept when Make writes it again: the braid's tie colour (rules L1457)
+KEPT_KEYS = ('band',)
 SHEET_KIND = 'clear'  # how the sheet is laid: a face made on the older black sheet is made again
 
 
@@ -103,9 +105,22 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
     }
     person.update(more_views(art, facing))
     path = os.path.join(work, 'person.json')
+    person.update(kept(path))
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(person, f, indent=1)
     return path
+
+
+def kept(path):
+    """The hand-set settings (KEPT_KEYS) of the person file already at path, so Make does not drop them."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: old[k] for k in KEPT_KEYS if k in old}
 
 
 def read(path):
