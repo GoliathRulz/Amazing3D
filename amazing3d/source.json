@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "2ca9572",
+    "commit": "3eb809a",
     "copied": "2027-01-01"
   },
   "rules": {
-    "kept": 1336,
+    "kept": 1338,
     "leftOut": 78,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "fb7ce3c22e9287ee3c0344a90084bb722c046e7becb89a7de056e774229a8229",
+    "rules": "1836654a59e8d0fbe7ff745bf9bdc271ae03c01d70286ec260e6c3e9ec03dd2c",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "b3e4f7760e4d31c3813c996d7da66283dcb46d8597753810597784dff670a21f",
@@ -93,7 +93,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "f49a90445962009130c79153c445c5aefa5ddc108e61ee9da3d063c7e5c86cfc",
+    "rules.json": "e1ff3b904dbb5d6956657ed8911e89492d7c50a70540e095e29109607f5d6e8d",
     "artaudit.mjs": "2db86bf1a39711609483d679364de9815fa3bb62c5a5924e9e539dbccdb9e959",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -171,7 +171,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "cd9ea744e03f0c65ad59118c7175a4c0a139b65eb13a4b90c4c7a937316d1883",
     "studio/help-pack.js": "f237d27f743d1f9960e2608df5b4210857ec7e2323e55f86ed62272c89b3d43b",
-    "studio/rules.js": "4422729202bab0d91d75b4525f5b8d0e9e4a3ce1b2fa89abe1ea94e35c07c29e",
-    "studio/kit-source.js": "5b36af8f437ad36298876ae648e086f84ca45fab416364d2990071003680f59f"
+    "studio/rules.js": "383e99878d0847ec5e2501ca4aa86db259916a876910c054458c80ededd7d2e3",
+    "studio/kit-source.js": "60762ed311174a74afe4bc54f7afe97bb907c737b2b0a4e6efb7d7258b000a40"
   }
 }

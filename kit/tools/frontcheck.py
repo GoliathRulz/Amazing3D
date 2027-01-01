@@ -261,6 +261,7 @@ def score_front(A, R, argv, art, out, ren, seg):
     sc['brow length'] = round(max(0.0, min(1 - 0.1 * abs(m[1] - a[1]) / (LIP_DEV * a[1]) for a, m in zip(ba, bm))), 3)
     sc['brow place'] = browreach.place_score(la, lm)
     sc['brow wave'] = browreach.wave_score(la, lm)
+    sc['brow worst place'] = browreach.worst_place(la, lm)
     rj = os.path.join(out, 'facelike', 'facelike-front.json')
     feat = json.load(open(rj))['score'] if os.path.exists(rj) else 0.0
     tones = {'skin_art': cheeks(ai, QA).round(2).tolist(), 'skin_model': cheeks(ri, QR).round(2).tolist()}

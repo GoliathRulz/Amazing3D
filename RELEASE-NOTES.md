@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.58 (2027-01-01)
+
+- Rules from Character Rig Kit commit 3eb809a: 1338 rules.
+  - Make a person: at the end of the match step the face's widths are met to the front picture, eased off round the
+    eyes and the brow bone, and the lips' dark corners are sealed; kept only when the front is better for it (L1526).
+  - Checks: the gate reads each brow's one worst place, so a tail hooked down no longer passes on the brow's average
+    (L1527). A face that passed may now fall under the bar on it.
+
 ## 1.17.57 (2027-01-01)
 
 - Rules from Character Rig Kit commit 2ca9572: 1336 rules.
