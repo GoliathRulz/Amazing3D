@@ -44,6 +44,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -102,6 +103,9 @@ PART_DROP, TRADE_GAIN = 0.05, 0.05
 JOINT_AIM, JOINT_COST, JOINT_GUARD, JOINT_SHARES = 0.015, 0.02, 0.01, (1.0, 0.6, 0.35)
 JOINT_NOISE, JOINT_EYE = 0.005, 0.05
 ROUND_GAIN, STALL_ROUNDS = 0.002, 2
+TUNE_SECONDS = 7200
+STUCK_GAIN, STUCK_ROUNDS = 0.01, 2
+SPENT_FILE, STUCK_FILE = 'spent.json', 'stuck.json'
 FINE_DIALS = {
     'tune:neck/neck-trans-backward': 0.25,
     'tune:fill': 0.5,
@@ -134,6 +138,7 @@ def parse(argv):
     p.add_argument('--start')
     p.add_argument('--step', type=float, default=0.4)
     p.add_argument('--rounds', type=int, default=8)
+    p.add_argument('--seconds', type=int, default=TUNE_SECONDS, help='the most seconds of rounds (L1528)')
     p.add_argument('--size', type=int, default=768)
     p.add_argument('--samples', type=int, default=16)
     p.add_argument('--jobs', type=int, default=4)
@@ -950,7 +955,7 @@ def tuned_out(step, flat):
     return False
 
 
-def spent(wide, gain):
+def spent_wide(wide, gain):
     return wide and gain < WIDE_GAIN
 
 
@@ -958,30 +963,112 @@ def explores(rnd, wide_done):
     return rnd % EXPLORE_EVERY == EXPLORE_EVERY - 1 and not wide_done
 
 
+def spent_before(a):
+    """The rounds and seconds an earlier run of this tune spent (L1528): only a tune taken up from its best counts
+    them."""
+    f = os.path.join(a.out, SPENT_FILE)
+    if not (a.start and os.path.exists(f)):
+        return {'rounds': 0, 'seconds': 0}
+    with open(f, encoding='utf-8') as fi:
+        return json.load(fi)
+
+
+def keep_spent(a, spent):
+    """The rounds and seconds spent so far, written for a later run of this tune."""
+    with open(os.path.join(a.out, SPENT_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(spent, fo)
+
+
+def out_of_time(a, spent, took, wide):
+    """Whether the next round, as long as the last one of its kind took, would run past the tune's seconds."""
+    if spent['seconds'] + took.get(wide, 0) <= a.seconds:
+        return False
+    print('facetune: %d of %d seconds spent: stopping' % (spent['seconds'], a.seconds), flush=True)
+    return True
+
+
+def moved_under_bar(a, was, now):
+    """The parts under the bar before a round that rose by STUCK_GAIN in it."""
+    old, new = was.get('parts', {}), now.get('parts', {})
+    return [k for k, v in old.items() if v < a.bar and new.get(k, v) - v >= STUCK_GAIN]
+
+
+def report_stuck(a, first, best):
+    """The parts under the bar that never rose by STUCK_GAIN over the whole tune, printed and kept in STUCK_FILE."""
+    start, end = first.get('parts', {}), best.get('parts', {})
+    stuck = {k: [start[k], end.get(k, start[k])] for k in start if end.get(k, start[k]) < a.bar}
+    stuck = {k: v for k, v in stuck.items() if v[1] - v[0] < STUCK_GAIN}
+    with open(os.path.join(a.out, STUCK_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(stuck, fo, indent=1)
+    if stuck:
+        text = ', '.join('%s at %.3f' % (k, v[1]) for k, v in sorted(stuck.items(), key=lambda kv: kv[1][1]))
+        print('facetune: tuning cannot move: %s' % text, flush=True)
+
+
+def counted(a, S, was, best, wide, t0):
+    """A finished round counted (L1528): its seconds and the tune's spent kept for a later run, and whether it
+    lifted a part under the bar. True when the tune is stuck."""
+    S.took[wide] = round(time.time() - t0)
+    S.spent = {'rounds': S.spent['rounds'] + 1, 'seconds': S.spent['seconds'] + S.took[wide]}
+    keep_spent(a, S.spent)
+    S.stuck = 0 if moved_under_bar(a, was, best) else S.stuck + 1
+    return stuck_out(a, S.stuck)
+
+
+def saved(a, log, x):
+    """The tune's rows and its best dials written after a round."""
+    json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
+    json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
+
+
+def stuck_out(a, stuck):
+    """Whether STUCK_ROUNDS rounds in a row lifted no part under the bar."""
+    if stuck < STUCK_ROUNDS:
+        return False
+    print('facetune: %d rounds in a row lifted no part under %.2f by %.2f: stopping' % (stuck, a.bar, STUCK_GAIN))
+    return True
+
+
+def next_step(a, best, step, moved):
+    """The next round's step (halved when this one moved nothing), with the parts now passing held (L1381)."""
+    a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
+    return step if moved else round(step / 2, 3)
+
+
+def lit(a, art, best, dials, idx, lights, log, pts, step, work, x):
+    """The light first, then held (L1379): the shape's rounds never move it. Returns x, best, step and the shape's
+    dials."""
+    if not lights:
+        return x, best, step, dials
+    x, best, step = tune_light(a, art, idx, lights, log, pts, step, work, x)
+    return x, best, step, [k for k in dials if k not in lights]
+
+
 def tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x):
     log, step = [{'round': -1, 'step': a.step, 'x': x, **best}], a.step
-    if lights:
-        x, best, step = tune_light(a, art, idx, lights, log, pts, step, work, x)
-        dials = [k for k in dials if k not in lights]
+    x, best, step, dials = lit(a, art, best, dials, idx, lights, log, pts, step, work, x)
     top = report_start(a, best, dials, gain, log, steer)
     flat, last_wide = 0, False
     wide_done = False
-    for rnd in range(a.rounds):
-        t0, before = time.time(), best['value']
+    S, first = SimpleNamespace(spent=spent_before(a), took={}, stuck=0), best
+    for rnd in range(S.spent['rounds'], a.rounds):
+        t0, before, was = time.time(), best['value'], best
         wide = not steer or explores(rnd, wide_done)
+        if out_of_time(a, S.spent, S.took, wide):
+            break
         x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
         was_wide, last_wide = last_wide, wide
         if not moved and not wide and not was_wide:
             x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
-        step = step if moved else round(step / 2, 3)
-        a.kept = tuple(sorted(set(a.kept) | set(best.get('passing', ()))))
+        step = next_step(a, best, step, moved)
         log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
-        json.dump(log, open(os.path.join(a.out, 'tune.json'), 'w'), indent=1)
-        json.dump(x, open(os.path.join(a.out, 'best.json'), 'w'), indent=1)
+        saved(a, log, x)
         flat = report_round(a, before, best, flat, rnd, step)
-        wide_done = wide_done or spent(steer and wide, best['value'] - before)
-        if tuned_out(step, flat):
+        wide_done = wide_done or spent_wide(steer and wide, best['value'] - before)
+        if counted(a, S, was, best, wide, t0) or tuned_out(step, flat):
             break
+    if a.rounds:
+        report_stuck(a, first, best)
     shutil.rmtree(work, ignore_errors=True)
     return finish(a, best, log)
 

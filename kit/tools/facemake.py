@@ -1346,6 +1346,8 @@ def run_step(P, rep, rounds, s, w):
     """Runs one step of the face by its name."""
     if s == 'tune':
         step_tune(P, w, rounds)
+        if os.path.exists(w('tune/stuck.json')):
+            rep['tune stuck'] = json.load(open(w('tune/stuck.json')))
     elif s == 'gate':
         rep['front'], rep['side'], rep['parts'] = step_gate(P, w)
     else:

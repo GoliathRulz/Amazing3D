@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.60 (2027-01-01)
+
+- Rules from Character Rig Kit commit 1ccffb3: 1339 rules.
+  - Make a person: the face's tuning ends on its own. It stops after two hours of rounds, or once two rounds in a row
+    lift no part under the bar; pressing Make again finishes the rounds left instead of starting them over. The parts
+    it could not lift are listed in the report as "tune stuck" (L1528).
+
 ## 1.17.59 (2027-01-01)
 
 - Rules from Character Rig Kit commit 3eb809a, with its moves file 1.66.0 (it stood at 1.63.1) in the studio's
