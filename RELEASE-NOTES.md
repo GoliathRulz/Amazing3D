@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.63 (2027-01-01)
+
+- Rules from Character Rig Kit commit 821e9d8: 1342 rules.
+  - Make a person: the side view's eye corner is measured the same way on the model as on the picture (the back edge
+    of the eye's opening, at mid height), so a well placed eye no longer reads as off (L1531).
+
 ## 1.17.62 (2027-01-01)
 
 - Rules from Character Rig Kit commit d734368: 1341 rules.

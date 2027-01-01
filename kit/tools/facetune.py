@@ -467,12 +467,24 @@ def profile_parts(art, mod, pts, facing, mpts=None, hair=None):
     return out
 
 
+def same_corner(mod, mpts, pts, facing):
+    """The model's eye corner (33) read the way the art's is (L1531): tools/profilemarks.py eye_corner puts the art's
+    at the back edge of its side eye's opening, at mid height, while the model's was MediaPipe's landmark on the upper
+    lid, about 23 px higher on one face and past the point limit with the eye in place. Kept as it was when the
+    model's opening is not found."""
+    box = side_eye(mod, pts, facing)
+    if box is not None and '33' in mpts:
+        top, foot, _front, rear = box
+        mpts['33'] = [float(rear), float(0.5 * (top + foot))]
+
+
 def score(a, rdir, work, idx, art, pts):
     """Scores one render: {"score", "worst_point", "shape_ok"} (score 0 and not ok when it could not be laid)."""
     laid = lay(a, rdir, idx, art, pts)
     if laid is None:
         return {'score': 0.0, 'worst_point': 1.0, 'shape_ok': False}
     mod, mpts = laid
+    same_corner(mod, mpts, pts, a.facing)
     os.makedirs(work, exist_ok=True)
     files = {}
     for k, im in (('art', art), ('mod', mod)):
