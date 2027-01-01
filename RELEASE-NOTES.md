@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.64 (2027-01-01)
+
+- Rules from Character Rig Kit commit 347b5bc: 1343 rules.
+  - Make a person: the side eye corner keeps its landmark when the eye finder lands far from it, as it could on a
+    toned head (L1532).
+
 ## 1.17.63 (2027-01-01)
 
 - Rules from Character Rig Kit commit 821e9d8: 1342 rules.
