@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "3eb809a",
+    "commit": "1ccffb3",
     "copied": "2027-01-01"
   },
   "rules": {
-    "kept": 1338,
+    "kept": 1339,
     "leftOut": 78,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "1836654a59e8d0fbe7ff745bf9bdc271ae03c01d70286ec260e6c3e9ec03dd2c",
+    "rules": "20216dc27553510d527cd13acf1abdcc475947024a2215b8daa234061f3537f7",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "b3e4f7760e4d31c3813c996d7da66283dcb46d8597753810597784dff670a21f",
@@ -93,7 +93,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "e1ff3b904dbb5d6956657ed8911e89492d7c50a70540e095e29109607f5d6e8d",
+    "rules.json": "6aad7410dc749b982bb282b271db2b80301d40e6a3d5b84cff21f84d9edf95b0",
     "artaudit.mjs": "2db86bf1a39711609483d679364de9815fa3bb62c5a5924e9e539dbccdb9e959",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -171,7 +171,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "cd9ea744e03f0c65ad59118c7175a4c0a139b65eb13a4b90c4c7a937316d1883",
     "studio/help-pack.js": "f237d27f743d1f9960e2608df5b4210857ec7e2323e55f86ed62272c89b3d43b",
-    "studio/rules.js": "383e99878d0847ec5e2501ca4aa86db259916a876910c054458c80ededd7d2e3",
-    "studio/kit-source.js": "60762ed311174a74afe4bc54f7afe97bb907c737b2b0a4e6efb7d7258b000a40"
+    "studio/rules.js": "a5d1ba795ce3b5f25b43745d2edf97274d4024e59075df9dcb1a06cb2decdf6f",
+    "studio/kit-source.js": "a7624c9568d3c9aa0ae887bcf13f5cab4600c68aa1b6cc13095b89f3a65e0011"
   }
 }
