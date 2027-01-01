@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.71 (2027-01-01)
+
+- Rules from Character Rig Kit commit 1f7b6b0: 1351 rules.
+  - Make a person: the hair lift keeps the forehead's hairline where it is; only the hair above it rises (L1540).
+
 ## 1.17.70 (2027-01-01)
 
 - Rules from Character Rig Kit commit 3fec6f1: 1350 rules.
