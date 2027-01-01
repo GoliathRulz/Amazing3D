@@ -1219,14 +1219,16 @@ def pick_hair(P, w):
         bon = plait(P, w, d, on, st) if st in BRAID_FROM else None
         if bon:
             rows.append((score_style(P, w, d, bon, st + BRAIDED), st + BRAIDED, bon, pack, credit))
-    value, st, on, pack, credit = max(r for r in rows if not r[1].endswith(BRAIDED))
-    braids = [r for r in rows if r[1].endswith(BRAIDED)]
+    shown = bool(P.get('band') or art_band(P, w))
+    value, st, on, pack, credit = max(r for r in rows if shown or not r[1].endswith(BRAIDED))
+    others = [r for r in rows if r[1].endswith(BRAIDED) != st.endswith(BRAIDED)]
     shutil.rmtree(w('haired'), ignore_errors=True)
     shutil.copytree(on, w('haired'))
     shutil.rmtree(w(BRAID_LOOK), ignore_errors=True)
-    if braids:
-        shutil.copytree(max(braids)[2], w(BRAID_LOOK))
-    S['hair_style'].update(pack=pack, style=st, braid=False, second=BRAID_LOOK if braids else None)
+    if others:
+        shutil.copytree(max(others)[2], w(BRAID_LOOK))
+    braid, st = st.endswith(BRAIDED), st.removesuffix(BRAIDED)
+    S['hair_style'].update(pack=pack, style=st, braid=braid, second=BRAID_LOOK if others else None)
     if credit:
         S['hair_style']['credit'] = '%s by %s (CC-BY)' % (st, credit)
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:
