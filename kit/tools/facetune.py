@@ -303,6 +303,7 @@ EYE_WALK_ROWS, EYE_WALK_CAP, EYE_SKIN_LIGHT, EYE_MIN_PATCH = (0.45, 0.85), 1.1, 
 EYE_DARK_COLOUR, EYE_WHITE = 0.18, 0.66
 EYE_DARK_BLUE = 1.1
 MODEL_MID = {'61': (61, 57)}
+CORNER_REACH = 0.08
 LAY_SKIP = ('33', '61')
 LIDS, LID_CAP = ('eyefold', 'eye-height', 'chin-prognathism'), 0.4
 CHIN_UNDER = 0.08
@@ -471,11 +472,16 @@ def same_corner(mod, mpts, pts, facing):
     """The model's eye corner (33) read the way the art's is (L1531): tools/profilemarks.py eye_corner puts the art's
     at the back edge of its side eye's opening, at mid height, while the model's was MediaPipe's landmark on the upper
     lid, about 23 px higher on one face and past the point limit with the eye in place. Kept as it was when the
-    model's opening is not found."""
+    model's opening is not found, or is found past CORNER_REACH of the landmark (L1532: on a toned head it found a 13
+    by 7 px patch in the iris, or a spot well behind the eye, and the worst point read .173)."""
     box = side_eye(mod, pts, facing)
-    if box is not None and '33' in mpts:
-        top, foot, _front, rear = box
-        mpts['33'] = [float(rear), float(0.5 * (top + foot))]
+    if box is None or '33' not in mpts:
+        return
+    top, foot, _front, rear = box
+    at = [float(rear), float(0.5 * (top + foot))]
+    h = max(1.0, pts['152'][1] - pts['33'][1]) if '152' in pts else 1.0
+    if np.hypot(at[0] - mpts['33'][0], at[1] - mpts['33'][1]) <= CORNER_REACH * h:
+        mpts['33'] = at
 
 
 def score(a, rdir, work, idx, art, pts):
