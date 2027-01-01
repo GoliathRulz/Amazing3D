@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.70 (2027-01-01)
+
+- Rules from Character Rig Kit commit 3fec6f1: 1350 rules.
+  - Make a person: 1.17.69's hair step stopped every person on a missing name; it runs again, and a check now holds
+    every name the hair step takes from the make (L1539).
+
 ## 1.17.69 (2027-01-01)
 
 - Rules from Character Rig Kit commit 0074715: 1349 rules.
