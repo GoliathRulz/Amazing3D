@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.69 (2027-01-01)
+
+- Rules from Character Rig Kit commit 0074715: 1349 rules.
+  - Make a person: the picked hair is raised where the art's hair stands higher from the side, the hairline kept
+    where it is, and kept only when the hair scores better (L1538).
+
 ## 1.17.68 (2027-01-01)
 
 - Rules from Character Rig Kit commit be9e2b2: 1348 rules.
