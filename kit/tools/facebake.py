@@ -568,6 +568,8 @@ def main(argv):
     r = float(0.12 * abs(A[454, 0] - A[234, 0]))
     flat, sk, L = even_light(art, A, r)
     flat, nl = lash_strands(flat, A)
+    if a.brow_shift:
+        flat = brow_dark(flat, json.load(open(a.brow_shift)), A)
     print('facebake: %d art pixels of lash strands round the eyes taken off the lids' % nl)
     SD, off, s1 = fit.get('side'), fit.get('side_off'), fit.get('s1')
 
@@ -667,6 +669,25 @@ def eye_warp(at, A):
     return RBFInterpolator(at, d, kernel='thin_plate_spline')
 
 
+def brow_dark(flat, sides, A):
+    """The art's brows drawn darker by each side's 'dark' (facebrow's fill pass): a pixel's step down from the skin
+    round the brow times dark, inside the brow's guard only."""
+    H, W = flat.shape[:2]
+    if all(s.get('dark', 1) == 1 for s in sides):
+        return flat
+    guard = brow_guard(A, W, H)
+    span = float(np.linalg.norm(A[263] - A[33]))
+    skin = (~guard).astype(np.float32)
+    r = 0.05 * span
+    near = np.stack([gaussian_filter(flat[..., k] * skin, r) for k in range(3)], -1)
+    near /= np.maximum(gaussian_filter(skin, r), 1e-4)[..., None]
+    ease = np.clip(gaussian_filter(guard.astype(np.float32), 0.01 * span) * 2 - 1, 0, 1)
+    x = (np.arange(W)[None] - (A[33, 0] + A[263, 0]) / 2) * np.ones((H, 1))
+    gain = np.where(x < 0, sides[0].get('dark', 1), sides[1].get('dark', 1))
+    more = np.clip(near - flat, 0, None) * ((gain - 1) * ease)[..., None]
+    return np.clip(flat - more, 0, None).astype(flat.dtype)
+
+
 def brow_field(sides, A):
     """The brow step's move of the art lookup (L1497): at each of the art's brow line places (tools/browreach.py
     moves(), in eye corner spans W) its move in art pixels, in full within BROW_REACH[0] W of a place and eased to
@@ -691,6 +712,13 @@ def brow_field(sides, A):
         t = np.clip((BROW_REACH[1] - dist) / (BROW_REACH[1] - BROW_REACH[0]), 0, 1)
         wt = t * t * (3 - 2 * t)
         out = (wt[..., None] * D[None]).sum(1) / np.maximum(wt.sum(1), 1)[:, None]
+        for side, s in zip((1, -1), sides):
+            if 'thin' in s:
+                rel = (flat + out - mid) / W
+                x, y = rel @ (-side * u), rel @ v
+                part = np.interp(x, s['x'], s['thin']) - 1
+                off = part * (y - np.interp(x, s['x'], s['h'])) * wt.max(1) * (x > 0)
+                out = out + (off * W)[:, None] * v
         return out.reshape(q.shape)
 
     return move

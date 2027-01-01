@@ -291,9 +291,10 @@ def lay(a, rdir, idx, art, pts):
 
 
 EYE_BOX = (0.30, 0.15, 0.12, 0.10)
-EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.55, 0.55, 2
+EYE_EDGE, EYE_HUE, EYE_LIGHT, EYE_OPEN = 6, 0.60, 0.45, 2
 EYE_DARK_HUE, EYE_DARK_TINT, EYE_BLUE = 0.25, 0.15, 0.85
 EYE_WALK_ROWS, EYE_WALK_CAP, EYE_SKIN_LIGHT, EYE_MIN_PATCH = (0.45, 0.85), 1.1, 0.60, 12
+EYE_DARK_COLOUR, EYE_WHITE = 0.18, 0.66
 EYE_DARK_BLUE = 1.1
 MODEL_MID = {'61': (61, 57)}
 LAY_SKIP = ('33', '61')
@@ -330,7 +331,10 @@ def side_eye(im, pts, facing):
     dark_ok = (blue & (B > EYE_DARK_BLUE * G)) | (
         ((R - G) < EYE_DARK_HUE * np.maximum(R, 1)) & ((R - B) > EYE_DARK_TINT * np.maximum(R, 1))
     )
-    seen = inside & (((R - G) < EYE_HUE * skin_rg) | blue) & ((L > EYE_LIGHT * np.median(L[inside])) | dark_ok)
+    skin = np.median(L[inside])
+    dark_ok &= np.ptp(w, 2) > EYE_DARK_COLOUR * skin
+    pale = (L > EYE_WHITE * skin) | ((L > EYE_LIGHT * skin) & (np.ptp(w, 2) > EYE_DARK_COLOUR * skin))
+    seen = inside & (((R - G) < EYE_HUE * skin_rg) | blue) & (pale | dark_ok)
     seen = binary_opening(binary_fill_holes(seen), iterations=EYE_OPEN)
     near, n = label(binary_dilation(seen, iterations=2))
     if not n:

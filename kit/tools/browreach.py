@@ -27,6 +27,8 @@ SMOOTH, BAND = 0.002, 5
 BROW_UPPER = {1: (70, 63, 105, 66, 107), -1: (300, 293, 334, 296, 336)}
 BROW_LOWER = {1: (46, 53, 52, 65, 55), -1: (276, 283, 282, 295, 285)}
 NEAR = 0.06
+CORE = (0.5, 0.4)
+RUN_COLS = 7
 PLACES = 9
 PLACE_DEV = 0.03
 SHIFT_MOST = 0.08
@@ -95,12 +97,42 @@ def reach(im, Q):
     return [s['ends'] for s in read(im, Q)]
 
 
+def dark_run(band, k, near=None):
+    """The rows of a brow at column k, RUN_COLS columns averaged: the run round its darkest row (the darkest within NEAR
+    of row near, when given) that holds half that row's contrast. Returns (first, last, the averaged contrast)."""
+    k = min(max(k, RUN_COLS // 2), band.shape[1] - 1 - RUN_COLS // 2)
+    c = band[:, k - RUN_COLS // 2 : k + RUN_COLS // 2 + 1].mean(1)
+    lo = 0 if near is None else max(0, near - int(NEAR / STEP / 2))
+    hi = len(c) if near is None else near + int(NEAR / STEP / 2) + 1
+    j = lo + int(np.argmax(c[lo:hi]))
+    a = b = j
+    while a > 0 and c[a - 1] > c[j] / 2:
+        a -= 1
+    while b < len(c) - 1 and c[b + 1] > c[j] / 2:
+        b += 1
+    return a, b, c
+
+
 def centre(band, up, rows, k):
-    """The brow's height at column k: the contrast weighted middle of the rows round the nearest followed row."""
+    """The brow's height at column k: the contrast weighted middle of its whole dark run. Read within FOLLOW rows of the
+    darkest one it jumped about a thick brow, and one whose end hooked down scored a full 'brow wave'."""
     r = rows[min(rows, key=lambda c: abs(c - k))]
-    lo, hi = max(0, r - FOLLOW), min(band.shape[0], r + FOLLOW + 1)
-    wt = np.clip(band[lo:hi, min(max(k, 0), band.shape[1] - 1)] - CUT / 2, 0, None)
-    return float(up[r]) if wt.sum() <= 0 else float(np.sum(wt * up[lo:hi]) / wt.sum())
+    a, b, c = dark_run(band, k, r)
+    w = c[a : b + 1]
+    return float(up[r]) if w.sum() <= 0 else float(np.sum(w * up[a : b + 1]) / w.sum())
+
+
+def core(band, k0, lo, hi):
+    """The brow's own first and last columns, inside its reach: where its averaged dark holds CORE of its middle's.
+    The reach runs on over faint skin (one art's to the strip's edge, bare skin between the brows)."""
+    peak = lambda k: float(dark_run(band, k)[2].max())
+    mid = float(np.median([peak(k) for k in range(k0 - 40, k0 + 41, 8)]))
+    a = b = k0
+    while a > lo and peak(a - 1) > CORE[0] * mid:
+        a -= 1
+    while b < hi and peak(b + 1) > CORE[1] * mid:
+        b += 1
+    return a, b
 
 
 def read(im, Q, places=None):
@@ -112,12 +144,30 @@ def read(im, Q, places=None):
         out, up, band, row, k0 = side_band(im, Q, side)
         (lo, inner), (hi, outer) = follow(band, row, k0, -1), follow(band, row, k0, 1)
         rows = {**inner, **outer}
-        at = places[n] if places is not None else np.linspace(out[lo], out[hi], PLACES)
+        first, last = core(band, k0, lo, hi)
+        at = places[n] if places is not None else np.linspace(out[first], out[last], PLACES)
         line = []
         for x in at:
             k = int(round((x - STRIP_OUT[0]) / STEP))
-            line.append([round(float(x), 4), round(centre(band, up, rows, k), 4), bool(lo <= k <= hi)])
+            line.append([round(float(x), 4), round(centre(band, up, rows, k), 4), bool(first <= k <= last)])
         sides.append({'ends': [round(float(out[lo]), 3), round(float(out[hi]), 3)], 'line': line})
+    return sides
+
+
+def fill(im, Q, places):
+    """How thick and how dark each brow is drawn at places (one list a side), the character's right first: the run of
+    rows round the darkest one that hold half its contrast, in W, that contrast, and the run's middle in W above the eye
+    line (read from the whole run it is steady: an art against itself, resized or turned, keeps its line's bends)."""
+    Q = np.asarray(Q, float)[:, :2]
+    sides = []
+    for n, side in enumerate((1, -1)):
+        out, up, band, _, _ = side_band(im, Q, side)
+        rows = []
+        for x in places[n]:
+            lo, hi, c = dark_run(band, int(round((x - STRIP_OUT[0]) / STEP)))
+            run = c[lo : hi + 1]
+            rows.append([(hi - lo + 1) * STEP, float(run.max()), float(up[lo : hi + 1] @ run / run.sum())])
+        sides.append(np.array(rows))
     return sides
 
 
@@ -128,6 +178,13 @@ def place_score(art, model):
         d = [abs(q[1] - p[1]) for p, q in zip(a['line'], m['line']) if q[2]]
         miss.append(float(np.mean(d)) if d else PLACE_DEV * 10)
     return round(max(0.0, 1 - 0.1 * max(miss) / PLACE_DEV), 3)
+
+
+def worst_place(art, model):
+    """The 'brow worst place' score: as 'brow place', of the one place farthest off: a tail hooked down under an arch
+    that stood high passed on its average."""
+    d = [abs(q[1] - p[1]) for a, m in zip(art, model) for p, q in zip(a['line'], m['line']) if q[2]]
+    return round(max(0.0, 1 - 0.1 * max(d) / PLACE_DEV), 3) if d else 0.0
 
 
 def eased(dy):
@@ -153,17 +210,21 @@ def wave_score(art, model):
     return round(max(0.0, 1 - 0.1 * max(extra) / WAVE_DEV), 3)
 
 
+TAIL_SHORT = 0.04
+
+
 def moves(art, model, before=None):
     """The brow step's paint move at each of the art's line places, in W out and up (L1497): the render's place less
-    the art's, the height at each place, across eased from the inner end's miss to the outer end's (ACROSS_GAIN of it); added to the
-    moves before, the total held to SHIFT_MOST."""
+    the art's, the height at each place, across eased from the inner end's miss to the outer end's (ACROSS_GAIN of it);
+    added to the moves before, the total held to SHIFT_MOST."""
     sides = []
     for n, (a, m) in enumerate(zip(art, model)):
         dy = np.array([q[1] - p[1] if q[2] else np.nan for p, q in zip(a['line'], m['line'])])
         ok = np.flatnonzero(~np.isnan(dy))
         dy = eased(np.interp(np.arange(len(dy)), ok, dy[ok])) if len(ok) else np.zeros(len(dy))
         t = np.linspace(0, 1, len(dy))
-        dx = ACROSS_GAIN * ((1 - t) * (m['ends'][0] - a['ends'][0]) + t * (m['ends'][1] - a['ends'][1]))
+        tail = a['ends'][1] - TAIL_SHORT * (a['ends'][1] - a['ends'][0])
+        dx = ACROSS_GAIN * ((1 - t) * (m['ends'][0] - a['ends'][0]) + t * (m['ends'][1] - tail))
         if before:
             dx, dy = dx + before[n]['dx'], dy + before[n]['dy']
         size = np.maximum(np.hypot(dx, dy) / SHIFT_MOST, 1)
