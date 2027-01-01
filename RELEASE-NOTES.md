@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.67 (2027-01-01)
+
+- Rules from Character Rig Kit commit fc2c59d: 1347 rules.
+  - Make a person: when the art shows a braid, the braided style can be the main hair, with the loose style kept as
+    the second look (L1536).
+
 ## 1.17.66 (2027-01-01)
 
 - Rules from Character Rig Kit commit 13b17aa: 1346 rules.
