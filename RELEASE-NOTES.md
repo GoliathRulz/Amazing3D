@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.65 (2027-01-01)
+
+- Rules from Character Rig Kit commit 6ee87dc: 1344 rules.
+  - Make a person: the side eye finder no longer takes pale skin behind the eye for the eye's white after the skin
+    tone step (L1533).
+
 ## 1.17.64 (2027-01-01)
 
 - Rules from Character Rig Kit commit 347b5bc: 1343 rules.

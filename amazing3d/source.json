@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "347b5bc",
+    "commit": "6ee87dc",
     "copied": "2027-01-01"
   },
   "rules": {
-    "kept": 1343,
+    "kept": 1344,
     "leftOut": 78,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "6482005a0b35eb07da60f2292b50314a0fbdbe631f5bac534cdaffd181262656",
+    "rules": "5904013c4009e463b265e799f794d75e2287b4b752c3944badde5135469c6ae9",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "b3e4f7760e4d31c3813c996d7da66283dcb46d8597753810597784dff670a21f",
@@ -93,7 +93,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "aada64538660885a6eb8fd730463ec3d7dc447c976f027d580fea23e5bb20e93",
+    "rules.json": "ac9a7ef3b865307af9b33a8a79034f0320642135df925f8d5b31fa7b3ea5d2a6",
     "artaudit.mjs": "2db86bf1a39711609483d679364de9815fa3bb62c5a5924e9e539dbccdb9e959",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -171,7 +171,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "cd9ea744e03f0c65ad59118c7175a4c0a139b65eb13a4b90c4c7a937316d1883",
     "studio/help-pack.js": "f237d27f743d1f9960e2608df5b4210857ec7e2323e55f86ed62272c89b3d43b",
-    "studio/rules.js": "cbe4ab63f9caece9b44ae8e28c82cabb439079d829933e4d468d2cc3c3f59332",
-    "studio/kit-source.js": "4fceac7005cb9c26a74b8b8a6e45a107e74e7f61a7ff3f7dd27095e4f96f449e"
+    "studio/rules.js": "febf78e8de7c68e9a76889b0dce22b2ad1c1dceba889e237b3e32a0fd045bccc",
+    "studio/kit-source.js": "2d0f137ee213144b38c98b69c422888df30fe27407248248c7242ee31f014fdd"
   }
 }
