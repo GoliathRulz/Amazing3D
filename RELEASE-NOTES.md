@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.75 (2027-01-01)
+
+- Rules from Character Rig Kit commit a1b1219: 1356 rules.
+  - A face with more than 5% of its triangles folded back round the eyes, nose or mouth fails its check (L1358).
+
 ## 1.17.74 (2027-01-01)
 
 - Rules from Character Rig Kit commit ce6fd52: 1355 rules.
