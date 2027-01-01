@@ -106,7 +106,7 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
         'level': level,
         'learn': os.path.join(tools, 'learned-faces.jsonl'),
     }
-    person.update(more_views(art, facing))
+    person.update(more_views(art, work, facing))
     path = os.path.join(work, 'person.json')
     person.update(kept(path))
     with open(path, 'w', encoding='utf-8') as f:
@@ -138,14 +138,28 @@ def sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def more_views(art, facing):
-    """The added pictures in the person file: each three-quarter view, and the other profile facing the other way."""
+def more_views(art, work, facing):
+    """The added pictures in the person file: each three-quarter view, and the other profile facing the other way.
+    Each is copied into this person's work folder first: the art folder is shared, so the next person's Make writes
+    over it, and a saved face must still be held to its own pictures."""
     more = {}
-    quarters = [os.path.join(art, n) for n in QUARTERS if os.path.isfile(os.path.join(art, n))]
+    own = os.path.join(work, 'art')
+    os.makedirs(own, exist_ok=True)
+
+    def kept_copy(name):
+        """This person's copy of one added picture, or None when it was not given."""
+        given = os.path.join(art, name)
+        if not os.path.isfile(given):
+            return None
+        shutil.copyfile(given, os.path.join(own, name))
+        return os.path.join(own, name)
+
+    quarters = [p for p in map(kept_copy, QUARTERS) if p]
     if quarters:
         more['quarters'] = [{'art': p} for p in quarters]
-    if os.path.isfile(os.path.join(art, OTHER_SIDE)):
-        more['sides'] = [{'art': os.path.join(art, OTHER_SIDE), 'facing': 'left' if facing == 'right' else 'right'}]
+    other = kept_copy(OTHER_SIDE)
+    if other:
+        more['sides'] = [{'art': other, 'facing': 'left' if facing == 'right' else 'right'}]
     return more
 
 

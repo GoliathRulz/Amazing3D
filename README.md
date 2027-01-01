@@ -21,9 +21,9 @@ anyone else. Go to the game to see the results and try it out for yourself:
 
 | Part | In this release |
 |---|---|
-| App version | 1.11.12 (`app-v1.11.12`) |
-| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.11.12_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.11.12_amd64.AppImage` or `Amazing3D_1.11.12_amd64.deb`. Works with no internet. |
-| Web edition | `amazing3d-web-1.11.12.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
+| App version | 1.11.13 (`app-v1.11.13`) |
+| Desktop app | Windows 10 and 11, 64-bit: `Amazing3D_1.11.13_x64-setup.exe` (installs for you alone, no administrator needed). Linux, 64-bit: `Amazing3D_1.11.13_amd64.AppImage` or `Amazing3D_1.11.13_amd64.deb`. Works with no internet. |
+| Web edition | `amazing3d-web-1.11.13.tar.gz`, to run on your own server with Node.js 22 or newer, behind HTTPS ([install guide](./app/web/INSTALL.md)). |
 | Rules pack | 1.17.73 (1354 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
