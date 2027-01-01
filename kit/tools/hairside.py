@@ -19,6 +19,7 @@ import shutil
 import subprocess
 
 import numpy as np
+from facetune import near_scale
 from PIL import Image
 
 SIDE_HAIR_GRID = ((-1.0, 3.5), (-2.0, 4.0), 96)
@@ -64,7 +65,7 @@ def frames(fm, P, w, blend, out):
     r = np.radians(cam['views'][tag]['yaw'])
     xa = np.array([np.cos(r), np.sin(r), 0.0])
     H, W = rh.shape
-    near = fm.near_scale(cam, r)
+    near = near_scale(cam, r)
     rp = {
         k: ((V[idx[k]] - c) @ xa * px * near(V[idx[k]]) + W / 2, (c[2] - V[idx[k]][2]) * px * near(V[idx[k]]) + H / 2)
         for k in (33, 4, 152)
