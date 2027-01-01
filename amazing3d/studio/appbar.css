@@ -1,5 +1,7 @@
-/* harness/amazing3d/studio/appbar.css - GENERATED: the menu bar's look.
-   Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md). */
+/*
+ * harness/amazing3d/studio/appbar.css - GENERATED: the menu bar's look.
+ * Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+ */
 html.a3m main.a3d[data-a3d-ws] .a3d-hero { display: none; }
 html.a3m .a3m-tabs .a3s-kinds, html.a3m .a3m-tabs .a3s-tools { display: none; }
 html.a3m main.a3d .a3d-view > .a3d-tools, html.a3m main.a3d .a3d-view > .a3d-hint { display: none; }

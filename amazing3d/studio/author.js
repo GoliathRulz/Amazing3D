@@ -1,10 +1,22 @@
-// harness/amazing3d/studio/author.js - GENERATED: the Author workspace: a native working copy, edited and saved as a GLB.
+// harness/amazing3d/studio/author.js - GENERATED: the Author workspace: a native working copy, edited and saved as a
+// GLB.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+// the studio's Author workspace: a model's working copy, edited in the browser,
+// and its clips played. It uses our one engine. Files stay in this tab until they are downloaded: no upload, no AI, no
+// library approval. Geometry edits replay from immutable source bytes, and every replaced scene releases its GPU
+// resources (PZ-9). Its elements carry the au- prefix, and A3DAuthor.open(name, bytes) takes a copy of a library model.
+// Flow: a file or a library model becomes a working copy, each edit is replayed from its first bytes, the result is
+// drawn, and it leaves only as a download.
+// Works with: project.mjs (the edits), studio/brushes.js (sculpt and paint), studio/studio.js (whose
+// workspace it is).
 import * as THREE from '../engine/amazing3d.min.js';
 import { NativeProject, writeNativeGlb } from '../project.mjs';
 import { startBrushes } from './brushes.js';
 
 const $ = id => document.getElementById('au-' + id);
+/**
+ * The author is on screen: the Author workspace is open and the studio shows (file drops elsewhere are not its own).
+ */
 const shown = () => { const main = document.getElementById('a3d'); return !!main && !main.hidden && main.dataset.a3dWs === 'author'; };
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#202b4a');
@@ -36,13 +48,18 @@ let nodeObjects = new Map();
 let surfaces = []; // each drawn mesh with the node and primitive it came from, for the brushes
 let brushes = null;
 const loader = new THREE.GLTFLoader();
+// embedded pictures decoded from their own bytes: the loader's blob: fetch is refused by the page rules (AR-71, PZ-142)
 if (globalThis.AMAZING3D_GLB_BITMAPS) loader.register(globalThis.AMAZING3D_GLB_BITMAPS.plugin(THREE));
 let owed = 0; // the frame that will draw what has changed since the last picture
+/** Draw the scene now. */
 const paint = () => { cancelAnimationFrame(owed); owed = 0; renderer.render(scene, camera); };
+/** Draw at the next frame: one touch or one command changes several things, and one picture of them all is enough. */
 const draw = () => { owed ||= requestAnimationFrame(paint); };
 controls.addEventListener('change', draw);
 
+// Writes the workspace's status line.
 function status(message, error = false) { $('status').textContent = message; $('status').dataset.error = String(error); }
+// Frees a drawn model's parts.
 function dispose(group) {
   if (!group) return;
   const resources = new Set();
@@ -56,11 +73,13 @@ function dispose(group) {
   });
   for (const resource of resources) { resource.dispose(); if (resource.isTexture) resource.image?.close?.(); }
 }
+// Holds the clip where it is.
 function pausePlayback() {
   playing = false;
   cancelAnimationFrame(frame);
   $('play').textContent = 'Play';
 }
+// Shows how far the clip is.
 function updateTransport() {
   const duration = activeAction?.getClip().duration || 0;
   const time = activeAction?.time || 0;
@@ -70,6 +89,7 @@ function updateTransport() {
   $('rewind').disabled = !duration;
   $('time').textContent = time.toFixed(2) + ' / ' + duration.toFixed(2) + ' s';
 }
+// Stops the clip and goes back to its start.
 function stop() {
   pausePlayback();
   mixer?.stopAllAction();
@@ -77,11 +97,13 @@ function stop() {
   updateTransport();
   draw();
 }
+// Plays the clip once or over and over, as the box says.
 function setLoop() {
   if (!activeAction) return;
   activeAction.setLoop($('loop').checked ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
   activeAction.clampWhenFinished = true;
 }
+// Makes the picked clip ready to play.
 function selectClip() {
   stop();
   const clip = $('clip').value === '' ? null : clips[Number($('clip').value)];
@@ -93,6 +115,7 @@ function selectClip() {
   updateTransport();
   draw();
 }
+// Fits the view round the model.
 function fit() {
   if (!model) return;
   const box = new THREE.Box3().setFromObject(model);
@@ -106,9 +129,13 @@ new ResizeObserver(() => {
   const canvas = $('scene'); renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
   camera.aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1); camera.updateProjectionMatrix(); paint();
 }).observe($('scene'));
+// Adds one choice to a drop-down list.
 function option(select, value, label) { const element = document.createElement('option'); element.value = String(value); element.textContent = label; select.append(element); }
+// Reads the three number boxes of a place or a turn.
 function readVector(prefix) { return ['x', 'y', 'z'].map(axis => Number($(prefix + axis).value)); }
+// Fills the three number boxes.
 function setVector(prefix, values) { values.forEach((n, i) => { $(prefix + ['x', 'y', 'z'][i]).value = Number(n.toFixed(6)); }); }
+// Shows the picked point's place.
 function readVertex() {
   if (!project || !$('primitive').value) return;
   const { json, bin } = project.current();
@@ -121,6 +148,7 @@ function readVertex() {
   const data = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   setVector('v', [0, 1, 2].map(axis => data.getFloat32(start + axis * 4, true)));
 }
+// Shows the picked material's numbers.
 function readMaterial() {
   const { json } = project.current();
   const node = json.nodes[Number($('node').value)];
@@ -133,6 +161,7 @@ function readMaterial() {
   $('material-metallic').value = material.metallicFactor ?? 1;
   $('material-roughness').value = material.roughnessFactor ?? 1;
 }
+// Shows the picked node's numbers, parts and material.
 function selectNode(retainSurface = false) {
   const { json } = project.current();
   const node = json.nodes[Number($('node').value)];
@@ -157,6 +186,7 @@ function selectNode(retainSurface = false) {
   $('apply-vertex').disabled = !$('primitive').options.length;
   if ($('primitive').options.length) { $('vertex-index').value = 0; readVertex(); }
 }
+// Draws the project as it is now; a newer draw wins over a slower older one.
 async function renderProject(candidate, resetView = false) {
   const ownTicket = ++ticket;
   $('editing').disabled = true;
@@ -164,6 +194,8 @@ async function renderProject(candidate, resetView = false) {
   const loaded = await loader.parseAsync(bytes.buffer, '');
   if (ownTicket !== ticket) { dispose(loaded.scene); return; }
   stop();
+  // the model before stays in the renderer until this one has been drawn: the two mostly share their shaders, and
+  // letting go first would build every one of them again at each edit
   const before = [skeletonView, model].filter(Boolean);
   scene.remove(...before);
   if (model) mixer?.uncacheRoot(model);
@@ -185,6 +217,7 @@ async function renderProject(candidate, resetView = false) {
     model.traverse(object => {
       const from = loaded.parser.associations.get(object);
       if (Number.isInteger(from?.nodes)) nodeObjects.set(from.nodes, object);
+      // a mesh of several surfaces is drawn as a group, whose own node is the one the surfaces belong to
       if (object.isMesh) surfaces.push({ object, node: from?.nodes ?? loaded.parser.associations.get(object.parent)?.nodes, primitive: from?.primitives || 0 });
     });
     const joints = new Set((candidate.current().json.skins || []).flatMap(skin => skin.joints));
@@ -211,19 +244,23 @@ async function renderProject(candidate, resetView = false) {
   } finally { before.forEach(dispose); }
   synced();
 }
+/** Bring the undo buttons, the edit count and the status line up to date with the project and the brushes. */
 const synced = message => {
   $('undo').disabled = !project.cursor && !brushes.pending(); $('redo').disabled = project.cursor === project.operations.length && !brushes.canRedo();
   $('scene').dataset.edits = String(project.cursor);
   status(message || project.cursor + ' edits in working copy. ' + clips.length + ' actions available. Original unchanged.');
 };
+/** Run one command, saying what went wrong; paint still on the brush joins the project first unless the brush asked. */
 async function action(operation, fromBrush = false) {
-  try { if (!fromBrush && brushes.pending()) await brushes.keep(); await operation(); } catch (error) { status(error.message, true); $('editing').disabled = !project; }
+  try { if (!fromBrush && brushes.pending()) { await brushes.keep(); } await operation(); } catch (error) { status(error.message, true); $('editing').disabled = !project; }
 }
+// Saves bytes as a file.
 function download(name, bytes, type) {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   const link = document.createElement('a'); link.href = url; link.download = name; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000); // Let the browser accept the download before releasing its URL.
 }
+// One import path for the picker and file drops. Serialize reads so a slower import cannot replace newer work.
 async function importOriginal(file) {
   if (!file) return;
   if (importing) throw new Error('Wait for the current GLB import to finish.');
@@ -252,11 +289,12 @@ $('new-scene').addEventListener('click', () => action(async () => {
   const bytes = writeNativeGlb({ asset: { version: '2.0', generator: 'Amazing3D native author' }, nodes: [{ name: 'Scene root' }], scenes: [{ nodes: [0] }], scene: 0 }, new Uint8Array());
   await importOriginal(new File([bytes], 'new-scene.glb', { type: 'model/gltf-binary' }));
 }));
+// Prevent the browser from navigating away with an unsaved project when a file misses the canvas.
 window.addEventListener('dragover', event => { if (shown() && event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
 window.addEventListener('drop', event => {
   if (!shown() || !event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
-  action(async () => {
+  void action(async () => {
     const files = event.dataTransfer.files;
     if (files.length !== 1) throw new Error('Import one GLB at a time.');
     await importOriginal(files[0]);
@@ -265,7 +303,7 @@ window.addEventListener('drop', event => {
 $('node').addEventListener('change', () => action(selectNode));
 $('primitive').addEventListener('change', () => action(readVertex));
 $('material-part').addEventListener('change', () => action(readMaterial));
-$('material').addEventListener('submit', event => { event.preventDefault(); action(async () => {
+$('material').addEventListener('submit', event => { event.preventDefault(); void action(async () => {
   const { json } = project.current();
   const node = Number($('node').value);
   const primitive = Number($('material-part').value);
@@ -276,14 +314,15 @@ $('material').addEventListener('submit', event => { event.preventDefault(); acti
   await renderProject(project);
 }); });
 $('vertex-index').addEventListener('change', () => action(readVertex));
-$('transform').addEventListener('submit', event => { event.preventDefault(); action(async () => {
+$('transform').addEventListener('submit', event => { event.preventDefault(); void action(async () => {
   const angles = readVector('r').map(THREE.MathUtils.degToRad);
   project.edit({ type: 'transform', node: Number($('node').value), position: readVector('p'), rotation: new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)).toArray(), scale: readVector('s') });
   await renderProject(project);
 }); });
-$('vertex').addEventListener('submit', event => { event.preventDefault(); action(async () => {
+$('vertex').addEventListener('submit', event => { event.preventDefault(); void action(async () => {
   project.edit({ type: 'vertex', accessor: Number($('primitive').value), index: Number($('vertex-index').value), position: readVector('v') }); await renderProject(project);
 }); });
+// Capture explicit author-entered poses, never the currently ticking animation state.
 for (const key of ['a', 'b']) $('pose-' + key).addEventListener('click', () => action(() => {
   if (!$('transform').reportValidity()) return;
   const angles = readVector('r').map(THREE.MathUtils.degToRad);
@@ -291,7 +330,7 @@ for (const key of ['a', 'b']) $('pose-' + key).addEventListener('click', () => a
   if (key === 'a') poseA = pose; else poseB = pose;
   $('pose-status').textContent = 'Pose ' + key.toUpperCase() + ' captured for ' + $('node').selectedOptions[0].textContent + '.';
 }));
-$('motion').addEventListener('submit', event => { event.preventDefault(); action(async () => {
+$('motion').addEventListener('submit', event => { event.preventDefault(); void action(async () => {
   try {
     if (!poseA || !poseB || poseA.node !== poseB.node || poseA.node !== Number($('node').value)) throw new Error('Capture both poses on the same selected part before creating its action.');
     if (['translation', 'rotation', 'scale'].every(path => poseA[path].every((value, index) => Math.abs(value - poseB[path][index]) < 1e-7))) throw new Error('Change the Transform fields before capturing pose B; the two poses are identical.');
@@ -305,7 +344,7 @@ $('motion').addEventListener('submit', event => { event.preventDefault(); action
     throw error;
   }
 }); });
-for (const name of ['undo', 'redo']) $(name).addEventListener('click', () => { if (!brushes.step(name === 'undo')) action(async () => { project[name](); await renderProject(project); }); });
+for (const name of ['undo', 'redo']) $(name).addEventListener('click', () => { if (!brushes.step(name === 'undo')) void action(async () => { project[name](); await renderProject(project); }); });
 $('save').addEventListener('click', () => action(() => {
   download(filename + '.amazing3d.json', JSON.stringify(project.save()), 'application/json');
   savedJournal = project.stamp;
@@ -323,12 +362,13 @@ $('add-box').addEventListener('click', () => action(async () => {
   let hasMesh = false;
   model.traverse(object => { if (object.isMesh) hasMesh = true; });
   project.edit({ type: 'primitive', shape, name: shape + ' part ' + (project.cursor + 1) });
+  // An empty scene has no useful framing; fit its first real part instead of leaving it cropped at the origin.
   await renderProject(project, !hasMesh);
   $('node').selectedIndex = $('node').options.length - 1; selectNode();
 }));
 $('clip').addEventListener('change', selectClip);
 $('loop').addEventListener('change', setLoop);
-$('bones').addEventListener('change', () => { if (skeletonView) skeletonView.visible = $('bones').checked; draw(); });
+$('bones').addEventListener('change', () => { if (skeletonView) { skeletonView.visible = $('bones').checked; } draw(); });
 $('timeline').addEventListener('input', () => {
   if (!activeAction) return;
   pausePlayback();
@@ -360,7 +400,7 @@ $('play').addEventListener('click', () => {
 window.addEventListener('beforeunload', event => {
   if (project && (project.stamp !== savedJournal || brushes.pending())) { event.preventDefault(); event.returnValue = ''; }
 });
-window.addEventListener('pagehide', event => { stop(); ticket++; if (!event.persisted) { dispose(skeletonView); if (model) dispose(model); controls.dispose(); renderer.dispose(); } });
+window.addEventListener('pagehide', event => { stop(); ticket++; if (!event.persisted) { dispose(skeletonView); if (model) { dispose(model); } controls.dispose(); renderer.dispose(); } });
 window.addEventListener('pageshow', event => { if (event.persisted) draw(); });
 $('scene').addEventListener('webglcontextlost', event => { event.preventDefault(); stop(); $('editing').disabled = true; status('The graphics context was paused. Your project is retained; restoring the preview...', true); });
 $('scene').addEventListener('webglcontextrestored', () => action(async () => { if (project) await renderProject(project); }));
@@ -371,6 +411,7 @@ brushes = startBrushes({
   selectLast: () => { $('node').selectedIndex = $('node').options.length - 1; selectNode(); },
   download: (name, bytes) => download(name, bytes, 'model/gltf-binary'),
 });
+// The studio's bridge: Model, Author a working copy hands the open library model's bytes here.
 window.A3DAuthor = {
   open: (name, bytes) => action(() => importOriginal(new File([bytes], String(name || 'working-copy').replace(/\.glb$/i, '') + '.glb', { type: 'model/gltf-binary' }))),
   has: () => !!project,

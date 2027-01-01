@@ -23,8 +23,12 @@ unfitted body built and rendered from the front, its points), profile (the side 
 find stops here and asks for hand marks), fit (tools/facefit.py, front and profile), build (the fitted spec with a
 tune:<target> shape key per specs/face-dials.json target, built), paint (tools/facebake.py, tools/hairspot.py must
 pass, tools/irispaint.py, rig/applyface.py), pose (the art's expression from the blendshape scores, art less render,
-over POSE_MIN), tune (tools/facetune.py on the side and the front, with the light), gaze (tools/eyegaze.py turns
-the eyes to the art's gaze), tone (tools/skintone.py brings the skin to the art's colour), gate (the best dials set on
+over POSE_MIN), camera (the art's camera distance from the front parts, L1466), tune (tools/facetune.py on the side
+and the front, with the light), match (tools/profilematch.py sculpts the side profile onto the art's own outline,
+L1460; tools/quartermatch.py the far cheek onto each three-quarter art's, kept when the front holds, L1462), gaze
+(tools/eyegaze.py turns the eyes to the art's gaze), brow (tools/facebrow.py moves the drawn brows' paint to the art's
+on the shaped head, L1497), tone (tools/skintone.py brings the skin to the art's colour),
+gate (the best dials set on
 the newest blend, a front render, every part of tools/frontcheck.py, each three-quarter art's parts and outline
 bands from tools/quartercheck.py, and the side score from the tuner).
 Writes work_dir/report.json: {"front", "side", "bars", "pass", "owed", "steps"} and prints a line a step. Exit 0 when
@@ -36,9 +40,10 @@ lid lost the side score's eye line (the first close-up test person). The set is 
 art's (specs/lash-styles.json, L1347); LASHES when the art's eyes cannot be read.
 Works with: tools/mpmarks.py, tools/hairseg.py, tools/profilemarks.py, tools/facefit.py, rig/human.py,
 rig/tunerender.py, tools/facebake.py, tools/hairspot.py, tools/irispaint.py, rig/applyface.py, tools/facetune.py,
-tools/frontcheck.py, tools/quartercheck.py.
+tools/frontcheck.py, tools/quartercheck.py, tools/eyecheck.py, rig/eyedome.py, rig/lidclear.py, tools/facebrow.py.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -46,20 +51,31 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facebrow
+import facesettle
+import facewing
+import irispaint
+from facetune import SIDE_PARTS, near_scale
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fitlevel import bar as level_bar, rounds as level_rounds
+from bandread import read_band
 from quartercheck import TURN_NEAR, facing as quarter_facing, steady_miss
 
 JSON = '.json'
 ART_MARKS = 'art-marks.json'
+EYES_PNG = 'eyes.png'
 BASE_MARKS = 'base-marks.json'
 BEST_SET = 'best-set.json'
-PAINTED_FILE = 'build/painted.blend'
+HEAD = '/painted.blend'
+PAINTED_FILE = 'build' + HEAD
 BUILT_FILE = 'build/rigged.blend'
 FACE_FILE = 'face.png'
 FIT_FILE = 'fit.json'
@@ -79,36 +95,41 @@ SIDE_MARKS = 'side-marks.json'
 SIDE_FILE = 'side.png'
 FITTED_SPEC = 'spec-t.json'
 BEST_FILE = 'tune/best.json'
+TUNE_LAID = 'tune/laid.json'
+CAMERA_FILE = 'camera.json'
+CAM_TRY = (0.7, 0.85, 1.0, 1.2, 1.5, 2.0)
+MATCHED = 'matched'
+MATCHED_SCORES = MATCHED + '/profilematch.json'
+FRONT_SLACK = 0.005
+SET_LATER = ('eye opening', 'gaze', 'skin colour', 'iris colour', 'eye white colour', *facebrow.SCORES)
+SHAPED = ('gazed', MATCHED)
 TUNE_RENDERER = 'tunerender.py'
 
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STEPS = [
-    'marks',
-    'look',
-    'base',
-    'profile',
-    'fit',
-    'build',
-    'paint',
-    'pose',
-    'tune',
-    'gaze',
-    'tone',
-    'hair',
-    'gate',
-]
+STEPS = 'marks look base profile fit build paint pose camera tune match gaze brow tone hair gate'.split()
 HAIR_TALL, HAIR_LONG, HAIR_BOB, HAIR_TIED, HAIR_TAIL = 0.7, 0.6, -0.15, 0.12, 0.28
 LASHES = 'mindfront_eyelashes_05'
 HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponytail01', 'short': 'short02'}
 LEVEL = 'realistic'
 TONE_PASSES = 2
+EYE_TONE_PASSES = 1
 HAIR_PASSES = 2
 PICK_VIEW = ('512', 4)
 HAIR_LICENCES = ('CC0', 'CC-BY')
 GAZE_PASSES = 2
 BEARD_DARK, BEARD_SHARE = 0.6, 0.4
 BEARD_ROUGH = 2.0
+LID_SIDES = ('Right', 'Left')
+LID_GAIN = ((-0.33, -0.15), (-0.15, -0.33))
+LID_WIDE = 3.3
+LID_RANGE = (-0.3, 0.8)
+LID_SLACK = 0.01
+LID_PASSES = 4
+LID_VALUES = 'lid-values.json'
+LIDCLEAR_FILE = 'lidclear.json'
+CLEAR_KEY = 'lidclear'
+LIDS_FILE = 'lids.json'
 POSE_MIN = 0.05
 TUNE_BACK, TUNE_UP = 1.27, 0.63
 FIT_FRONT, FIT_BACK, FIT_UP, FIT_DOWN = 0.1, 1.5, 0.9, 0.25
@@ -355,29 +376,18 @@ def step_fit(P, w):
     pts = {k: [v[0] + x0, v[1] + y0] for k, v in json.load(open(w(SIDE_MARKS)))['pts'].items()}
     _, box = side_box(pts, Image.open(P['front']['art']).size, P['side']['facing'])
     side = {'art': P['front']['art'], 'facing': -1 if P['side']['facing'] == 'left' else 1, 'weight': 2.0, 'pts': pts}
-    side.update(box, pts_w={'33': 3}, rows_w=4)
+    side.update(box, pts_w={'33': 3}, rows_w=4, sha=hashlib.sha256(open(P['front']['art'], 'rb').read()).hexdigest())
     with open(w('side.json'), 'w', encoding='utf-8') as fo:
         json.dump(side, fo, indent=1)
-    must(
-        [
-            P['bpy'],
-            tool('facefit.py'),
-            P['spec'],
-            w('base-front/0'),
-            w(BASE_MARKS),
-            w(ART_MARKS),
-            w(FIT_FILE),
-            '--side',
-            w('side.json'),
-        ],
-        'fit',
-    )
+    fit = [P['bpy'], tool('facefit.py'), P['spec'], w('base-front/0'), w(BASE_MARKS), w(ART_MARKS), w(FIT_FILE)]
+    must(fit + ['--side', w('side.json')], 'fit')
 
 
 def step_build(P, w):
     """The fitted spec, with a tune:<target> shape key one step past each dial's fitted weight, built, and tune:fill
     (L1393) under the chin, tune:lash-lift (L1396) on the upper lashes, tune:eye-front (L1399) round the eyes and the
-    tune:quarter-<band>-out and -in keys (L1430) where the three-quarter outline is."""
+    tune:quarter-<band>-out and -in keys (L1430) where the three-quarter outline is; the irises raised onto the eye's
+    dome with the lids cleared (L1470)."""
     S = json.load(open(P['spec']))
     F = json.load(open(w(FIT_FILE)))['detail']
     S['detail'] = {**S.get('detail', {}), **F}
@@ -406,6 +416,7 @@ def step_build(P, w):
     )
     must([P['bpy'], os.path.join(KIT, 'rig', 'lashlift.py'), '--', w(BUILT_FILE)], 'lash lift')
     must([P['bpy'], os.path.join(KIT, 'rig', 'eyefront.py'), '--', w(BUILT_FILE)], 'eye front')
+    must([P['bpy'], os.path.join(KIT, 'rig', 'eyedome.py'), '--', w(BUILT_FILE)], 'eye dome')
     must([P['bpy'], os.path.join(KIT, 'rig', 'nosewing.py'), '--', w(BUILT_FILE), w(FIT_FILE)], 'nose wing')
     quarter = [P['bpy'], os.path.join(KIT, 'rig', 'quarterfill.py'), '--', w(BUILT_FILE), w(FIT_FILE)]
     must(quarter, 'three-quarter outline keys')
@@ -432,34 +443,23 @@ def beard(P, w):
     return ['--beard'] if dark or rough > BEARD_ROUGH else []
 
 
+def face_paint(P, w, out):
+    """The face paint command (tools/facebake.py) writing out."""
+    hm = ['--hairmesh'] if json.load(open(w(FITTED_SPEC))).get('hair_style') else []
+    cmd = [P['bpy'], tool('facebake.py'), w(FITTED_SPEC), w(FIT_FILE), P['front']['art'], w(ART_MARKS), out]
+    return cmd + ['--hairseg', w(HAIR_MAP), '--data', P['data']] + hm
+
+
 def step_paint(P, w):
     """The face painted from the art's skin, checked for stray hair, the irises painted, both put on the body."""
-    S = json.load(open(w(FITTED_SPEC)))
-    hm = ['--hairmesh'] if S.get('hair_style') else []
-    must(
-        [
-            P['bpy'],
-            tool('facebake.py'),
-            w(FITTED_SPEC),
-            w(FIT_FILE),
-            P['front']['art'],
-            w(ART_MARKS),
-            w(FACE_FILE),
-            '--hairseg',
-            w(HAIR_MAP),
-            '--data',
-            P['data'],
-        ]
-        + hm,
-        'face paint',
-    )
+    must(face_paint(P, w, w(FACE_FILE)), 'face paint')
     code, out = run(
         [P['bpy'], tool('hairspot.py'), w(FIT_FILE), w(FACE_FILE), w('hairspot.jpg'), '--data', P['data']] + beard(P, w)
     )
     if code:
         raise Stop('stray hair on the face paint (see hairspot.jpg): ' + out.splitlines()[-1])
     must(
-        [P['bpy'], tool('irispaint.py'), P['front']['art'], w(ART_MARKS), w('eyes.png'), '--data', P['data']],
+        [P['bpy'], tool('irispaint.py'), P['front']['art'], w(ART_MARKS), w(EYES_PNG), '--data', P['data']],
         'iris paint',
     )
     must(
@@ -470,7 +470,7 @@ def step_paint(P, w):
             w(BUILT_FILE),
             w(FACE_FILE),
             w(PAINTED_FILE),
-            w('eyes.png'),
+            w(EYES_PNG),
         ],
         'paint on the body',
     )
@@ -487,6 +487,26 @@ def step_pose(P, w):
     }
     with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:
         json.dump(pose, fo)
+
+
+def step_camera(P, w):
+    """The art's camera distance (L1466): the art is drawn as a photo is taken, nearer parts larger, so the painted
+    head is rendered from the front at each of CAM_TRY metres (and flat) and the distance whose front parts score best
+    on the mean is kept in work_dir/camera.json; every later render (tune, match, gate) stands there. person.json
+    "camera" (metres, 0 for flat) skips the search."""
+    if 'camera' in P:
+        found = {'dist': float(P['camera']), 'given': True}
+    else:
+        tried = {}
+        for d in (0.0,) + CAM_TRY:
+            os.environ['CAM_DIST'] = str(d)
+            scores = gate_scores(front_check(P, w, blend_of(w), w('camera-%g' % d)))
+            tried[str(d)] = round(float(np.mean(list(scores.values()))), 4)
+            print('facemake: camera %s m, front parts mean %.4f' % (d or 'flat', tried[str(d)]), flush=True)
+        found = {'dist': float(max(tried, key=tried.get)), 'tried': tried}
+    os.environ['CAM_DIST'] = str(found['dist'])
+    with open(w(CAMERA_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(found, fo, indent=1)
 
 
 def step_tune(P, w, rounds):
@@ -571,16 +591,135 @@ def front_check(P, w, blend, out):
 
 def blend_of(w):
     """The blend the gate shows: the newest of the toned hair, the toned skin, the turned eyes and the painted build."""
-    for d in ('haired', 'toned', 'gazed', 'build'):
-        if os.path.exists(w(d + '/painted.blend')):
-            return w(d + '/painted.blend')
+    for d in ('haired', 'toned', facebrow.BROWED) + SHAPED:
+        if os.path.exists(w(d + HEAD)):
+            return w(d + HEAD)
     return w(PAINTED_FILE)
 
 
-def step_gaze(P, w):
-    """The eyes turned to look where the art's do (tools/eyegaze.py), measured from a front render each pass."""
-    for d in ('gazed', 'toned'):
+def step_match(P, w):
+    """The profile sculpted onto the art's own outline (tools/profilematch.py, L1460) on the tuned head: the dials
+    cannot draw every profile, so the side's edge is moved to the art's, the eyes, teeth and tongue riding whole.
+    Its brow line and chin line scores (profilematch.json) go to the gate. The later steps (gaze, tone, hair) build
+    on it, so they are made again."""
+    for d in ('haired', 'toned', facebrow.BROWED, 'gazed', MATCHED):
         shutil.rmtree(w(d), ignore_errors=True)
+    cmd = [sys.executable, tool('profilematch.py'), blend_of(w), w(SIDE_FILE), w(SIDE_MARKS), w(FIT_FILE)]
+    cmd += [w(BEST_FILE), w('match'), w(MATCHED), '--facing', P['side']['facing'], '--python', P['bpy']]
+    cmd += ['--hair', w(SIDE_HAIR), '--pose', w(POSE_FILE)]
+    if os.path.exists(w(TUNE_LAID)):
+        cmd += ['--laid', w(TUNE_LAID)]
+    for i, sd in enumerate(P.get('sides', [])):
+        d = w('match-profile-%d' % i)
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        cmd += ['--other', ','.join((*profile_cut(P, d, sd), sd['facing']))]
+    must(cmd, 'profile match')
+    if P.get('quarters'):
+        quarter_match(P, w)
+
+
+def quarter_match(P, w):
+    """The far cheek's outline brought onto each three-quarter art (tools/quartermatch.py, L1462), kept only when
+    the front's worst part holds within FRONT_SLACK: an outline met by widening a face the front art shows narrower
+    is not the better face. A fit the front refuses is tried again moving inward only (L1465), so a brow standing out
+    is still brought in when the cheek could not be pushed out."""
+    before = shape_worst(front_check(P, w, blend_of(w), w('match-front-0')))
+    for n, extra in enumerate(([], ['--inward'])):
+        cmd = [P['bpy'], tool('quartermatch.py'), blend_of(w), w(BEST_FILE), w('match-quarter')] + extra
+        tune_args = quarter_args(P, w)[:-2]
+        for i in range(1, len(tune_args), 2):
+            cmd += ['--quarter', tune_args[i].split(',', 1)[1]]
+        cmd += ['--mp', P['mp'], '--landmarker', P['landmarker'], '--segmenter', P['segmenter']]
+        must(cmd + ['--pose', w(POSE_FILE)], 'three-quarter match')
+        after = front_worst(P, w, w('match-front-%d' % (n + 1)))
+        print(
+            'facemake: three-quarter match%s, front worst %.3f before, %.3f after'
+            % (' '.join([''] + extra), before, after)
+        )
+        if after >= before - FRONT_SLACK:
+            shutil.rmtree(w(MATCHED))
+            os.rename(w('match-quarter'), w(MATCHED))
+            return
+
+
+def front_worst(P, w, out):
+    """The front's worst part on the three-quarter match's head."""
+    return shape_worst(front_check(P, w, w('match-quarter/painted.blend'), out))
+
+
+def shape_worst(parts):
+    """The worst of the front's parts that the three-quarter match's shape can change: not the ones later steps
+    set again (SET_LATER)."""
+    return min(v for k, v in gate_scores(parts).items() if k not in SET_LATER)
+
+
+def eye_open(path):
+    """Each eye's opening (MediaPipe 159 to 145, then 386 to 374) over its own width (its corners)."""
+    Q = np.array(json.load(open(path))['pts'], dtype=float)[:, :2]
+    pairs = ((159, 145, 33, 133), (386, 374, 263, 362))
+    return [float(np.linalg.norm(Q[a] - Q[b]) / np.linalg.norm(Q[c] - Q[d])) for a, b, c, d in pairs]
+
+
+def lid_pose(pose, c):
+    """The pose with each eye's lid control set: above 0 it is that side's blink, below 0 that side's widening (times
+    LID_WIDE, the widening moving the lid about a third as far)."""
+    out = dict(pose)
+    for side, x in zip(LID_SIDES, c):
+        out['eyeBlink' + side] = round(max(float(x), 0.0), 3)
+        out['eyeWide' + side] = round(min(1.0, max(-float(x), 0.0) * LID_WIDE), 3)
+    return out
+
+
+def lid_render(P, w, pose, c, n):
+    """Pass n: the pose with the lid controls c written, a front render, and each eye's opening."""
+    with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(lid_pose(pose, c), fo)
+    front_check(P, w, blend_of(w), w('lids-%s' % n))
+    return np.array(eye_open(w('lids-%s/%s' % (n, RENDER_MARKS))))
+
+
+def lid_gains(J, last, c, got):
+    """The gains J corrected by what the last step did (Broyden): each eye's opening per unit of each control."""
+    if last is None or np.dot(c - last[0], c - last[0]) < 1e-9:
+        return J
+    dx, dy = c - last[0], got - last[1]
+    return J + np.outer(dy - J @ dx, dx) / np.dot(dx, dx)
+
+
+def fit_lids(P, w, aim=None):
+    """Each eye's lids set until its opening, lid to lid at the middle, is the art's (L1480), on every person: the
+    pose read squint and blink against the bare build, whose eyes open wider than the art's, and the tune's own lid
+    dials then closed them again, so a test head's eyes stood at 90 to 94% of the art's opening, the two unequal;
+    another head stood 4% too open. Each eye has one control (its blink, or below 0 its widening); each pass renders
+    the front and solves both eyes' misses together (the face points pull one eye a little with the other), the
+    gains corrected by each pass. The best pass's pose is kept in pose.json; work_dir/lids.json holds every pass. aim,
+    when given, is the opening fitted to in place of the art's (tools/facesettle.py aims past a miss, L1510)."""
+    pose = json.load(open(w(POSE_FILE)))
+    want = np.array(eye_open(w(ART_MARKS)) if aim is None else aim)
+    J, log, last, c = np.array(LID_GAIN, dtype=float), [], None, facesettle.lid_controls(pose, LID_SIDES, LID_WIDE)
+    for n in range(LID_PASSES + 1):
+        got = lid_render(P, w, pose, c, n)
+        miss = facesettle.lid_miss(got, want)
+        log.append({'control': c.round(3).tolist(), 'open': got.round(4).tolist(), 'worst': miss})
+        if log[-1]['worst'] <= LID_SLACK:
+            break
+        J = lid_gains(J, last, c, got)
+        last, c = (c, got), np.clip(c + np.linalg.solve(J, want - got), *LID_RANGE)
+    best = min(log, key=lambda e: e['worst'])
+    with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(lid_pose(pose, best['control']), fo)
+    with open(w(LIDS_FILE), 'w', encoding='utf-8') as fo:
+        json.dump({'art': want.round(4).tolist(), 'kept': log.index(best), 'passes': log}, fo, indent=1)
+
+
+def step_gaze(P, w):
+    """The eyes turned to look where the art's do (tools/eyegaze.py), measured from a front render each pass, once
+    the lids are open as the art's are (fit_lids)."""
+    for d in ('gazed', facebrow.BROWED, 'toned'):
+        shutil.rmtree(w(d), ignore_errors=True)
+    if os.path.exists(w(BEST_FILE)):
+        fit_lids(P, w)
     for n in range(GAZE_PASSES):
         parts = front_check(P, w, blend_of(w), w('gaze-%d' % n))
         if parts['gaze'] >= P['bar'] and n:
@@ -590,10 +729,69 @@ def step_gaze(P, w):
         must([P['bpy'], tool('eyegaze.py'), src, w(FIT_FILE), w('gaze-%d/check/parts.json' % n), tmp], 'eye turn')
         shutil.rmtree(w('gazed'), ignore_errors=True)
         os.rename(tmp, w('gazed'))
+    clear_lids(P, w)
+    if os.path.exists(w(BEST_FILE)):
+        fit_lids(P, w)
+        clear_lids(P, w)
+    eye_look(P, w, '--fix')
+    R = SimpleNamespace(
+        P=P, w=w, must=must, tool=tool, kit=KIT, side=w(SIDE_FILE), marks=w(SIDE_MARKS), fit=w(FIT_FILE)
+    )
+    R.pose, R.values = w(POSE_FILE), lambda: lid_values(w)
+    print('facemake: nose wing %s' % ('cut' if facewing.step(R, blend_of(w)) else 'not drawn in the side art'))
+    aim = [P['bpy'], os.path.join(KIT, 'rig', 'pupilaim.py'), '--', blend_of(w), lid_values(w), w('pupil-aim.json')]
+    must(aim + [blend_of(w)], 'pupil aim', ok=(0, 2))
+
+
+def lid_values(w):
+    """work_dir/lid-values.json: every shape value the renders put on, the tune's dials and the pose."""
+    tuned = w(BEST_FILE)
+    vals = {**(json.load(open(tuned)) if os.path.exists(tuned) else {}), **json.load(open(w(POSE_FILE)))}
+    with open(w(LID_VALUES), 'w', encoding='utf-8') as fo:
+        json.dump(vals, fo)
+    return w(LID_VALUES)
+
+
+def clear_lids(P, w):
+    """The lids kept outside the eye at the pose and through a blink (rig/lidclear.py, L1481): the pose's own
+    clearance is a shape key the pose puts on."""
+    rig = os.path.join(KIT, 'rig', 'lidclear.py')
+    must([P['bpy'], rig, '--', blend_of(w), lid_values(w), w(LIDCLEAR_FILE)], 'lids cleared')
+    pose = json.load(open(w(POSE_FILE)))
+    pose[CLEAR_KEY] = 1.0
+    with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:
+        json.dump(pose, fo)
+
+
+def eye_look(P, w, *fix):
+    """The eyes' looks and winks (rig/eyelook.py, L1504): with '--fix' the joints set first. Returns the scores."""
+    out = w('eye-look.json')
+    must([P['bpy'], os.path.join(KIT, 'rig', 'eyelook.py'), '--', blend_of(w), lid_values(w), out, *fix], 'eye looks')
+    return json.load(open(out))['scores']
+
+
+def lids_clear(P, w):
+    """The gate's lid part (L1481): 1 when no eye point stands outside the skin at the pose nor at any step of a lid
+    shape on top of it (L1482: half way through a blink the eye came through on two faces whose full blink was clean),
+    else 0."""
+    out = w('gate-lids.json')
+    rig = os.path.join(KIT, 'rig', 'lidclear.py')
+    must([P['bpy'], rig, '--', blend_of(w), lid_values(w), out, '--check'], 'lids check')
+    n = json.load(open(out))['out']
+    return {'eyes clear of the lids': 0.0 if any(n.values()) else 1.0}
+
+
+def step_brow(P, w):
+    """The drawn brows met to the art's on the shaped head (tools/facebrow.py, L1497)."""
+    src = next(w(d + HEAD) for d in SHAPED + ('build',) if os.path.exists(w(d + HEAD)))
+    R = SimpleNamespace(P=P, w=w, must=must, tool=tool, paint=lambda out: face_paint(P, w, out))
+    R.check = lambda blend, out: front_check(P, w, blend, out)
+    print('facemake: brow scores %.3f, kept %.3f' % facebrow.step(R, src))
 
 
 def step_tone(P, w):
-    """The skin brought to the art's colour on the cheeks (tools/skintone.py), measured from a front render."""
+    """The skin brought to the art's colour on the cheeks (tools/skintone.py), then the eyes' colours to the art's
+    (tools/eyetone.py, L1488), each measured from a front render."""
     shutil.rmtree(w('toned'), ignore_errors=True)
     for n in range(TONE_PASSES):
         front_check(P, w, blend_of(w), w('tone-%d' % n))
@@ -601,25 +799,39 @@ def step_tone(P, w):
         must([P['bpy'], tool('skintone.py'), blend_of(w), w('tone-%d/check/parts.json' % n), tmp], 'skin tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
+    for n in range(EYE_TONE_PASSES):
+        front_check(P, w, blend_of(w), w('eyetone-%d' % n))
+        fit_pupil(P, w, w('eyetone-%d' % n))
+        tmp = w('toned-new')
+        cmd = [P['bpy'], tool('eyetone.py'), blend_of(w), w('eyetone-%d/check/parts.json' % n), w(EYES_PNG), tmp]
+        must(cmd, 'eye tone')
+        shutil.rmtree(w('toned'), ignore_errors=True)
+        os.rename(tmp, w('toned'))
+    if os.path.exists(w(BEST_FILE)):
+        R = SimpleNamespace(w=w, art=lambda: eye_open(w(ART_MARKS)), fit=lambda aim: fit_lids(P, w, aim))
+        R.clear, R.pose_file, R.lids = lambda: clear_lids(P, w), w(POSE_FILE), (LID_SIDES, LID_WIDE, LID_SLACK)
+        R.render = lambda pose, c, tag: lid_render(P, w, pose, c, tag)
+        facesettle.step(R)
+        eye_look(P, w, '--fix')
 
 
 def side_check(P, w):
     """The finished head scored from the side (L1386): tools/facetune.py with no rounds on the toned and gazed head,
     at the tune's best dials and light and laid by the tune's own fit, so what the gaze and tone steps changed in
     profile is seen. Returns its score, or None for a tune with no saved fit (an older one)."""
-    if not os.path.exists(w('tune/laid.json')):
+    if not os.path.exists(w(TUNE_LAID)):
         return None
     pts = json.load(open(w(SIDE_MARKS)))['pts']
     box, _ = side_box(pts, Image.open(w(SIDE_FILE)).size, P['side']['facing'])
     cmd = [sys.executable, tool(TUNE_TOOL), w(FITTED_SPEC), blend_of(w), w(SIDE_FILE), w(SIDE_MARKS)]
     cmd += [w(FIT_FILE), w('gate-side'), '--box', ','.join('%.3f' % v for v in box), '--facing', P['side']['facing']]
     cmd += ['--hair', w(SIDE_HAIR), '--pose', w(POSE_FILE), '--rounds', '0', '--python', P['bpy']]
-    cmd += ['--bar', str(P['bar']), '--start', w(BEST_FILE), '--laid', w('tune/laid.json')]
+    cmd += ['--bar', str(P['bar']), '--start', w(BEST_FILE), '--laid', w(TUNE_LAID)]
     if P['side']['facing'] == 'right':
         cmd += ['--tag', 'left', '--yaw', '270']
     shutil.rmtree(w('gate-side'), ignore_errors=True)
     must(cmd, 'side check', ok=(0, 2))
-    return json.load(open(w('gate-side/tune.json')))[-1]['score']
+    return held_side(w, json.load(open(w('gate-side/tune.json')))[-1])
 
 
 def profile_cut(P, d, sd):
@@ -662,7 +874,19 @@ def other_side(P, w, i, sd):
     if sd['facing'] == 'right':
         cmd += ['--tag', 'left', '--yaw', '270']
     must(cmd, 'other profile check', ok=(0, 2))
-    return json.load(open(os.path.join(d, 'check', 'tune.json')))[-1]['score']
+    return held_side(w, json.load(open(os.path.join(d, 'check', 'tune.json')))[-1])
+
+
+def held_side(w, row):
+    """A profile check's score, with each part where the profiles clash (profilematch.json "clash", L1467) held to
+    the halfway line's score instead of that picture's: the owner's choice where two profiles of an even head cannot
+    both be met. The others, and the likeness, stay as scored."""
+    path = w(MATCHED_SCORES)
+    clash = json.load(open(path))['scores'].get('clash', {}) if os.path.exists(path) else {}
+    if not clash:
+        return row['score']
+    kept = [v for k, v in row.items() if k in SIDE_PARTS and k not in clash and isinstance(v, float)]
+    return min(kept + [row.get('likeness', row['score'])] + [c['halfway'] for c in clash.values()])
 
 
 def quarter_render(P, w, blend, d, A, turns):
@@ -699,7 +923,8 @@ def mp_batch(P, rows, listed):
 def quarter_check(P, w, blend, i, q):
     """The finished head against a three-quarter art (L1429): the art's points and classes, the head rendered at
     QUARTER_TURNS, then QUARTER_FINE and QUARTER_HALF round the turn whose steady points fit best, the classes of
-    the renders within TURN_NEAR of it, and tools/quartercheck.py's parts and bands. Returns its quarter.json."""
+    the renders within TURN_NEAR of it, and tools/quartercheck.py's parts and bands, with the eyes of the nearest
+    render part by part (L1475). Returns its quarter.json and the eyes' scores."""
     d = w('quarter-%d' % i)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
@@ -736,7 +961,12 @@ def quarter_check(P, w, blend, i, q):
         json.dump(rows, fo)
     cmd = [P['bpy'], tool('quartercheck.py'), art, am, aseg, os.path.join(d, 'renders.json'), os.path.join(d, 'check')]
     must(cmd + ['--bar', str(P['bar'])], 'three-quarter check', ok=(0, 1))
-    return json.load(open(os.path.join(d, QUARTER_REPORT)))
+    rep = json.load(open(os.path.join(d, QUARTER_REPORT)))
+    best = min(rows, key=fit_of)
+    eyes = eye_check(P, art, am, best['pic'], best['marks'], os.path.join(d, 'eyes.json'))
+    rep.update(eyes)
+    rep['scores'] = list(rep['scores']) + list(eyes)
+    return rep
 
 
 def hair_check(P, w, blend, out, res='1024', samples=None):
@@ -849,7 +1079,11 @@ def hair_side_shape(P, w, blend, out):
     r = np.radians(cam['views'][tag]['yaw'])
     xa = np.array([np.cos(r), np.sin(r), 0.0])
     H, W = rh.shape
-    rp = {k: ((V[idx[k]] - c) @ xa * px + W / 2, (c[2] - V[idx[k]][2]) * px + H / 2) for k in (33, 4, 152)}
+    near = near_scale(cam, r)
+    rp = {
+        k: ((V[idx[k]] - c) @ xa * px * near(V[idx[k]]) + W / 2, (c[2] - V[idx[k]][2]) * px * near(V[idx[k]]) + H / 2)
+        for k in (33, 4, 152)
+    }
     ap = json.load(open(w(SIDE_MARKS)))['pts']
     ah = np.asarray(Image.open(w(SIDE_HAIR))) > 127
     if not rh.any() or not ah.any():
@@ -860,6 +1094,7 @@ def hair_side_shape(P, w, blend, out):
 
 
 BRAID_FROM, BRAIDED = ('ponytail01',), ' braided'
+BRAID_LOOK = 'braided'
 
 
 def score_style(P, w, d, on, st):
@@ -917,6 +1152,17 @@ def median_rgb(art, mask):
     return ','.join('%d' % c for c in np.median(art[mask], 0))
 
 
+def art_band(P, w):
+    """The braid's tie colour read from the art's side picture (tools/bandread.py, L1458), or None."""
+    art = np.asarray(Image.open(w(SIDE_CROP)).convert('RGB'))
+    mask = np.asarray(Image.open(w(SIDE_HAIR)).convert('L')) > 127
+    if art.shape[:2] != mask.shape:
+        return None
+    band = read_band(art, mask, json.load(open(w(SIDE_MARKS)))['pts'], P['side']['facing'])
+    print("facemake: the braid's band read from the art: %s" % (band or 'none'))
+    return band
+
+
 def plait(P, w, d, on, st):
     """The style on the head in on/ with its tail plaited into one braid (rig/braid.py, L1450), in d/braided/, or
     None when it would not plait."""
@@ -927,6 +1173,9 @@ def plait(P, w, d, on, st):
             shutil.copy(os.path.join(on, f), bon)
     cmd = [P['bpy'], os.path.join(KIT, 'rig', 'braid.py'), '--', os.path.join(on, PAINTED_NAME)]
     cmd += [os.path.join(bon, PAINTED_NAME), '--fit', w(FIT_FILE)] + braid_size(w)
+    band = P.get('band') or art_band(P, w)
+    if band:
+        cmd += ['--band', ','.join(str(int(c)) for c in band)]
     code, said = run(cmd)
     if code:
         print('facemake: hair style %s not braided: %s' % (st, said.strip().splitlines()[-1:]))
@@ -974,10 +1223,14 @@ def pick_hair(P, w):
         bon = plait(P, w, d, on, st) if st in BRAID_FROM else None
         if bon:
             rows.append((score_style(P, w, d, bon, st + BRAIDED), st + BRAIDED, bon, pack, credit))
-    value, st, on, pack, credit = max(rows)
+    value, st, on, pack, credit = max(r for r in rows if not r[1].endswith(BRAIDED))
+    braids = [r for r in rows if r[1].endswith(BRAIDED)]
     shutil.rmtree(w('haired'), ignore_errors=True)
     shutil.copytree(on, w('haired'))
-    S['hair_style'].update(pack=pack, style=st.removesuffix(BRAIDED), braid=st.endswith(BRAIDED))
+    shutil.rmtree(w(BRAID_LOOK), ignore_errors=True)
+    if braids:
+        shutil.copytree(max(braids)[2], w(BRAID_LOOK))
+    S['hair_style'].update(pack=pack, style=st, braid=False, second=BRAID_LOOK if braids else None)
     if credit:
         S['hair_style']['credit'] = '%s by %s (CC-BY)' % (st, credit)
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:
@@ -1021,6 +1274,19 @@ def step_gate(P, w):
         rows = rounds if isinstance(rounds, list) else rounds.get('rounds', [])
         side = rows[-1].get('side', rows[-1]['score'])
     shown = gate_scores(parts)
+    shown['jaw curve'] = jaw_check(P, w)
+    front = (P['front']['art'], w(ART_MARKS), w('gate/0/' + FRONT_FILE), w('gate/' + RENDER_MARKS))
+    shown.update(eye_check(P, *front, w('gate/eyes.json')))
+    shown.update(lids_clear(P, w))
+    shown.update(eye_look(P, w))
+    path = w(MATCHED_SCORES)
+    for part, c in (json.load(open(path))['scores'].get('clash', {}) if os.path.exists(path) else {}).items():
+        shown['side %s, halfway (profiles %.1f%% apart)' % (part, 100 * c['clash'])] = c[
+            'halfway'
+        ]
+    lines = w(MATCHED_SCORES)
+    if os.path.exists(lines):
+        shown.update({'side ' + k: v for k, v in json.load(open(lines))['scores'].items() if 'line' in k and v})
     shown.update(hair_check(P, w, blend_of(w), w('gate-hair')))
     for i, sd in enumerate(P.get('sides', [])):
         other = other_side(P, w, i, sd)
@@ -1031,6 +1297,31 @@ def step_gate(P, w):
         name = '3/4 %s' % rep['facing'] + (' %d' % i if any('3/4 %s ' % rep['facing'] in k for k in shown) else '')
         shown.update({'%s %s' % (name, k): float(rep[k]) for k in rep['scores']})
     return min(shown.values()), side, shown
+
+
+def fit_pupil(P, w, d):
+    """The pupils painted again for the person's own render size (L1519), read off the front check in d."""
+    out = os.path.join(d, 'pupil.json')
+    eye_check(P, P['front']['art'], w(ART_MARKS), os.path.join(d, '0', FRONT_FILE), os.path.join(d, RENDER_MARKS), out)
+    render = irispaint.fitted_render(out)
+    cmd = [P['bpy'], tool('irispaint.py'), P['front']['art'], w(ART_MARKS), w(EYES_PNG), '--data', P['data']]
+    if render:
+        must(cmd + ['--pupil-render', '%.3f' % render], 'pupil size')
+
+
+def eye_check(P, art, art_marks, pic, marks, out):
+    """Each eye of a render against the art's (tools/eyecheck.py, L1475): the opening's height, the iris's size and
+    height, the pupil and the catchlight, as gate parts named 'eyes <reading>'."""
+    must([P['bpy'], tool('eyecheck.py'), art, art_marks, pic, marks, out], 'eye check')
+    return {'eyes ' + k: v for k, v in json.load(open(out))['scores'].items()}
+
+
+def jaw_check(P, w):
+    """The gate's front render against the art's jaw line (tools/jawcheck.py, L1464): its classes, then the score."""
+    seg, out = w('gate/front-seg.npz'), w('gate/jaw.json')
+    must([P['mp'], tool(HAIR_TOOL), w('gate/0/' + FRONT_FILE), seg, '--model', P['segmenter']], 'front classes')
+    must([P['bpy'], tool('jawcheck.py'), w(ART_MARKS), w(HAIR_MAP), w('gate/' + RENDER_MARKS), seg, out], 'jaw check')
+    return json.load(open(out))['jaw curve']
 
 
 def gate_scores(parts):
@@ -1107,7 +1398,11 @@ def main(argv):
         'profile': SIDE_MARKS,
         'fit': FIT_FILE,
     }
-    done.update(build=BUILT_FILE, paint=PAINTED_FILE, pose=POSE_FILE, tune=BEST_FILE)
+    done.update(build=BUILT_FILE, paint=PAINTED_FILE, pose=POSE_FILE, camera=CAMERA_FILE, tune=BEST_FILE)
+    if os.path.exists(w(CAMERA_FILE)):
+        os.environ['CAM_DIST'] = str(json.load(open(w(CAMERA_FILE)))['dist'])
+    elif 'camera' in P:
+        os.environ['CAM_DIST'] = str(float(P['camera']))
     start = STEPS.index(argv[argv.index('--from') + 1]) if '--from' in argv else 0
     rounds = (
         argv[argv.index('--rounds') + 1] if '--rounds' in argv else str(level_rounds(P.get('level', LEVEL)))

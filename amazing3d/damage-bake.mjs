@@ -37,6 +37,15 @@ const END_ASIDE = 0.15, END_ALONG = 0.75;
 // A wheel rolls off along its own track, a little outward, fore or aft.
 const WHEEL_BLOWS = [[0.35, 1], [0.7, 1]];
 
+// A building's part falls away from the building's middle, a little to one side or the other (radians).
+const ASIDE = [0.3, -0.4];
+
+/** The two ways a building's part falls when its file names none: outward from the middle. */
+function outward([x, , z]) {
+  const way = Math.hypot(x, z) < 0.2 ? Math.PI / 4 : Math.atan2(z, x);
+  return ASIDE.map((a) => [Math.cos(way + a), Math.sin(way + a)].map((v) => Math.round(v * 100) / 100));
+}
+
 /** Unpack the pinned engine and start it. */
 export async function engine() {
   const code = gunzipSync(fs.readFileSync(ENGINE)).toString('base64');
@@ -52,7 +61,7 @@ export function bakeAll(RAPIER, spec) {
     if (p.kind === 'body') continue;
     const side = p.pivot[0] >= 0 ? 1 : -1, end = p.pivot[2] >= 0 ? 1 : -1;
     const atEnd = Math.abs(p.pivot[0]) < END_ASIDE && Math.abs(p.pivot[2]) > END_ALONG;
-    if (p.blows) { falls[p.id] = p.blows.map((dir) => bakeFall(RAPIER, spec, p.id, dir)); continue; }
+    if (p.blows || spec.stands) { falls[p.id] = (p.blows || outward(p.pivot)).map((dir) => bakeFall(RAPIER, spec, p.id, dir)); continue; }
     falls[p.id] = (p.kind === 'wheel' || atEnd ? (atEnd ? END_BLOWS : WHEEL_BLOWS).map(([x, z]) => [x * side, z * end]) : BLOWS.map(([x, z]) => [x * side, z])).map((dir) => bakeFall(RAPIER, spec, p.id, dir));
   }
   return falls;

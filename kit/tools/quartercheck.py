@@ -15,6 +15,8 @@ plane and shift; the render whose steady points then miss least is near the art'
 TURN_NEAR degrees of it that have classes, the one whose far outline misses least is taken. On it:
 - points: each part's mean point miss (tools/frontcheck.py's PARTS but its outline) over the face's height (forehead
   point 10 to chin point 152), scored as frontcheck scores a part: PART_DEV scores 0.90, none 1.
+- sizes (L1477): the lips' heights and the far and near brows' heights over their eyes, read up the face, each
+  against the art's own: SIZE_DEV of it scores 0.90.
 - far outline: the side the nose points to. The face skin (hairseg class 3, its holes filled: eyes and brows are
   inside the face) is read row by row from point 10 down to the chin, its outermost pixel on the far side in each row,
   the render's laid on the art's by the same fit. A row where the art's hair lies against the edge is left out (hair
@@ -54,6 +56,12 @@ PARTS = {
     'eyes': [7, 33, 133, 144, 145, 153, 154, 155, 157, 158, 159, 160, 161, 163, 173, 246, 249, 263, 362, 373, 374, 380],
     'brows': [46, 52, 53, 55, 63, 65, 66, 70, 105, 107, 276, 282, 283, 285, 293, 295, 296, 300, 334, 336],
 }
+LIP_SPANS = {'upper lip height': (0, 13), 'lower lip height': (14, 17)}
+BROW_PTS = {
+    'right': ([46, 53, 52, 65, 55, 70, 63, 105, 66, 107], 159),
+    'left': ([276, 283, 282, 295, 285, 300, 293, 334, 296, 336], 386),
+}
+SIZE_DEV = 0.10
 BANDS = {
     'forehead': 151,
     'brow': 9,
@@ -99,6 +107,25 @@ def steady_miss(A, Rp):
     fit = lay(Rp[STEADY, :2], A[STEADY, :2])
     d = np.linalg.norm(apply(fit, Rp[STEADY, :2]) - A[STEADY, :2], axis=1).mean()
     return float(d / height(A)), fit
+
+
+def sizes(P, far):
+    """The lips' heights and each brow's height over its eye, up the face (forehead top less chin foot), over the face's
+    height; far is the eye ('right' or 'left') on the far side, the other brow is the near one."""
+    up = P[TOP, :2] - P[CHIN, :2]
+    h = float(np.linalg.norm(up))
+    u = up / h
+    out = {k: float((P[a, :2] - P[b, :2]) @ u) / h for k, (a, b) in LIP_SPANS.items()}
+    for eye, (ids, lid) in BROW_PTS.items():
+        out[('far' if eye == far else 'near') + ' brow height'] = float((P[ids, :2].mean(0) - P[lid, :2]) @ u) / h
+    return out
+
+
+def size_scores(A, Rp):
+    """Each size's score against the art's, 1 less a tenth of its relative miss over SIZE_DEV."""
+    far = 'right' if facing(A) == 'left' else 'left'
+    a, r = sizes(A, far), sizes(Rp, far)
+    return {k: round(max(0.0, 1 - 0.1 * abs(r[k] - a[k]) / max(abs(a[k]), 1e-6) / SIZE_DEV), 3) for k in a}
 
 
 def face_mask(cat):
@@ -159,6 +186,7 @@ def measure(A, acat, Rp, rcat, fit):
     res = {}
     for name, ids in PARTS.items():
         res[name] = score(np.linalg.norm(apply(fit, Rp[ids, :2]) - A[ids, :2], axis=1).mean() / h)
+    res.update(size_scores(A, Rp))
     rows = outline(A, acat, Rp, rcat, fit, side)
     mids = {b: A[i, 1] for b, i in BANDS.items()}
     bands, signed = {}, {}

@@ -90,6 +90,7 @@ PROFILE_K = 4.0
 FRONT_PARTS = ('features', 'outline', 'nose', 'mouth', 'upper lip', 'lower lip', 'mouth width', 'eyes', 'eye opening')
 FRONT_PARTS += ('brows', 'chin width', 'jaw width', 'chin height', 'jaw line')
 FRONT_PARTS += ('brow slope', 'brow height')
+FRONT_PARTS += ('nose width',)
 LIGHTS = [LIGHT_YAW, LIGHT_TILT, LIGHT_FILL]
 LIGHT0 = {LIGHT_YAW: 0.333, LIGHT_TILT: 0.714, LIGHT_FILL: 0.2}
 FRONT_LIGHTS = ['front:yaw', 'front:tilt', 'front:fill']
@@ -226,6 +227,14 @@ def dials_of(spec):
     return sorted(k for k in json.load(open(spec)).get('keys', {}) if k.startswith('tune:'))
 
 
+def near_scale(cam, r):
+    """A function giving how much larger than at the head's centre a body point is drawn by the render's camera
+    (L1466): 1 for the flat camera; d over its distance from the camera for one d metres from the centre."""
+    d, c = cam.get('dist', 0), np.array(cam['centre'])
+    u = np.array([math.sin(r), -math.cos(r), 0.0])
+    return (lambda p: d / (d - float((np.asarray(p) - c) @ u))) if d else (lambda p: 1.0)
+
+
 def lay(a, rdir, idx, art, pts):
     """Lays the render in rdir on the art's canvas by the marked profile points (least squares scale, turn and place);
     returns the laid model (RGBA) and the model's points in the art's pixels, or None when the render is missing."""
@@ -238,9 +247,12 @@ def lay(a, rdir, idx, art, pts):
     r = math.radians(cam['views'][a.tag]['yaw'])
     xa = np.array([math.cos(r), math.sin(r), 0.0])
 
+    near = near_scale(cam, r)
+
     def proj(p):
         """A body point in the render's pixels."""
-        return np.array([(p - c) @ xa * px + res / 2, (c[2] - p[2]) * px + res / 2])
+        k = near(p)
+        return np.array([(p - c) @ xa * px * k + res / 2, (c[2] - p[2]) * px * k + res / 2])
 
     ks = sorted(pts)
     held = [k for k in ks if k not in LAY_SKIP] or ks

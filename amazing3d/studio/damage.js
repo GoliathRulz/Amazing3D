@@ -37,10 +37,10 @@ export const DAMAGE_FORMAT = 'amazing3d-damage-1';
 // The four stages a part goes through, whole to gone.
 export const STAGES = ['new', 'worn', 'bent', 'broken'];
 // The kinds of part the rules know: what a kind does when it is hurt is in effectsOf().
-export const PART_KINDS = ['body', 'wheel', 'gear', 'engine', 'turret', 'door', 'armour', 'load', 'cover', 'lamp', 'trim'];
+export const PART_KINDS = ['body', 'wheel', 'gear', 'engine', 'turret', 'door', 'armour', 'load', 'cover', 'lamp', 'track', 'trim'];
 // What a material may be made of, in the order the look's shader numbers them: a file's `stuff` says it where the
 // material's name does not (an iron wheel whose material is only called wheel).
-export const STUFFS = ['wood', 'metal', 'cloth', 'glow', 'flame'];
+export const STUFFS = ['wood', 'metal', 'cloth', 'glow', 'flame', 'stone', 'plant'];
 // Health above WORN_AT looks new; above BENT_AT it is worn; above nothing it is bent; at nothing it is broken.
 const WORN_AT = 0.85, BENT_AT = 0.5;
 // The most parts a file may have: the look's shader holds a fixed list, sized for phones.
@@ -51,6 +51,8 @@ const BONE_KINDS = [[/wheel/i, 'wheel'], [/cog|gear/i, 'gear'], [/turret|barrels
 const DRAFT_HP = 400, BODY_SHARE = 0.3, DRAFT_PARTS = 16, DRAFT_WEIGHT = 120;
 // The most small loose pieces (spokes, planks) a file may have, each one bone on the model.
 export const MOST_LOOSE = 24;
+// The most parts that lay a room bare when they come off (a roof): the look's shader holds a list of them.
+export const MOST_OPEN = 6;
 // How much a hurt running part slows the machine, by its stage (a candidate until a game uses it).
 const WHEEL_SPEED = { new: 1, worn: 1, bent: 0.8, broken: 0.55 };
 const DRIVE_SPEED = { new: 1, worn: 1, bent: 0.85, broken: 0.7 };
@@ -93,6 +95,7 @@ function partFaults(p, seen) {
   if (p.blows !== undefined && !(Array.isArray(p.blows) && p.blows.length && p.blows.every((d) => Array.isArray(d) && (d.length === 2 || d.length === 3) && d.every(Number.isFinite)))) bad.push(who + ' needs its blows as ways it may be knocked off, [x, z] or [x, z, up]');
   if (p.crew !== undefined && !(Array.isArray(p.crew) && p.crew.every((n) => Number.isInteger(n) && n >= 0))) bad.push(who + ' needs its crew as seat numbers, from 0');
   for (const t of p.take || []) bad.push(...pickFaults(t, who + ' take'));
+  if (p.open !== undefined && !(p.open && isPoint(p.open.lo) && isPoint(p.open.hi) && ['x', 'z'].includes(p.open.along))) bad.push(who + ' needs `open`, what lies bare once it is off, as lo, hi and along (x or z)');
   if (p.kind === 'wheel' && !(p.r > 0 && isPoint(p.axis) && isPoint(p.foot))) bad.push(who + ' is a wheel: it needs r, axis and foot (what stands on the ground when it is off)');
   for (const s of p.loose || []) {
     bad.push(...pickFaults(s, who + ' loose'));
@@ -109,12 +112,15 @@ export function checkDamage(spec) {
   for (const p of spec.parts) bad.push(...partFaults(p, seen));
   if (spec.parts.filter((p) => p.kind === 'body').length !== 1) bad.push('it needs exactly one body part');
   else for (const p of spec.parts) if (p.on === bodyOf(spec).id) bad.push('part ' + p.id + ' needs no `on`: every part stands on the body');
+  if (spec.parts.filter((p) => p.open).length > MOST_OPEN) bad.push('more than ' + MOST_OPEN + ' parts lay something bare');
   const loose = spec.parts.reduce((n, p) => n + (p.loose || []).length, 0);
   if (loose > MOST_LOOSE) bad.push(loose + ' loose pieces, over the most a machine may have (' + MOST_LOOSE + ')');
   const sum = spec.parts.reduce((n, p) => n + p.hp, 0);
   if (!(spec.hp > 0) || Math.abs(sum - spec.hp) > 1e-6) bad.push('its parts add up to ' + sum + ' hit points, not the machine\'s ' + spec.hp);
   if (!spec.hull || !isPoint(spec.hull.com) || !Array.isArray(spec.hull.boxes) || !spec.hull.boxes.length || !spec.hull.boxes.every((b) => isPoint(b.c) && isPoint(b.h))) bad.push('it needs hull { com, boxes: [{ c, h }] }');
-  if (spec.splinters !== undefined && !['wood', 'metal'].includes(spec.splinters)) bad.push('its splinters are wood or metal, not ' + spec.splinters);
+  if (spec.splinters !== undefined && !['wood', 'metal', 'stone'].includes(spec.splinters)) bad.push('its splinters are wood, metal or stone, not ' + spec.splinters);
+  if (spec.size !== undefined && !(spec.size > 0)) bad.push('its size is how many times a war machine it is: a number above 0');
+  if (spec.stands && spec.parts.some((p) => p.kind === 'wheel')) bad.push('a building stands on the ground: it has no wheels');
   for (const [mesh, stuff] of Object.entries(spec.stuff || {})) if (!STUFFS.includes(stuff)) bad.push('stuff of ' + mesh + ' is none the look knows (' + stuff + ')');
   for (const s of spec.systems || []) {
     if (!PLAIN_ID.test(String(s.id)) || !s.name || !Array.isArray(s.parts) || !(s.need >= 1 && s.need <= s.parts.length)) bad.push('system ' + s.id + ' needs id, name, parts and need');
@@ -130,7 +136,7 @@ export function checkDamage(spec) {
 /** Grow the box round one bone's shapes, in a Map of bone name to { lo, hi }, to hold this point. */
 export function growBox(boxes, bone, point) {
   let box = boxes.get(bone);
-  if (!box) boxes.set(bone, box = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] });
+  if (!box) { box = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }; boxes.set(bone, box); }
   for (let c = 0; c < 3; c += 1) { box.lo[c] = Math.min(box.lo[c], point[c]); box.hi[c] = Math.max(box.hi[c], point[c]); }
 }
 
@@ -161,9 +167,12 @@ export function draftDamage(piece, name, boxes) {
     const kind = kindOf(bone), size = b.hi.map((v, c) => v - b.lo[c]), thin = size.indexOf(Math.min(...size)), axis = [0, 0, 0];
     axis[thin] = 1;
     const pivot = b.lo.map((v, c) => round((v + b.hi[c]) / 2)), r = round(Math.max(...size) / 2), half = round(size[thin] / 2);
-    let id = bone.replace(/[^a-zA-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 28) || 'part', label = draftName(bone, kind, pivot);
-    for (let n = 2, was = id; ids.has(id); n += 1) id = was + n;
-    for (let n = 2, was = label; names.has(label); n += 1) label = was + ' ' + n;
+    let id = bone.replace(/[^a-zA-Z0-9]/g, '').replace(/^\d+/, '').slice(0, 28) || 'part', label = draftName(bone, kind, pivot);
+    const firstId = id, firstLabel = label;
+    let n = 2;
+    while (ids.has(id)) { id = firstId + n; n += 1; }
+    n = 2;
+    while (names.has(label)) { label = firstLabel + ' ' + n; n += 1; }
     ids.add(id); names.add(label);
     const part = { id, name: label, kind, bone, hp: each, mass: round(Math.max(0.5, volume(b) * DRAFT_WEIGHT)), pivot, axis, r, half };
     // with a wheel off, its corner stands on the axle's end: just inside the wheel, a little under its middle
@@ -274,14 +283,20 @@ export function effectsOf(spec, state) {
   let speed = 1;
   for (const p of spec.parts) {
     if (p.kind === 'wheel') speed *= WHEEL_SPEED[stage(p.id)];
-    if (p.kind === 'gear' || p.kind === 'engine') speed *= DRIVE_SPEED[stage(p.id)];
+    if (['gear', 'engine', 'track'].includes(p.kind)) speed *= DRIVE_SPEED[stage(p.id)];
   }
   const systems = (spec.systems || []).map((s) => ({ id: s.id, name: s.name, works: s.parts.filter((id) => stage(id) !== 'broken').length >= s.need }));
   const dead = stage(bodyOf(spec).id) === 'broken';
   const moves = !dead && systems.every((s) => s.works);
-  const jammed = spec.parts.filter((p) => (p.kind === 'turret' || p.kind === 'door') && ['bent', 'broken'].includes(stage(p.id)));
+  const jammed = spec.parts.filter((p) => (p.kind === 'turret' || p.kind === 'door') && !gone.has(p.id) && stage(p.id) === 'bent');
   const off = spec.parts.filter((p) => gone.has(p.id));
   const words = [];
+  if (spec.stands) {
+    // a building goes nowhere: only what it lost is worth a word
+    words.push(dead ? 'In ruins.' : off.length ? 'Still standing.' : Object.values(state).some((h) => h < 1) ? 'Hurt, but nothing has fallen.' : 'Whole.');
+    if (off.length) words.push('Fallen: ' + nameList(off) + '.');
+    return { speed: 0, moves: false, systems, jammed: jammed.map((p) => p.id), words: words.join(' ') };
+  }
   if (dead) words.push('Wrecked.');
   else if (!moves) words.push('It cannot move: ' + systems.filter((s) => !s.works).map((s) => s.name.toLowerCase()).join(' and ') + ' gone.');
   else words.push(speed < 1 ? 'Moves at ' + Math.round(speed * 100) + '% speed.' : 'Moves at full speed.');
@@ -308,7 +323,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export function restPose(spec, off = []) {
   const gone = new Set(off), wheels = spec.parts.filter((p) => p.kind === 'wheel');
   const lost = wheels.filter((w) => gone.has(w.id));
-  if (!lost.length) return { up: [0, 1, 0], y: 0 };
+  // it settles too when a part it stood on goes: a tank without its track is down on its wheels
+  if (!lost.length && !spec.parts.some((p) => p.feet && gone.has(p.id))) return { up: [0, 1, 0], y: 0 };
   const points = wheels.map((w) => (gone.has(w.id) ? w.foot : [w.pivot[0], w.pivot[1] - w.r, w.pivot[2]])).concat(spec.hull.feet || []);
   for (const p of spec.parts) if (p.feet && !gone.has(p.id)) points.push(...p.feet);
   // the load shifts a little toward the lost corners, which decides the even case of one wheel off an even wagon

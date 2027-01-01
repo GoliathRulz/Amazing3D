@@ -165,7 +165,7 @@ export class Painter {
   /** Lay a colour over one pixel; within a stroke the strongest touch counts, so slow strokes do not build up. */
   #lay(canvas, pixel, color, amount) {
     let own = this.stroke.get(canvas);
-    if (!own) this.stroke.set(canvas, own = { before: canvas.data.slice(), amount: new Float32Array(canvas.width * canvas.height), box: [Infinity, Infinity, -1, -1] });
+    if (!own) { own = { before: canvas.data.slice(), amount: new Float32Array(canvas.width * canvas.height), box: [Infinity, Infinity, -1, -1] }; this.stroke.set(canvas, own); }
     if (amount <= own.amount[pixel]) return;
     own.amount[pixel] = amount;
     const i = pixel * 4, x = pixel % canvas.width, y = (pixel - x) / canvas.width;
@@ -418,7 +418,7 @@ export function cutOut({ width, height, data }) {
     const reach = (i) => { if (mask[i] && plain(i)) { mask[i] = 0; queue.push(i); } };
     for (let x = 0; x < width; x++) { reach(x); reach(total - width + x); }
     for (let y = 0; y < height; y++) { reach(y * width); reach(y * width + width - 1); }
-    while (queue.length) { const i = queue.pop(); const x = i % width; if (x) reach(i - 1); if (x < width - 1) reach(i + 1); if (i >= width) reach(i - width); if (i < total - width) reach(i + width); }
+    while (queue.length) { const i = queue.pop(); const x = i % width; if (x) { reach(i - 1); } if (x < width - 1) { reach(i + 1); } if (i >= width) { reach(i - width); } if (i < total - width) reach(i + width); }
   }
   // a speck of dust off the figure must not stretch its box: a row or column counts once a few pixels are in it
   const rows = new Uint32Array(height), columns = new Uint32Array(width);

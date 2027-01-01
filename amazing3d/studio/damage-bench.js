@@ -3,11 +3,12 @@
 // AMAZING3D, THE DAMAGE BENCH: hit a machine's parts and watch them bend, break,
 // come off and stop working.
 //
-// Why: a machine's damage has to be seen and corrected before a game uses it. The bench opens with any piece whose
-// library entry names a damage file, and shows exactly what a game draws, with the same rules and the same look.
+// Why: a machine's damage, or a building's, has to be seen and corrected before a game uses it. The bench opens with
+// any piece whose library entry names a damage file, and shows exactly what a game draws, with the same rules and the
+// same look.
 //
 // What is in it: the Damage box of the inspector (index.html, #dmg-box): click a part to hit it, slide
-// the whole machine or one part, drive it, replay the last hit, mend it.
+// the whole machine or one part, drive it, replay the last hit, mend it. A building stands: it cannot be driven.
 //
 // Edges: it changes nothing in the library and saves nothing. The model is left as it was built until the first hit,
 // and Mend gives it back, so downloads and measurements are of the whole machine. It draws only while something moves.
@@ -73,7 +74,7 @@ function start(stage) {
   /** Ask the browser for the next frame. */
   function go() { if (!frame && now) frame = requestAnimationFrame(tick); }
   /** Start moving again after a rest: the time that passed at rest does not count. */
-  function wake() { if (!frame && now) now.at = performance.now(); go(); }
+  function wake() { if (!frame && now) { now.at = performance.now(); } go(); }
 
   /** Show a new state; `fast` puts it there at once, as a reader who asked for less motion gets it. */
   function set(state, fast = false) {
@@ -93,9 +94,10 @@ function start(stage) {
   function under(e) {
     const b = stage.canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), stage.camera);
-    const meshes = []; stage.model.traverse((o) => { if (o.isSkinnedMesh) { o.computeBoundingSphere(); o.computeBoundingBox(); meshes.push(o); } });
+    const drawn = look(), meshes = [];   // the look first: it is what gives a building shapes that can be hit
+    stage.model.traverse((o) => { if (o.isSkinnedMesh) { o.computeBoundingSphere(); o.computeBoundingBox(); meshes.push(o); } });
     const got = ray.intersectObjects(meshes, false)[0];
-    return got ? look().partAt(got.object, got.face.a) : null;
+    return got ? drawn.partAt(got.object, got.face.a) : null;
   }
 
   /** The part sliders, one a part. */
@@ -136,7 +138,7 @@ function start(stage) {
   function use(spec, drafted) {
     now = { spec, state: freshState(spec), look: null, last: null, next: null, drive: false, angle: 0, at: 0, rows: rows(spec) };
     box.dataset.has = drafted ? 'draft' : 'file';
-    $('dmg-drive').setAttribute('aria-pressed', 'false');
+    $('dmg-drive').setAttribute('aria-pressed', 'false'); $('dmg-drive').disabled = !!spec.stands;
     show();
   }
 
@@ -152,8 +154,8 @@ function start(stage) {
       $('dmg-words').textContent = 'This model has ' + (own.parts.length - 1) + ' parts that could break off, but no damage file.';
       return;
     }
-    let spec = null;
-    try { const r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error('it could not be read (' + r.status + ')'); spec = await r.json(); } catch (err) { spec = { why: err.message }; }
+    let spec;
+    try { const r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) { throw new Error('it could not be read (' + r.status + ')'); } spec = await r.json(); } catch (err) { spec = { why: err.message }; }
     if (stage.model !== model) return;
     const bad = spec.why ? [spec.why] : checkDamage(spec);
     box.hidden = false;
@@ -190,9 +192,9 @@ function start(stage) {
     const got = under(e);
     if (got) hit(got.id, got.point);
   });
-  document.addEventListener('a3d:stage', (e) => { if (e.detail.what === 'piece') open(); else if (e.detail.what === 'release') close(); });
+  document.addEventListener('a3d:stage', (e) => { if (e.detail.what === 'piece') void open(); else if (e.detail.what === 'release') close(); });
   stage.bench = { hit: (id, point) => hit(id, point), get state() { return now && { ...now.state }; }, get missing() { return now ? look().missing : []; } };
-  open();
+  void open();
 }
 
 if (document.a3dStage && document.a3dStage.canvas) start(document.a3dStage);

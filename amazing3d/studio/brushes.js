@@ -91,7 +91,7 @@ export function startBrushes(host) {
   /** The chosen part's place in the surface's list, or -1 for all. */
   const onlyIndex = () => { const part = only(); return part ? surface().partAt(...part) : -1; };
   /** The paint colour as three numbers from 0 to 255. */
-  const color = () => [1, 3, 5].map((i) => parseInt($('color').value.slice(i, i + 2), 16));
+  const color = () => [1, 3, 5].map((i) => Number.parseInt($('color').value.slice(i, i + 2), 16));
 
   /** The surface under the brushes, read once for each working copy. */
   function surface() {
@@ -285,7 +285,7 @@ export function startBrushes(host) {
     const paint = await openPaint();
     if (!paint.parts[hit.part]) throw new Error('That part has no paint to clear.');
     paint.begin();
-    try { paint.clearEye({ center: hit.point, normal: hit.normal, radius: radius(), mirror: $('mirror').checked, only: onlyIndex() < 0 ? hit.part : onlyIndex() }); } finally { if (!paint.end()) host.status('Nothing to clear there.'); showPaint(); }
+    try { paint.clearEye({ center: hit.point, normal: hit.normal, radius: radius(), mirror: $('mirror').checked, only: onlyIndex() < 0 ? hit.part : onlyIndex() }); } finally { if (!paint.end()) { host.status('Nothing to clear there.'); } showPaint(); }
     host.synced('Cleared. Undo brings the painted eye back.');
   }
 
@@ -300,7 +300,7 @@ export function startBrushes(host) {
     await new Promise((resolve) => setTimeout(resolve, 30)); // let the status line show before the long work
     paint.begin();
     let match;
-    try { match = paint.fromArt(art, { fill: $('art-fill').checked, only: onlyIndex() }); } catch (error) { if (paint.end()) paint.step(true); throw error; }
+    try { match = paint.fromArt(art, { fill: $('art-fill').checked, only: onlyIndex() }); } catch (error) { if (paint.end()) { paint.step(true); } throw error; }
     paint.end();
     showPaint();
     const words = Object.entries(match).map(([name, n]) => name + ' ' + Math.round(n * 100) + '%').join(', ');
@@ -477,8 +477,8 @@ export function startBrushes(host) {
     if (!open?.glb) throw new Error('Open a GLB piece in the Library first, then come back and add it.');
     await addPart(open.name, new Uint8Array(await window.A3DModel.glb()));
   }));
-  listShelf();
-  setMode('look');
+  void listShelf();
+  void setMode('look');
 
   return {
     keep,

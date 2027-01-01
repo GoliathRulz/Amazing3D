@@ -1,4 +1,5 @@
-/* harness/amazing3d/studio/amazing3d.css - GENERATED: the studio's look. Never edit by hand (harness/amazing3d/STUDIO-GUIDE.md). */
+/* harness/amazing3d/studio/amazing3d.css - GENERATED: the studio's look. Never edit by hand
+   (harness/amazing3d/STUDIO-GUIDE.md). */
 :root {
   --a3d-ink: #070B1E;
   --a3d-night: #0B1233;
@@ -142,6 +143,12 @@ button { font: inherit; }
   color: var(--a3d-gold-hi); background: rgba(7, 11, 30, .7); box-shadow: inset 0 0 0 1px rgba(245, 194, 66, .55); }
 .a3d-tools button[aria-pressed="true"] { color: var(--a3d-ink); background: linear-gradient(180deg, var(--a3d-gold-hi), var(--a3d-gold)); box-shadow: 0 2px 0 var(--a3d-gold-deep); }
 .a3d-weather { gap: 6px 14px; }
+.a3d-real { gap: 6px 14px; align-items: center; }
+.a3d-real-fx summary { cursor: pointer; color: var(--a3d-parch); font-size: 13px; }
+.a3d-real-fx output { color: var(--a3d-muted); margin-left: 4px; }
+.a3d-real-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; padding: 6px 0; }
+.a3d-real-item { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--a3d-parch); }
+.a3d-real-item input:disabled + * { opacity: .45; }
 .a3d-wx { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--a3d-muted); }
 .a3d-wx input[type="range"] { width: 96px; accent-color: var(--a3d-gold); }
 .a3d-wx input:disabled { opacity: .45; }

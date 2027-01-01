@@ -105,7 +105,7 @@
     <section class="a3d-frame a3d-view" aria-label="3D view">
       <i class="rv"></i><i class="rv"></i><i class="rv"></i><i class="rv"></i>
       <div class="q-review" id="q-review" aria-live="polite" hidden>
-        <div class="q-review-head"><h3 id="q-review-title"></h3><button type="button" id="q-review-close" aria-label="Close the review">Close</button></div>
+        <div class="q-review-head"><h3 id="q-review-title">Review</h3><button type="button" id="q-review-close" aria-label="Close the review">Close</button></div>
         <p class="q-review-meta" id="q-review-meta"></p>
         <div class="q-review-lights" id="q-review-lights"></div>
         <p class="q-review-model" id="q-review-model"></p>
@@ -130,6 +130,11 @@
         <label class="a3d-wx"><span>Wind</span><input type="range" id="wx-wind" min="0" max="100" step="5" value="0"><output id="wx-wind-out">0%</output></label>
         <label class="a3d-wx"><span>Blows to</span><input type="range" id="wx-dir" min="0" max="345" step="15" value="90"><output id="wx-dir-out">90&deg;</output></label>
       </div>
+      <div class="a3d-tools a3d-real" role="group" aria-label="Realism">
+        <button type="button" id="btn-real" aria-pressed="false" title="Turn on the effects that fit what is in the view">Realism</button>
+        <label class="a3d-wx"><span>Sized for</span><select id="real-device"><option value="pc">PC</option><option value="phone">Phone</option><option value="slow">Slow device</option></select></label>
+        <details class="a3d-real-fx"><summary>Effects <output id="real-says">off</output></summary><div id="real-list" class="a3d-real-list" role="group" aria-label="Realism effects"></div></details>
+      </div>
       <div class="a3d-stage">
         <canvas id="view-canvas" aria-label="The open piece in 3D. Drag to turn, right-drag to move, scroll or pinch to zoom."></canvas>
         <p class="a3d-status" id="view-status" hidden></p>
@@ -143,7 +148,7 @@
       <i class="rv"></i><i class="rv"></i><i class="rv"></i><i class="rv"></i>
       <p class="a3d-none" id="insp-empty">Pick a piece in the library.</p>
       <div id="inspector" hidden>
-        <h2 id="insp-name"></h2>
+        <h2 id="insp-name">Model</h2>
         <dl class="a3d-facts" id="insp-facts"></dl>
                 <div id="body-box" hidden>
           <h3>Body</h3>
@@ -246,7 +251,7 @@
         <div class="a3d-tags" id="insp-tags"></div>
         <h3>Materials</h3>
         <ul class="a3d-mats" id="insp-mats"></ul>
-        <button type="button" id="btn-real" aria-pressed="false" hidden>Real materials</button>
+        <button type="button" id="btn-real-mats" aria-pressed="false" hidden>Real materials</button>
         <p class="a3d-notes" id="insp-notes"></p>
         <h3 id="insp-files-h">Files</h3>
         <p class="a3d-files" id="insp-files"></p>

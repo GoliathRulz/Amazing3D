@@ -38,6 +38,13 @@ const SOLVER_PASSES = 24;
 const LOAD_SLIDES = 0.4;
 // Kinds that turn on their pivot while they are on; every other kind is held fast.
 const TURNS = new Set(['wheel', 'gear', 'turret', 'door']);
+// A building's parts leave slower for their size than a machine's: they topple more than they fly.
+const TOPPLE = 0.6;
+// How far from its own place a building's part must end, in metres for its size: a slab pushed askew has not
+// fallen.
+const WELL_OFF = 0.6;
+// How much of its height a part from high on a building may keep: a roof that slides aside has not come down.
+const STILL_UP = 0.75;
 // How bouncy and how grippy wood and iron on grass are (0 to 1; picked by eye against a wagon's wheels).
 const BOUNCE = 0.22, GRIP = 0.75;
 // How much harder each new try knocks a part that did not clear the machine.
@@ -45,13 +52,22 @@ const HARDER = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.3];
 // What a part can hit (the engine's groups: what it is, then what it meets): on the machine, all but the others on it;
 // off it, everything.
 const STILL_ON = 0x0002fffd, COME_OFF = 0x0004ffff;
+// A track lies round the wheels it runs on: neither ever meets the other, on the machine or off it.
+const TRACK = 0x0010fffd, TRACK_OFF = 0x0010fff9, WHEEL_OFF = 0x0004ffef;
+// A building's walls, and a part on its way out: a roof sits round its gables and against its neighbours, so it meets
+// them only once it is clear.
+const EVERYTHING = 0xffffffff, WALLS = 0x0008ffff, LEAVING = 0x0004fff5;
 // A box whose longest side is under this many times its shortest is a block, which may stand on any side.
 const BLOCKY = 1.5;
 // How fast the grass stops a barrel or a drum that rolls: without it one was still rolling when its fall ended.
 const ROUND_SLOWS = 5;
+// How fast the grass stops anything else, and a small wheel sooner: this over its radius.
+const ROLL_SLOWS = 0.9, SMALL_WHEEL = 0.2;
 // How round a wheel's tread is: this many metres, or on a broad wheel this share of half its width, so none can stand
 // upright on its own.
 const TREAD_ROUND = 0.06, BROAD_ROUND = 0.85;
+// The most of a small wheel's radius its tread may round away, or it is a ball that rolls on and on.
+const MOST_ROUND = 0.4;
 
 /** A list of three as the engine's { x, y, z }. */
 const vec = (v) => ({ x: v[0], y: v[1], z: v[2] });
@@ -64,14 +80,15 @@ function alongAxis(axis) {
 }
 
 /** True for a round part that is no wheel or gear: a barrel, a boiler, a bell. */
-const isBarrel = (p) => !['wheel', 'gear'].includes(p.kind) && !(p.shape && p.shape.type === 'box');
+const isBarrel = (p) => !['wheel', 'gear'].includes(p.kind) && !(p.shape && p.shape.type !== 'cylinder');
 
 /** A part's collider in its own frame, from its `shape` or, for a wheel or gear, its size. */
 function shapeOf(RAPIER, p) {
   const s = p.shape || { type: 'cylinder', r: p.r, half: p.half || 0.06, axis: p.axis };
   // a wheel's tread and a gear's rim are rounded: on a flat one it rolled upright for ever and never fell over
-  const round = p.kind === 'wheel' || p.kind === 'gear' ? Math.min(Math.max(TREAD_ROUND, s.half * BROAD_ROUND), s.half * 0.9) : 0;
+  const round = p.kind === 'wheel' || p.kind === 'gear' ? Math.min(Math.max(TREAD_ROUND, s.half * BROAD_ROUND), s.half * 0.9, s.r * MOST_ROUND) : 0;
   const desc = s.type === 'box' ? RAPIER.ColliderDesc.cuboid(...s.h)
+    : s.type === 'hull' ? RAPIER.ColliderDesc.convexHull(new Float32Array(s.points.flat()))
     : (round ? RAPIER.ColliderDesc.roundCylinder(s.half - round, s.r - round, round) : RAPIER.ColliderDesc.cylinder(s.half, s.r)).setRotation(alongAxis(s.axis || p.axis));
   if (s.at) desc.setTranslation(...s.at);
   return desc.setMass(p.mass).setRestitution(BOUNCE).setFriction(GRIP);
@@ -89,17 +106,19 @@ export function buildMachine(RAPIER, spec) {
   const floor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   world.createCollider(RAPIER.ColliderDesc.cuboid(60, 0.5, 60).setTranslation(0, -0.5, 0).setFriction(GRIP).setRestitution(BOUNCE), floor);
   const body = spec.parts.find((p) => p.kind === 'body');
-  const hull = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic());
+  const hull = world.createRigidBody(spec.stands ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic());
+  // a bigger thing falls as far for its size only if it leaves faster, by the root of how much bigger it is
+  const force = spec.stands ? Math.sqrt(spec.size || 1) * TOPPLE : 1;
   // the body's weight is shared over its boxes by their size, so its centre of weight sits where the wood is
   const size = (b) => b.h[0] * b.h[1] * b.h[2], all = spec.hull.boxes.reduce((n, b) => n + size(b), 0);
-  for (const b of spec.hull.boxes) world.createCollider(RAPIER.ColliderDesc.cuboid(...b.h).setTranslation(...b.c).setMass(body.mass * size(b) / all).setFriction(GRIP).setRestitution(BOUNCE), hull);
+  for (const b of spec.hull.boxes) world.createCollider(RAPIER.ColliderDesc.cuboid(...b.h).setTranslation(...b.c).setMass(body.mass * size(b) / all).setFriction(GRIP).setRestitution(BOUNCE).setCollisionGroups(spec.stands ? WALLS : EVERYTHING), hull);
   const parts = new Map();
   for (const p of spec.parts) {
     if (p === body) continue;
     // a rolling part loses its spin to the grass: without this it would roll for ever on flat ground, a barrel most
-    const rb = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...p.pivot).setAngularDamping(isBarrel(p) ? ROUND_SLOWS : 0.9).setLinearDamping(0.25).setCcdEnabled(true));
+    const rb = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...p.pivot).setAngularDamping(isBarrel(p) ? ROUND_SLOWS : p.kind === 'wheel' ? Math.max(ROLL_SLOWS, SMALL_WHEEL / p.r) : ROLL_SLOWS).setLinearDamping(0.25).setCcdEnabled(true));
     // two parts that touch while both are on would push at each other for ever and hold the whole machine stiff
-    const shape = world.createCollider(shapeOf(RAPIER, p).setCollisionGroups(STILL_ON), rb);
+    const shape = world.createCollider(shapeOf(RAPIER, p).setCollisionGroups(p.kind === 'track' ? TRACK : STILL_ON), rb);
     const none = { x: 0, y: 0, z: 0 }, still = { x: 0, y: 0, z: 0, w: 1 };
     const data = TURNS.has(p.kind) ? RAPIER.JointData.revolute(vec(p.pivot), none, vec(p.axis || [0, 1, 0])) : RAPIER.JointData.fixed(vec(p.pivot), still, none, still);
     const joint = world.createImpulseJoint(data, hull, rb, true);
@@ -107,19 +126,27 @@ export function buildMachine(RAPIER, spec) {
     joint.setContactsEnabled(false);   // a part sits inside its own socket: only once it is off can it hit the body
     parts.set(p.id, { p, rb, joint, shape });
   }
+  let leaving = null;   // a building's part still inside its walls
+  /** Let a part that has come clear of everything but the ground meet it from now on. */
+  const clearing = () => {
+    let inside = false;
+    world.intersectionsWithShape(leaving.translation(), leaving.rotation(), leaving.shape, (c) => { inside = c.parent() !== floor && c !== leaving; return !inside; });
+    if (!inside) { leaving.setCollisionGroups(COME_OFF); leaving = null; }
+  };
   /** A body's place and turn as plain lists. */
   const read = (rb) => { const t = rb.translation(), r = rb.rotation(); return { p: [t.x, t.y, t.z], q: [r.x, r.y, r.z, r.w] }; };
   return {
     world,
-    step(n = 1) { for (let i = 0; i < n; i += 1) world.step(); },
+    step(n = 1) { for (let i = 0; i < n; i += 1) { world.step(); if (leaving) clearing(); } },
     breakOff(id, dir, power = 1) {
       const e = parts.get(id);
       if (!e || !e.joint) return false;
       world.removeImpulseJoint(e.joint, true); e.joint = null;
-      e.shape.setCollisionGroups(COME_OFF);
+      e.shape.setCollisionGroups(spec.stands ? LEAVING : e.p.kind === 'track' ? TRACK_OFF : e.p.kind === 'wheel' ? WHEEL_OFF : COME_OFF);
+      if (spec.stands) leaving = e.shape;
       // what stood on it has a fall of its own; left hanging here it would only be in the way
       for (const [kid, k] of parts) if (standsOn(spec, k.p, id)) { world.removeRigidBody(k.rb); parts.delete(kid); }
-      const m = e.p.mass, len = Math.hypot(dir[0], dir[1]) || 1, x = dir[0] / len, z = dir[1] / len, up = dir[2] || 1, at = e.rb.translation();
+      const m = e.p.mass, len = Math.hypot(dir[0], dir[1]) || 1, x = dir[0] / len, z = dir[1] / len, up = dir[2] || 1, at = e.rb.translation(), kick = power * force;
       if (e.p.kind === 'wheel') {
         // a wheel leaves rolling: its spin matches the speed it goes along its own track
         e.rb.applyImpulse({ x: x * WHEEL_ASIDE * m, y: KICK_UP * 0.3 * m, z: z * WHEEL_OUT * m }, true);
@@ -127,12 +154,18 @@ export function buildMachine(RAPIER, spec) {
         world.createCollider(RAPIER.ColliderDesc.ball(0.02).setTranslation(e.p.foot[0] * 0.75, e.p.foot[1], e.p.foot[2] * 0.75).setMass(body.mass * LOAD_SLIDES).setSensor(true), hull);
       } else {
         // the kick lands above the middle, so a part starts to tip as it leaves
-        e.rb.applyImpulseAtPoint({ x: x * KICK_OUT * power * m, y: KICK_UP * up * power * m, z: z * KICK_OUT * power * m }, { x: at.x, y: at.y + 0.05, z: at.z }, true);
+        e.rb.applyImpulseAtPoint({ x: x * KICK_OUT * kick * m, y: KICK_UP * up * kick * m, z: z * KICK_OUT * kick * m }, { x: at.x, y: at.y + 0.05 * (spec.size || 1), z: at.z }, true);
       }
       return true;
     },
     pose(id) { return read(parts.get(id).rb); },
     hull() { return read(hull); },
+    /** True when a part that came off never got clear, or leans on one still in place, which may fall later. */
+    leans(id) {
+      const e = parts.get(id); let on = leaving === e.shape;
+      for (const [other, k] of parts) if (other !== id && k.joint) world.contactPair(e.shape, k.shape, (m) => { on = on || m.numContacts() > 0; });
+      return on;
+    },
     resting() { return hull.isSleeping() && [...parts.values()].every((e) => e.rb.isSleeping()); },
     free() { world.free(); },
   };
@@ -143,6 +176,11 @@ function flatHeight(p) {
   const s = p.shape || { r: p.r, half: p.half || 0.06 }, off = s.at ? Math.max(...s.at.map(Math.abs)) : 0;
   return (s.h ? Math.min(...s.h) : p.kind === 'load' ? s.r : Math.min(s.r, s.half)) + off;
 }
+
+/**
+ * True when a fall has stopped by its end. What a building drops may lie against its walls: the walls never drive off.
+ */
+const settled = (k) => k.length >= 28 && [0, 1, 2].every((c) => Math.abs(k[k.length - 7 + c] - k[k.length - 21 + c]) <= 12);
 
 /**
  * True when the last frame of a fall has the part lying on the ground: flat, or a box square on one of its faces. A
@@ -166,12 +204,18 @@ function lies(p, k) {
  */
 export function bakeFall(RAPIER, spec, id, dir) {
   const p = spec.parts.find((x) => x.id === id);
-  let fall = null;
+  let fall;
   for (const power of HARDER) {
     fall = oneFall(RAPIER, spec, id, dir, power);
-    if (lies(p, fall.k)) return fall;
+    if (spec.stands ? !fall.leans && settled(fall.k) && cameDown(p, fall.k, spec.size || 1) : lies(p, fall.k)) return { hz: fall.hz, k: fall.k };
   }
   throw new Error('part ' + id + ' never comes to lie on the ground, however hard it is knocked');
+}
+
+/** Whether a building's part has truly come down: well off its place, and off its height when it stood high. */
+function cameDown(p, k, size) {
+  const end = k.slice(-7, -4).map((v) => v / 1000);
+  return Math.hypot(...p.pivot.map((v, c) => v - end[c])) > size * WELL_OFF && (p.pivot[1] < size / 2 || end[1] < p.pivot[1] * STILL_UP);
 }
 
 /** One fall at one strength of blow. */
@@ -188,6 +232,6 @@ function oneFall(RAPIER, spec, id, dir, power) {
       k.push(...row);
       m.step(every);
     }
-    return { hz: BAKE_HZ, k: k.map((v) => v + 0) };
+    return { hz: BAKE_HZ, k: k.map((v) => v + 0), leans: m.leans(id) };
   } finally { m.free(); }
 }

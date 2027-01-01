@@ -1,15 +1,37 @@
-// harness/amazing3d/studio/sound.js - GENERATED: the studio's Sound panel: a model's cue file, heard and seen as it moves.
+// harness/amazing3d/studio/sound.js - GENERATED: the studio's Sound panel: a model's cue file, heard and seen as it
+// moves.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/SOUND-AND-FX.md).
+/*
+ * studio/sound.js - SOUND AND FX ON A MODEL.
+ *
+ * The Animate workspace's Sound and FX panel. For the open piece it reads its cue file (<id>.cues.json beside its GLB),
+ * or starts one from its kinds, and lets you:
+ *   - pick its signature and power kinds and its tone (element), which fill every clip with the defaults;
+ *   - for any clip, place cues on a timeline: a sound (a preset, or one of its own), an effect, where, how big;
+ *   - record a sound (the microphone, up to 3 s) or upload one (up to 500 KB), kept inside the file as a WAV;
+ *   - play the clip with its sound and effects, or one cue, or one sound;
+ *   - keep the work in this browser, download the cue file, or copy it, for the model's folder.
+ * The engine is the Amazing3D fork (cues.js, engine/amazing3d-fx.min.js); the same file plays the
+ * same way in every game. It talks to studio/amazing3d.js only through document.a3dStage and the a3d:stage event,
+ * writes no
+ * markup from text (DOM nodes only), calls no API, and keeps one localStorage key a model (a3d:cues:<id>).
+ * Flow: a piece opens, its cue file is read or started, the timeline is drawn, each edit changes the file, and Play
+ * runs the clip with its cues.
+ * Works with: studio/amazing3d.js (the stage), cues.js (the player), cues-data.js (the cue book).
+ */
 import { FORMAT, SOUNDS, FX, WHERE, DEFAULTS, TONES, cuesForClip, faults, cuePathFor } from '../cues-data.js';
 import { createCuePlayer, loadCues, playSound, unlock } from '../cues.js';
 
 const doc = document;
 const $ = (id) => doc.getElementById(id);
-const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del(k) { try { localStorage.removeItem(k); } catch { /* not kept */ } } };
+// The limits of a recorded and an uploaded sound, and the rate sounds are kept at.
 const MAX_RECORD_S = 3, MAX_UPLOAD = 500 * 1024, WAV_RATE = 22050;
+// The names this browser keeps the panel's view and mute under, and the SVG namespace.
 const VIEW_KEY = 'a3d:sfx:view', PREVIEW_KEY = 'a3d:sfx:preview', SVG = 'http://www.w3.org/2000/svg';
 const LANE_GAP = 0.08, MARK_PX = 60;   // cues closer than this (a share of the line, or a mark's width) take a lane of their own, so none hides another
+// the bar's icons (24 by 24 paths, drawn as DOM nodes)
 const ICON = {
   full: 'M4 5h16v14H4zM4 10h16M10 10v9',
   compact: 'M4 9h16v6H4z',
@@ -23,6 +45,7 @@ const host = $('sfx');
 const stage = doc.a3dStage;
 if (host && stage) start();
 
+// Starts the panel for the open piece.
 function start() {
   const S = { file: null, clip: 'attack', sel: -1, url: null, player: null, dirty: false, live: 0, head: -1, len: 1, mute: false, fxOff: false, tab: 'cues' };
   const views = ['full', 'compact', 'hidden'];
@@ -30,6 +53,8 @@ function start() {
   S.view = views.includes(store.get(VIEW_KEY)) ? store.get(VIEW_KEY) : phone() ? 'compact' : 'full';
   try { const p = JSON.parse(store.get(PREVIEW_KEY) || '{}'); S.mute = !!p.mute; S.fxOff = !!p.fxOff; } catch { /* defaults */ }
 
+  // ---- THE BAR: its title and what is open, Full / Compact / Hide (remembered in this browser), and the preview's
+  // sound and effects
   const title = host.querySelector('h2');
   const bar = h('div', 'a3d-sfx-bar');
   const summary = h('span', 'a3d-sfx-sum'); summary.id = 'sfx-summary';
@@ -39,7 +64,7 @@ function start() {
     const b = iconButton(label, 'sfx-view-' + v, d, () => setView(v)); b.title = tip; viewBtns[v] = b; seg.appendChild(b);
   }
   const muteBtn = iconButton('Sound', 'sfx-mute', ICON.sound, () => { S.mute = !S.mute; savePreview(); });
-  const fxBtn = iconButton('Effects', 'sfx-fxoff', ICON.fx, () => { S.fxOff = !S.fxOff; if (S.popts) S.popts.effects = !S.fxOff; savePreview(); });
+  const fxBtn = iconButton('Effects', 'sfx-fxoff', ICON.fx, () => { S.fxOff = !S.fxOff; if (S.popts) { S.popts.effects = !S.fxOff; } savePreview(); });
   muteBtn.title = 'Hear the preview here (the model\'s file is not changed)'; fxBtn.title = 'See the effects in the preview here (the model\'s file is not changed)';
   const tools = h('div', 'a3d-sfx-tools'); tools.append(muteBtn, fxBtn, seg);
   bar.append(title || h('h2', null, 'Sound and FX'), summary, tools);
@@ -49,6 +74,7 @@ function start() {
   const body = h('div', 'a3d-sfx-body'); body.hidden = true;
   host.append(note, body);
 
+  // ---- the model: its file and its kinds ----
   const fileLine = h('p', 'a3d-sfx-file');
   const badge = h('span', 'a3d-sfx-badge');
   const fileRow = h('div', 'a3d-sfx-row a3d-sfx-full'); fileRow.append(badge, fileLine);
@@ -61,9 +87,10 @@ function start() {
   const kindOpts = Object.keys(DEFAULTS).map((k) => [k, k]);
   const attackSel = sel('Signature', 'sfx-attack', kindOpts, (v) => { S.file.attack = v; changed(); });
   const powerSel = sel('Power', 'sfx-power', kindOpts, (v) => { S.file.power = v; changed(); });
-  const toneSel = sel('Tone', 'sfx-tone', [['', 'none']].concat(TONES.map((t) => [t, t])), (v) => { if (v) S.file.tone = v; else delete S.file.tone; changed(); });
+  const toneSel = sel('Tone', 'sfx-tone', [['', 'none']].concat(TONES.map((t) => [t, t])), (v) => { if (v) { S.file.tone = v; } else { delete S.file.tone; } changed(); });
   kindsRow.append(attackSel.l, powerSel.l, toneSel.l);
 
+  // ---- the deck: the clip, Play, and its timeline (all a compact panel shows) ----
   const deck = h('div', 'a3d-sfx-deck');
   const clipRow = h('div', 'a3d-sfx-row');
   const clipSel = sel('Clip', 'sfx-clip', [], (v) => { S.clip = v; S.sel = -1; draw(); });
@@ -79,6 +106,7 @@ function start() {
   legend.append(dot('snd'), h('span', null, 'sound'), dot('fx'), h('span', null, 'effect'), h('span', null, 'Click the line to add, drag to move.'));
   deck.append(clipRow, lineWrap, legend);
 
+  // ---- the full panel's three tabs: Cues, Its sounds, Save ----
   const tabs = h('div', 'a3d-sfx-tabs a3d-sfx-full'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Sound and FX');
   const pages = {};
   const tabBtns = {};
@@ -90,31 +118,39 @@ function start() {
   }
   const list = h('div', 'a3d-sfx-list'); list.id = 'sfx-list';
   const cueRow = h('div', 'a3d-sfx-row');
-  cueRow.append(button('Add a cue', 'sfx-add', () => addCue()), button('Use the defaults for this clip', 'sfx-defaults', () => { if (S.file.clips) delete S.file.clips[S.clip]; S.sel = -1; changed(); }));
+  cueRow.append(button('Add a cue', 'sfx-add', () => addCue()), button('Use the defaults for this clip', 'sfx-defaults', () => { if (S.file.clips) { delete S.file.clips[S.clip]; } S.sel = -1; changed(); }));
   pages.cues.append(list, cueRow);
 
+  // ---- own sounds: record or upload ----
   const soundsList = h('div', 'a3d-sfx-sounds'); soundsList.id = 'sfx-sounds';
   const soundsRow = h('div', 'a3d-sfx-row');
   const recBtn = button('Record (3 s)', 'sfx-record', () => record());
   const upload = h('input'); upload.type = 'file'; upload.accept = 'audio/*'; upload.id = 'sfx-upload'; upload.hidden = true;
-  upload.addEventListener('change', () => { const f = upload.files && upload.files[0]; upload.value = ''; if (f) addUpload(f); });
+  upload.addEventListener('change', () => { const f = upload.files && upload.files[0]; upload.value = ''; if (f) void addUpload(f); });
   soundsRow.append(recBtn, button('Upload a sound', 'sfx-upload-btn', () => upload.click()), upload);
   const presetRow = h('div', 'a3d-sfx-row');
   const presetSel = sel('Hear a preset', 'sfx-preset', Object.entries(SOUNDS).map(([k, v]) => [k, v.label]), () => {});
   presetRow.append(presetSel.l, button('Play', 'sfx-preset-play', () => hear(presetSel.s.value)));
   pages.sounds.append(soundsList, soundsRow, presetRow);
 
+  // ---- keep it ----
   const saveRow = h('div', 'a3d-sfx-row');
   saveRow.append(button('Keep in this browser', 'sfx-keep', () => keep()), button('Download the cue file', 'sfx-download', () => download()), button('Copy', 'sfx-copy', () => copy()), button('Start again from its kinds', 'sfx-reset', () => reset()));
   pages.save.append(h('p', 'a3d-sfx-note', 'Kept work stays in this browser. The cue file goes beside the model\'s GLB, and every game then plays it.'), saveRow);
   const status = h('p', 'a3d-sfx-status'); status.id = 'sfx-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   body.append(fileRow, kindsRow, deck, tabs, pages.cues, pages.sounds, pages.save, status);
 
+  // Makes a button with a picture and a name.
   function iconButton(label, id, d, fn) { const b = button('', id, fn); b.classList.add('a3d-sfx-ib'); b.append(icon(d), h('span', null, label)); return b; }
+  // Makes a small drawn picture from one path.
   function icon(d) { const svg = doc.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); const p = doc.createElementNS(SVG, 'path'); p.setAttribute('d', d); svg.appendChild(p); return svg; }
+  // Makes the dot that marks a sound or an effect.
   function dot(kind) { return h('i', 'a3d-sfx-dot a3d-sfx-dot--' + kind); }
+  // Sets how much of the panel shows, and keeps the choice.
   function setView(v) { S.view = v; store.set(VIEW_KEY, v); layout(); }
+  // Keeps the mute and effects switches in this browser.
   function savePreview() { store.set(PREVIEW_KEY, JSON.stringify({ mute: S.mute, fxOff: S.fxOff })); layout(); }
+  // Lays the panel out for the view chosen.
   function layout() {
     host.dataset.view = S.view;
     for (const v of views) viewBtns[v].setAttribute('aria-pressed', String(v === S.view));
@@ -122,11 +158,15 @@ function start() {
     muteBtn.lastChild.textContent = S.mute ? 'Sound off' : 'Sound'; fxBtn.lastChild.textContent = S.fxOff ? 'Effects off' : 'Effects';
     for (const [id, t] of Object.entries(tabBtns)) { const on = id === S.tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; pages[id].hidden = !on; }
   }
+  // Makes a plain button that runs fn.
   function button(text, id, fn) { const b = h('button', 'a3d-btn', text); b.type = 'button'; b.id = id; b.addEventListener('click', fn); return b; }
+  // Writes the panel's status line.
   function say(text, bad) { status.textContent = text; status.classList.toggle('bad', !!bad); }
   const key = () => 'a3d:cues:' + (S.file && S.file.id);
+  // Marks the file changed and draws it.
   function changed() { S.dirty = true; draw(); }
 
+  // ---- open a piece ----
   async function open() {
     stopPlayer();
     const url = stage.url, model = stage.model;
@@ -144,6 +184,7 @@ function start() {
     host.dataset.state = from.startsWith('new') ? 'new' : from === 'its cue file' ? 'file' : 'kept';
     badge.textContent = { new: 'New', file: 'Its cue file', kept: 'Kept here' }[host.dataset.state]; badge.dataset.state = host.dataset.state;
     note.hidden = true; body.hidden = false;
+    // the stage's one lamp for an effect that lights what is near (a firefly): dark until lent, made once
     if (!S.lamp) { S.lamp = new stage.THREE.PointLight(0xffffff, 0); S.lamp.name = 'fx-lamp'; }
     if (!S.lamp.parent) stage.scene.add(S.lamp);
     S.popts = { scene: stage.scene, object3d: model, height: heightOf(model), file: S.file, volume: () => (S.mute ? 0 : 1), effects: !S.fxOff, lamp: S.lamp };
@@ -151,15 +192,19 @@ function start() {
     stage.onFrame = (dt) => tick(dt);
     draw();
   }
+  // The model's height, which sizes its effects.
   function heightOf(model) { const T = stage.THREE; const b = new T.Box3().setFromObject(model); return Math.max(0.05, b.max.y - Math.min(0, b.min.y)); }
+  // Stops the clip's sound and effects and hides the playhead.
   function stopPlayer() { S.head = -1; head.hidden = true; if (S.player) { S.player.dispose(); S.player = null; S.popts = null; } stage.onFrame = null; stage.hold(false); }
 
+  // ---- draw the panel from S.file ----
   function clipsOf() {
     const names = new Set(['attack', 'power']);
     for (const c of stage.clips()) if (c.name) names.add(c.name);
     for (const c of Object.keys(S.file.clips || {})) names.add(c);
     return [...names];
   }
+  // Draws the whole panel from the cue file.
   function draw() {
     if (!S.file) return;
     S.player && S.player.setFile(S.file);
@@ -170,21 +215,23 @@ function start() {
     const cues = cuesForClip(S.file, S.clip);
     own.textContent = S.file.clips && S.file.clips[S.clip] ? 'Its own cues' : cues.length ? 'The defaults for ' + (S.clip === 'power' ? S.file.power : S.file.attack) : 'No cues yet';
     summary.textContent = stage.name + ': ' + (S.file.attack || 'lunge') + ', ' + (S.file.power || 'roar') + (S.file.tone ? ', ' + S.file.tone : '') + ' | ' + S.clip + ', ' + cues.length + (cues.length === 1 ? ' cue' : ' cues');
+    // the timeline: a mark for each cue at its beat; cues close together take lanes of their own, so none hides another
     line.textContent = '';
     const lanes = [], gapAt = line.clientWidth > 0 ? Math.max(LANE_GAP, MARK_PX / line.clientWidth) : LANE_GAP;
     cues.forEach((c, i) => {
-      let lane = lanes.findIndex((x) => c.at - x >= gapAt); if (lane < 0) lane = lanes.length; lanes[lane] = c.at;
+      let lane = lanes.findIndex((x) => c.at - x >= gapAt); if (lane < 0) { lane = lanes.length; } lanes[lane] = c.at;
       const m = h('button', 'a3d-sfx-mark' + (i === S.sel ? ' on' : '')); m.type = 'button';
-      if (c.sound) m.appendChild(dot('snd')); if (c.fx) m.appendChild(dot('fx')); m.appendChild(h('span', null, String(i + 1)));
+      if (c.sound) { m.appendChild(dot('snd')); } if (c.fx) { m.appendChild(dot('fx')); } m.appendChild(h('span', null, String(i + 1)));
       m.style.left = (c.at * 100).toFixed(1) + '%'; m.style.top = (4 + lane * 34) + 'px';
       m.title = describe(c); m.setAttribute('aria-label', 'Cue ' + (i + 1) + ': ' + describe(c) + '. Arrow keys move it.');
-      m.addEventListener('click', (e) => { e.stopPropagation(); if (m.dataset.moved) return; S.sel = S.sel === i ? -1 : i; draw(); });
-      m.addEventListener('keydown', (e) => { const k = { ArrowLeft: -0.01, ArrowRight: 0.01 }[e.key]; if (!k) return; e.preventDefault(); moveCue(i, cues[i].at + k * (e.shiftKey ? 5 : 1), true); });
+      m.addEventListener('click', (e) => { e.stopPropagation(); if (m.dataset.moved) { return; } S.sel = S.sel === i ? -1 : i; draw(); });
+      m.addEventListener('keydown', (e) => { const k = { ArrowLeft: -0.01, ArrowRight: 0.01 }[e.key]; if (!k) { return; } e.preventDefault(); moveCue(i, cues[i].at + k * (e.shiftKey ? 5 : 1), true); });
       m.addEventListener('pointerdown', (e) => drag(e, m, i));
       line.appendChild(m);
     });
     line.style.height = (8 + Math.max(1, lanes.length) * 34) + 'px';
     line.appendChild(head);
+    // the list: one card a cue, the chosen one open
     list.textContent = '';
     cues.forEach((c, i) => list.appendChild(row(c, i)));
     if (!cues.length) list.appendChild(h('p', 'a3d-sfx-note', 'No cues on this clip: click the line above, or Add a cue.'));
@@ -199,18 +246,22 @@ function start() {
     host.dataset.faults = String(bad.length);
     if (bad.length) say('Fix before keeping: ' + bad[0], true); else if (S.dirty) say('Changed. Keep it in this browser or download the cue file.'); else say('');
   }
+  // A cue in words: its sound and its effect.
   function describe(c) { return [c.sound && (SOUNDS[c.sound] ? SOUNDS[c.sound].label : c.sound), c.fx && FX[c.fx] && FX[c.fx].label, c.where].filter(Boolean).join(', ') + ' at ' + Math.round(c.at * 100) + '%'; }
+  // This clip's own cues, copied from the defaults on the first edit.
   function editable() {
+    // the first edit of a clip on its defaults copies them in as its own cues
     S.file.clips = S.file.clips || {};
     if (!S.file.clips[S.clip]) S.file.clips[S.clip] = cuesForClip(S.file, S.clip);
     return S.file.clips[S.clip];
   }
+  // Draws one cue's row, open when it is picked.
   function row(c, i) {
     const open = i === S.sel;
     const r = h('div', 'a3d-sfx-cue' + (open ? ' on' : ''));
-    const set = (k, v) => { const list = editable(); if (v === '' || v == null) delete list[i][k]; else list[i][k] = v; S.sel = i; changed(); };
+    const set = (k, v) => { const list = editable(); if (v === '' || v == null) { delete list[i][k]; } else { list[i][k] = v; } S.sel = i; changed(); };
     const top = h('button', 'a3d-sfx-cuehead'); top.type = 'button'; top.id = 'sfx-cue-' + i; top.setAttribute('aria-expanded', String(open));
-    const n = h('span', 'a3d-sfx-n', String(i + 1)); if (c.sound) n.appendChild(dot('snd')); if (c.fx) n.appendChild(dot('fx'));
+    const n = h('span', 'a3d-sfx-n', String(i + 1)); if (c.sound) { n.appendChild(dot('snd')); } if (c.fx) n.appendChild(dot('fx'));
     top.append(n, h('span', 'a3d-sfx-what', describe(c)));
     top.addEventListener('click', () => { S.sel = open ? -1 : i; draw(); });
     const quick = h('span', 'a3d-sfx-quick');
@@ -233,16 +284,18 @@ function start() {
     r.appendChild(grid);
     return r;
   }
+  /** Move cue i to beat `at` (0 to 1), keeping the list in beat order and the cue chosen. */
   function moveCue(i, at, focus) {
     const l = editable(), c = l[i]; c.at = Math.round(Math.max(0, Math.min(1, at)) * 100) / 100;
     l.sort((a, b) => a.at - b.at); S.sel = l.indexOf(c); changed();
     if (focus) { const m = line.querySelectorAll('.a3d-sfx-mark')[S.sel]; if (m) m.focus(); }
   }
+  /** Drag a mark along the line (a pointer: mouse, pen or finger). */
   function drag(e, m, i) {
     if (e.button !== 0) return;
     const box = line.getBoundingClientRect(), x0 = e.clientX; let at = null;
     m.setPointerCapture(e.pointerId); delete m.dataset.moved;
-    const move = (ev) => { if (Math.abs(ev.clientX - x0) < 4 && at == null) return; at = Math.max(0, Math.min(1, (ev.clientX - box.left) / box.width)); m.style.left = (at * 100).toFixed(1) + '%'; m.dataset.moved = '1'; };
+    const move = (ev) => { if (Math.abs(ev.clientX - x0) < 4 && at == null) { return; } at = Math.max(0, Math.min(1, (ev.clientX - box.left) / box.width)); m.style.left = (at * 100).toFixed(1) + '%'; m.dataset.moved = '1'; };
     const up = () => { m.removeEventListener('pointermove', move); m.removeEventListener('pointerup', up); m.removeEventListener('pointercancel', up); if (at != null) moveCue(i, at); };
     m.addEventListener('pointermove', move); m.addEventListener('pointerup', up); m.addEventListener('pointercancel', up);
   }
@@ -250,10 +303,15 @@ function start() {
     if (e.target !== line || !S.file) return;
     const box = line.getBoundingClientRect(); addCue(Math.round(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * 100) / 100);
   });
+  // Adds a cue at a point of the clip.
   function addCue(at = 0.5) { const l = editable(), c = { at, sound: 'thud', fx: 'impact', where: 'foe' }; l.push(c); l.sort((a, b) => a.at - b.at); S.sel = l.indexOf(c); S.tab = 'cues'; layout(); changed(); }
+  // Puts the piece back to its kind's defaults.
   function reset() { S.file = { format: FORMAT, id: S.file.id, attack: S.file.attack, power: S.file.power, ...(S.file.tone ? { tone: S.file.tone } : {}) }; S.sel = -1; changed(); }
 
+  // ---- play ----
+  // How long a clip lasts, in seconds.
   function clipLength(name) { const c = stage.clips().find((x) => x.name === name); return c ? c.duration : name === 'power' ? 2.2 : 1.6; }
+  // Plays the clip with its sound and effects.
   async function playClip() {
     await unlock();
     const c = stage.clips().find((x) => x.name === S.clip);
@@ -263,6 +321,7 @@ function start() {
     host.dataset.played = S.clip;
     say(c ? 'Playing ' + S.clip + ' with its sound and effects.' : 'This model has no clip called ' + S.clip + ': its cues play on their own.');
   }
+  // Plays one cue on the model.
   async function tryCue(c) {
     await unlock();
     const name = '__try';
@@ -270,12 +329,16 @@ function start() {
     S.player.setFile(file); S.player.play(name, 1); S.live = 1.6; stage.hold(true);
     setTimeout(() => S.player && S.player.setFile(S.file), 50);
   }
+  // Plays one sound on its own.
   async function hear(name) { await unlock(); const s = await playSound(name, { file: S.file, volume: 1 }); if (!s) say('No sound: the browser has not let this page play sound yet (tap the page once), or the device is muted.', true); }
+  // Moves the playhead and lets the player fire its cues.
   function tick(dt) {
     if (!S.player) return;
     S.player.update(dt);
+    // the playhead runs along the timeline while a clip plays
     if (S.head >= 0) { S.head += dt / Math.max(0.1, S.len); if (S.head > 1) { S.head = -1; head.hidden = true; } else { head.hidden = false; head.style.left = (S.head * 100).toFixed(2) + '%'; } }
     if (S.live > 0) { S.live -= dt; if (S.live <= 0 && !stage.move) stage.hold(false); }
+    // a clip that loops plays its cues again each time round
     const m = stage.move;
     if (m && m.id.startsWith('clip:')) {
       const c = stage.clips().find((x) => x.id === m.id);
@@ -283,6 +346,8 @@ function start() {
     } else S.loopT = 0;
   }
 
+  // ---- own sounds ----
+  // Records a short sound from the microphone.
   async function record() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder !== 'function') { say('This browser cannot record here.', true); return; }
     let stream;
@@ -295,10 +360,14 @@ function start() {
     await done; stream.getTracks().forEach((t) => t.stop()); recBtn.disabled = false;
     await addAudio(await new Blob(chunks).arrayBuffer(), 'rec');
   }
+  // Takes an uploaded sound, when it is small enough.
   async function addUpload(f) {
     if (f.size > MAX_UPLOAD) { say('That file is ' + Math.round(f.size / 1024) + ' KB: a sound here is up to 500 KB.', true); return; }
     await addAudio(await f.arrayBuffer(), 'upload');
   }
+  /**
+   * Decode any sound the browser reads, and keep it as a short mono WAV (its own bytes, metadata and all, are dropped).
+   */
   async function addAudio(bytes, prefix) {
     let buf;
     try { const AC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext; const c = new AC(1, WAV_RATE, WAV_RATE); buf = await c.decodeAudioData(bytes.slice(0)); } catch { say('That sound could not be read.', true); return; }
@@ -312,6 +381,7 @@ function start() {
     const id = prefix + '-' + i; S.file.sounds[id] = { wav: toBase64(wav) };
     say('Added ' + id + ': pick it as a cue\'s sound.'); changed();
   }
+  // Writes samples as a mono 16-bit WAV.
   function toWav(samples, rate) {
     const b = new ArrayBuffer(44 + samples.length * 2), v = new DataView(b);
     const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -320,29 +390,36 @@ function start() {
     for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
     return new Uint8Array(b);
   }
-  function toBase64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  // Writes bytes as base64 text.
+  function toBase64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) { s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); } return btoa(s); }
 
+  // ---- keep ----
   const text = () => JSON.stringify(S.file, null, 1) + '\n';
+  // True when the file has no faults; says the first one when it has.
   function ready() { const bad = faults(S.file); if (bad.length) { say('Fix before keeping: ' + bad[0], true); return false; } return true; }
-  function keep() { if (!ready()) return; if (store.set(key(), text())) { S.dirty = false; host.dataset.state = 'kept'; say('Kept in this browser. Download the cue file to put it beside the model for every game.'); } else say('This browser would not keep it (private mode, or full).', true); }
+  // Keeps the work in this browser.
+  function keep() { if (!ready()) { return; } if (store.set(key(), text())) { S.dirty = false; host.dataset.state = 'kept'; say('Kept in this browser. Download the cue file to put it beside the model for every game.'); } else say('This browser would not keep it (private mode, or full).', true); }
+  // Saves the cue file as a download.
   function download() {
     if (!ready()) return;
     const a = h('a'); a.download = S.file.id + '.cues.json'; a.href = URL.createObjectURL(new Blob([text()], { type: 'application/json' }));
     doc.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     say('Downloaded ' + S.file.id + '.cues.json: it goes beside the model\'s GLB (' + cuePathFor(new URL(S.url).pathname) + ').');
   }
-  async function copy() { if (!ready()) return; try { await navigator.clipboard.writeText(text()); say('Copied the cue file.'); } catch { say('The browser would not copy; use Download.', true); } }
+  // Copies the cue file's text.
+  async function copy() { if (!ready()) { return; } try { await navigator.clipboard.writeText(text()); say('Copied the cue file.'); } catch { say('The browser would not copy; use Download.', true); } }
 
   doc.addEventListener('a3d:stage', (e) => {
     const what = e.detail && e.detail.what;
-    if (what === 'piece') open();
+    if (what === 'piece') void open();
     else if (what === 'release') { stopPlayer(); S.file = null; S.url = null; body.hidden = true; note.hidden = false; host.dataset.state = 'none'; }
     else if (what === 'move' && S.player) {
+      // a clip played from the Moves list plays its cues too
       const m = stage.move, c = m && stage.clips().find((x) => x.id === m.id);
       if (c) { S.clip = c.name; S.loopT = 0; S.player.play(c.name, c.duration); S.head = 0; S.len = c.duration; draw(); }
     }
   });
   if (globalThis.ResizeObserver) { let w = 0; new ResizeObserver(() => { if (line.clientWidth !== w) { w = line.clientWidth; if (S.file) draw(); } }).observe(line); }
   layout();
-  if (stage.model) open();
+  if (stage.model) void open();
 }

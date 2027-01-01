@@ -25,6 +25,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+CAM_DIST = float(os.environ.get('CAM_DIST') or 0)
+ORTHO_STAND = 3
 ORTHO = 0.30
 KEY_E, RIM_E = 1.6, 0.8
 LIGHT0 = {'light:yaw': 1 / 3, 'light:tilt': 5 / 7, 'light:fill': 0.2}
@@ -96,6 +98,8 @@ def gaze(v, fwd=0.0):
 
 cd = bpy.data.cameras.new('c')
 cd.type, cd.ortho_scale = 'ORTHO', ORTHO
+if CAM_DIST:
+    cd.type, cd.angle = 'PERSP', 2 * math.atan(ORTHO / 2 / CAM_DIST)
 cam = bpy.data.objects.new('c', cd)
 sc.collection.objects.link(cam)
 sc.camera = cam
@@ -127,19 +131,44 @@ HAIR_MASK_SAMPLES = 4
 PZ = json.load(open(os.environ['POSE'])) if os.environ.get('POSE') else {}
 
 
+def eye_depth():
+    """How far ahead of the head's centre the eyes sit, in metres along the face's forward (-y): the eyeball bones'
+    mean, else the eyes' own mesh, else 0."""
+    bones = [ARM.matrix_world @ b.head_local for b in ARM.data.bones if b.name.startswith('eyeball')] if ARM else []
+    eyes = sc.objects.get('eyes')
+    if not bones and eyes is not None:
+        bones = [eyes.matrix_world @ Vector(v) for v in eyes.bound_box]
+    return max(0.0, c.y - sum(p.y for p in bones) / len(bones)) if bones else 0.0
+
+
+LEVEL = math.degrees(math.asin(min(1.0, eye_depth() / CAM_DIST))) if CAM_DIST else 0.0
+
+
+def level(deg):
+    """A pure side turn (90 or 270) moved toward the face by LEVEL; any other turn as it is."""
+    s = math.sin(math.radians(deg))
+    return deg - LEVEL * s if abs(s) > SIDE_ONLY else deg
+
+
+SIDE_ONLY = 0.99
+
+
 def turn(deg):
     """Puts the camera round the head at deg (0 the front, 90 the head's left side, its nose to the picture's left)."""
     r = math.radians(deg)
-    cam.location = c + Vector((math.sin(r) * 3, -math.cos(r) * 3, 0))
+    far = CAM_DIST or ORTHO_STAND
+    cam.location = c + Vector((math.sin(r) * far, -math.cos(r) * far, 0))
     cam.rotation_euler = (math.pi / 2, 0, r)
 
 
+yaw = level(yaw)
 turn(yaw)
 KB = sc.objects['body'].data.shape_keys.key_blocks
 basis = np.array([v.co[:] for v in KB['Basis'].data])
 for i, d in enumerate(json.load(open(sets))):
     vals = {**PZ, **d}
-    turn(d.get('view:yaw', yaw))
+    view_yaw = d.get('view:yaw', yaw)
+    turn(view_yaw)
     light(
         {**d, **{'light:' + k[6:]: v for k, v in d.items() if k.startswith('front:')}}
         if tag in ('front', 'quarter')
@@ -166,5 +195,6 @@ for i, d in enumerate(json.load(open(sets))):
         if k.name != 'Basis' and k.value:
             mix += k.value * (np.array([v.co[:] for v in k.data]) - basis)
     np.save(os.path.join(dd, 'body_rest.npy'), mix)
-    cj = {'centre': list(c), 'ortho': ORTHO, 'res': res, 'views': {tag: {'yaw': d.get('view:yaw', yaw)}}}
+    cj = {'centre': list(c), 'ortho': ORTHO, 'res': res, 'views': {tag: {'yaw': view_yaw}}}
+    cj['dist'] = CAM_DIST
     json.dump(cj, open(os.path.join(dd, 'cam.json'), 'w'))

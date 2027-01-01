@@ -1,40 +1,108 @@
 // harness/amazing3d/studio/amazing3d.js - GENERATED: the studio's core: the library, the 3D view and the inspector.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/amazing3d.js - AMAZING3D, the Admin 3D studio: step 1, the library and the 3D view.
+ *
+ * Why: every 3D piece the games use is seen, searched, checked and edited in one place, without another program, and
+ * the module stands on its own so it can move to a server of its own.
+ *
+ * What is in it (geometry exports are pure; the embedded-action loader additionally decodes local images):
+ *   checkLibrary(lib)              the problems in a library file, [] when it is sound
+ *   filterItems(items, q, cat)     the pieces whose name, kind, tags, places, source or notes hold every word of q
+ *   buildBatched(THREE, data, buf) a batched-v1 model (the Arena's: interleaved position, normal, uv) as a Group
+ *   buildObjects(THREE, data)      an objects-v1 model (a village's: named objects with indices) as a Group
+ *   gltfParts(json, files)         the buffers and images a glTF 2.0 model needs, refused unless every one is a plain
+ *                                  file of its own in its file list
+ *   buildGltf(THREE, json, bins, maps) a glTF 2.0 model (Poly Haven's CC0 pieces, kept with tools/amazing3d-keep.mjs)
+ *                                  as a Group, preserving the established static/kit construction path
+ *   loadAnimatedGlb(THREE, bytes)  validated self-contained GLB through the pinned loader, retaining embedded actions
+ *   measure(THREE, group)          triangles, meshes, materials and the size of a built model
+ *   toObj(THREE, group)            a built model as Wavefront OBJ text (positions, uvs, normals, one group a part)
+ *   toStl(THREE, group)            a built model as binary STL bytes (triangles only, for printing)
+ *   to3mf(THREE, group, name)      a built model as a 3MF package (one object a part, its colour, millimetres; PZ-167)
+ *   packGlb(json, bins, images)    a glTF and its files as one GLB file (the standard binary glTF)
+ *   unpackGlb(bytes)               a GLB file as { json, bins, images, names }: its buffer and its embedded pictures
+ *                                  given plain names (glb-buffer.bin, glb-image-<n>.jpg, .png or .webp), so the rest
+ *                                  reads it as a glTF
+ *   checkControls(c)               the problems in a rig kit body's controls.json, [] when it is sound
+ *   applyBody(THREE, group, c, v)  sets a body's sliders, face, skin tone and height on a built model
+ *   bodyGltf(json, c, v)           the glTF with those settings written in (morph weights, skin colour, height)
+ *   physicsGltf(json, p)           the glTF with a piece's physics in its scene's extras (sotcPhysics), for a game to
+ *                                  step with studio/physics.js
+ *   castShadows(group)             every mesh of a model casts and takes shadows (the kit's rule L168)
+ *   pieceId(phId)                  a Poly Haven id (rock_moss_set_01) as our piece id (ph-rock-moss-set-01)
+ *   shelfItems(cat, lib)           the free shelf (polyhaven.json) as pieces the list can show, each
+ *                                  marked with the library piece it was kept as, if it was
+ * and, in a browser only, the page: the library list with search and category filters, the 3D view (orbit, pan, zoom,
+ * fit, grid, wireframe, three lights, a turntable, and weather: the shared sky, rain, storm, fog, snow and wind that
+ * sways the landscaping pieces, studio/weather.js) and the inspector.
+ *
+ * Its edges: it reads the library file the page links (library.json, behind the page's own capability)
+ * and the models it names under /assets/models/ (the same public files the games load). Its one API is the bin
+ * (server/amazing3d-bin.js: Delete, the bin and Restore, behind security:read and studio:write, with the site's CSRF
+ * header and the admin's usual bearer from /api/auth/refresh, held only in memory); it stores nothing in the browser.
+ * Every word from a file goes in with textContent. It draws only while something moves (no loop at rest: the
+ * no-resource-hogs rule), and every GL object a model made is disposed when another opens (PZ-9). A load that fails
+ * says so in the view and never leaves a blank green page (UI-69).
+ *
+ * The module boundary (so it lifts out onto its own server later): everything it needs is this folder, the one
+ * three.js copy it imports (SC-29), the shared sky its weather imports (studio/sky.js) and the model files the library
+ * names. Rules: lessons SC-4, SC-29, SC-63, PZ-9,
+ *  * UI-69, UI-155; held by check:amazing3d.
+ * Flow: the page reads the library, lists a shelf, opens a piece from its files, builds it, draws it and fills the
+ * inspector; every panel works on the piece that is open.
+ * Works with: studio/studio.js (the workspaces), studio/appbar.js (the menus), the other amazing3d-*.js panels
+ * (through document.a3dStage and A3DModel), server/amazing3d-bin.js.
+ */
 import * as THREE_NS from '../engine/amazing3d.min.js';
 import { readNativeGlb } from '../project.mjs';
 import { createWeather, sways, WEATHERS, WEATHER_NAMES } from './weather.js';
 import { physicsFor, checkPhysics, createWorld, COLLIDERS } from './physics.js';
 import { createKit, VERSION as KIT_MOVES_VERSION } from './moves.js';
 import { RULE, RULES, RULES_COUNT, CHECKLIST, rulesFor, KINDS, TOPICS } from './rules.js';
-import { auditCheck, AUDIT_VIEWS, AUDIT_PARTS } from '../artaudit.mjs';
+import { auditCheck, AUDIT_PARTS } from '../artaudit.mjs';
 import { KIT_SOURCE } from './kit-source.js';
 import { createLandStudio, PRESETS as LAND_PRESETS } from './land.js';
-import './surfaces-core.js'; // sets window.SotcSurfaces: the walking surfaces library (the owner 2026-11-16)
+import { createRealism, bindRealismBar } from './effects.js';
+import './surfaces-core.js'; // sets window.SotcSurfaces: the walking surfaces library
 import './realism.js'; // sets window.SotcRealism: real scanned materials and shade for a finished model
 import { createSurfaceStudio } from './surfaces.js';
 
+/**
+ * One refresh at a time, across this page's scripts and every tab (PZ-86). The sign-in server ends the whole session
+ * when a refresh token is shown twice (the replay policy in server/local-auth-store.js), and Amazing3D's three scripts
+ * each refresh as they start, so without this the second of them signed the admin out: "not authorized" on the Request
+ * queue. The lock is js/auth-client.js's own, so the game's tabs wait on it too; a lock that cannot be had in 15 s, or
+ * a browser with no Web Locks, sends the request anyway, as before.
+ */
 const REFRESH_LOCK = 'amazing3d-refresh';
+// Runs fn while holding the one refresh lock every tab shares, so two tabs never spend one refresh token.
 function oneRefreshAtATime(fn) {
   const locks = typeof navigator !== 'undefined' && navigator.locks;
   if (!locks || typeof locks.request !== 'function') return fn();
   let signal;
-  try { signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined; } catch (err) { signal = undefined; }
+  try { signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined; } catch { signal = undefined; }
   let ran = false;
   return Promise.resolve(locks.request(REFRESH_LOCK, signal ? { signal } : {}, () => { ran = true; return fn(); }))
-    .catch((err) => { if (ran) throw err; return fn(); });
+    .catch((err) => { if (ran) { throw err; } return fn(); });
 }
 
 
 const FORMATS = ['batched-v1', 'objects-v1', 'gltf-2', 'held'];   // held: a model waiting on storage, listed by its picture (its GLB is off git until it lands)
-const ID = /^[a-z0-9][a-z0-9-]{1,63}$/;
-const FILE = /^[a-z0-9][a-z0-9._-]{0,80}$/i;
+const ID = /^[a-z0-9][a-z0-9-]{1,63}$/; // a library id: lower case letters, digits and dashes
+const FILE = /^[a-z0-9][a-z0-9._-]{0,80}$/i; // a file name in a piece's folder, no path
 
+/** Poly Haven's id (rock_moss_set_01) as our piece id (ph-rock-moss-set-01); tools/amazing3d-keep.mjs uses it too. */
 export const pieceId = (phId) => 'ph-' + String(phId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+/** Load embedded GLB actions with the pinned engine, refusing outside resources before the loader can fetch. */
 export async function loadAnimatedGlb(THREE, bytes) {
   readNativeGlb(bytes);
   const data = new Uint8Array(bytes).slice();
   const loader = new THREE.GLTFLoader();
+  // The loader reads an embedded picture through a blob: fetch the page rules refuse (connect-src 'self'), so every
+  // picture failed and the model drew white. The shared decoder reads them from their own bytes
+  // (glb-bitmaps.js, lessons AR-71 and PZ-142).
   const bitmaps = globalThis.AMAZING3D_GLB_BITMAPS;
   if (bitmaps) loader.register(bitmaps.plugin(THREE));
   else if (typeof document !== 'undefined') throw new Error('the picture decoder (harness/amazing3d/glb-bitmaps.js) is not loaded');
@@ -54,6 +122,7 @@ export async function loadAnimatedGlb(THREE, bytes) {
   return group;
 }
 
+/** The free shelf's models as list pieces: free marks them, kept names the library piece one was kept as. */
 export function shelfItems(cat, lib) {
   const ours = new Map(((lib && lib.items) || []).map((it) => [it.id, it]));
   return ((cat && cat.items) || []).map((x) => ({
@@ -70,6 +139,7 @@ export function shelfItems(cat, lib) {
   }));
 }
 
+/** The problems in a library file: [] when every category and piece is sound, else one line each. Throws nothing. */
 export function checkLibrary(lib) {
   const bad = [];
   if (!lib || lib.version !== 1 || !Array.isArray(lib.categories) || !Array.isArray(lib.items)) return ['the library file is not version 1 with categories and items'];
@@ -98,6 +168,8 @@ export function checkLibrary(lib) {
       if (!/\.(webp|png|jpe?g)$/i.test(String(it.entry))) bad.push(it.id + ' is held: its entry must be its picture');
       if (typeof hd.path !== 'string' || !/^[\w./-]+\.(glb|gltf)$/.test(hd.path) || hd.path.split('/').includes('..') || !Number.isInteger(hd.bytes) || hd.bytes <= 0 || !/^[0-9a-f]{64}$/.test(String(hd.sha256))) bad.push(it.id + ' is held: it needs held { path, bytes, sha256 } of its model');
     }
+    // THREE VERSIONS (kit S46, PZ-64): a .glb model lists its Original, PC game and Phone game files, each among its
+    // files, with their triangle counts, and is tagged with all three so a search finds each version
     if (/\.glb$/i.test(String(it.entry)) && it.format !== 'held') {
       const v = it.versions || {}, t = v.tris || {};
       if (v.original !== it.entry || !/\.pc\.glb$/.test(String(v.pc)) || !/\.phone\.glb$/.test(String(v.phone))) bad.push(it.id + ' needs its three versions: versions { original (its entry), pc (<id>.pc.glb), phone (<id>.phone.glb) } (kit S46)');
@@ -110,6 +182,8 @@ export function checkLibrary(lib) {
   return bad;
 }
 
+/** The entry screen's four doors: each
+ *  library door is a set of categories; Landscapes opens the Lands shelf. */
 export const DOORS = {
   lands: { name: 'Landscapes' },
   characters: { name: 'Characters', cats: ['characters'] },
@@ -117,6 +191,10 @@ export const DOORS = {
   machines: { name: 'Complex Machines', cats: ['devices'] },
 };
 
+/**
+ * The pieces in category cat ('all' or '' for every one, or a door's name) whose words hold every word of q, in the
+ * library's order.
+ */
 export function filterItems(items, q, cat) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const door = cat && DOORS[cat] && DOORS[cat].cats;
@@ -128,6 +206,7 @@ export function filterItems(items, q, cat) {
   });
 }
 
+/** The kit's rules (studio/rules.js) in area ('all' or '' for every one) whose words hold every word of q. */
 export function filterRules(rules, q, area) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   return (rules || []).filter((r) => {
@@ -137,18 +216,39 @@ export function filterRules(rules, q, area) {
   });
 }
 
+/** The kit's kind for a library piece (kit rulesFor): its own buildKind when it names one, else by
+ *  category: characters are characters, buildings buildings, devices machines, landscaping landscapes, props props,
+ *  scenery scenes. */
 export function buildKind(it) {
   if (it && it.buildKind) return it.buildKind;
   return ({ characters: 'character', buildings: 'building', devices: 'machine', landscaping: 'landscape', props: 'prop', scenery: 'scene' })[it && it.category] || 'any';
 }
 
+/**
+ * The kit's rules for a kind of build and topic ('' or 'all' for every one), then by words: the Kit rules shelf's
+ * filter.
+ */
 export function rulesForShelf(kind, topic, q) {
   const rows = rulesFor({ kind: kind || 'any', topics: topic && topic !== 'all' ? [topic] : null });
   return filterRules(rows, q, 'all');
 }
 
+/**
+ * THE LIBRARY GATE (kit S247): may this piece be in the library or be
+ * published? A character needs its art audit (kit tools/artaudit.mjs auditCheck: every art view by every part, no
+ * mismatch open, made for this build by its sha256); only a base body made from data with no art may say why it has
+ * none (auditNone). audit is the parsed <model>.audit.json or null, sha the model file's sha256 when known. Returns {
+ * ok, fails, open, needs }; needs is false for a piece the art audit does not cover.
+ */
+/** The kit's audit parts, for the checks that make an audit. */
 export const AUDIT_PARTS_FOR_TEST = AUDIT_PARTS;
 
+/**
+ * THE ART EXCEPTION: a character whose art audit still has gaps may
+ * enter only on the recorded sign-off of the person who approves models, for that exact build. artException is { by,
+ * at, sha256: the signed build's file, gaps: [what still differs], evidence: the side-by-side, decision: where it was
+ * signed }. A new build needs a new sign-off (or its audit passing); the gaps stay listed for the fix.
+ */
 export function artExceptionCheck(x, sha) {
   const fails = [];
   if (!x || typeof x !== 'object') return ['no art exception'];
@@ -162,11 +262,50 @@ export function artExceptionCheck(x, sha) {
   return fails;
 }
 
+/**
+ * THE FIT LEVELS (PZ-272): lite, normal and realistic. A level is the floor every likeness score of a build must
+ * reach before it enters the library; runs keep trying to go above it. The same numbers as the rig kit's
+ * specs/fit-levels.json.
+ */
+export const FIT_LEVELS = { lite: 0.8, normal: 0.9, realistic: 0.95 }; // each fit level's floor, lowest first
+
+/**
+ * Why a new piece's fit is not at its level, as a list, empty when it is (PZ-272). row.fit is { level, sha256: the
+ * entry file it was measured on, scores: { check: number } }; every score must reach the level's floor, a realistic
+ * human (kind "realistic human") is held to realistic, and a piece under its floor enters only on the owner's own
+ * signed exception for that build (row.fitException, the art exception's shape, its gaps naming the scores short).
+ */
+export function fitCheck(row, sha) {
+  const f = row && row.fit;
+  // a character is always measured against its art; another piece is held only when it was made from art (an art
+  // audit or a fit record): a prop modelled with no drawing has nothing to match, so no likeness score to floor
+  if (!f && row && row.category && row.category !== 'characters' && !row.audit) return [];
+  if (!f || typeof f !== 'object') return ['no fit record: a piece names its fit level and its likeness scores (fit: {level, sha256, scores})'];
+  const floor = FIT_LEVELS[f.level];
+  if (floor === undefined) return ['fit level "' + f.level + '" is not one of ' + Object.keys(FIT_LEVELS).join(', ')];
+  const fails = [];
+  if (/realistic human/i.test(String(row.kind || '')) && f.level !== 'realistic') fails.push('a realistic human is held to the realistic level (0.95)');
+  if (sha && f.sha256 !== sha) fails.push('the fit was measured on another build: measure the build being entered');
+  const S = f.scores && typeof f.scores === 'object' ? Object.entries(f.scores) : [];
+  if (!S.length) fails.push('the fit record has no scores');
+  const short = S.filter(([, v]) => !(typeof v === 'number' && v >= floor - 1e-9));
+  if (short.length) {
+    const ex = row.fitException ? artExceptionCheck(row.fitException, sha) : ['no fit exception'];
+    if (ex.length) fails.push('under the ' + f.level + ' floor ' + floor + ': ' + short.map(([k, v]) => k + ' ' + v).join(', ') + ' (better the build, or the owner signs a fitException for it)');
+  }
+  return fails;
+}
+
+// The gate itself: what still stops this piece from being in the library, and what is open but allowed.
 export function libraryGate(it, audit, sha) {
   if (!it || it.category !== 'characters') return { ok: true, fails: [], open: [], needs: false };
   if (it.artException) {
     const f = artExceptionCheck(it.artException, sha);
+    // (PZ-102, kit L888) a carved creature signed off since this rule carries a passed sheetcheck: thin
+    // carved flaps can hang where no outline score sees them
     if (/bestiary/i.test(it.kind || '') && String(it.artException.at || '') >= '2026-12-01T03:31' && !(it.checks || []).some((c) => /^sheetcheck/.test(c.tool || '') && c.result === 'pass')) f.push('PZ-102 no passed sheetcheck: a carved creature is checked for thin carved flaps (kit tools/sheetcheck.py, L888) before it enters the library');
+    // (PZ-102, kit L911) and a passed tipcheck: the cut that took those flaps off left two sharp points at his chin,
+    // and smoothing kept them
     if (/bestiary/i.test(it.kind || '') && String(it.artException.at || '') >= '2026-12-01T03:31' && !(it.checks || []).some((c) => /^tipcheck/.test(c.tool || '') && c.result === 'pass')) f.push('PZ-102 no passed tipcheck: a carved creature is checked for sharp carved points the art does not draw (kit tools/tipcheck.py, L911) before it enters the library');
     return f.length ? { ok: false, fails: f, open: [], needs: true }
       : { ok: true, fails: [], open: [], needs: true, exception: true, why: 'signed off by the owner ' + it.artException.at.slice(0, 10) + ' with art gaps still to fix: ' + it.artException.gaps.join('; ') };
@@ -180,16 +319,25 @@ export function libraryGate(it, audit, sha) {
   return { ok: r.ok, fails: r.fails, open: r.open, needs: true };
 }
 
+/** The lines of the kit's new-character checklist whose title, text and lessons hold every word of q. */
 export function filterChecklist(list, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const keep = (x) => { const hay = [x.title, x.text].concat(x.lessons || []).join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); };
   return { rules: ((list && list.rules) || []).filter(keep), steps: ((list && list.steps) || []).filter(keep) };
 }
 
+/**
+ * What the studio says about the kit it runs: the module's version, its rule count and the kit commit it was copied at.
+ */
 export function kitLine() {
   return 'Rig Kit rules ' + KIT_MOVES_VERSION + ', ' + RULES_COUNT + ' rules, kit commit ' + KIT_SOURCE.commit + (KIT_SOURCE.rulesCommit ? ' (rules at ' + KIT_SOURCE.rulesCommit + ')' : '');
 }
 
+/**
+ * A batched-v1 model as a THREE.Group: data is its header (royal-v1.json), buf its unpacked buffer. Each batch is one
+ * mesh: stride 8 floats (position 3, normal 3, uv 2), uint32 indices. maps.texture is the shared texture when loaded.
+ * Throws on a header or a batch that does not fit its buffer (the same tests js/arena-3d.js makes).
+ */
 export function buildBatched(THREE, data, buf, maps) {
   if (!data || data.version !== 1 || data.stride !== 8 || data.bytes !== buf.byteLength || !Array.isArray(data.batches) || !data.batches.length) throw new Error('the model header does not match its buffer');
   const root = new THREE.Group();
@@ -216,6 +364,10 @@ export function buildBatched(THREE, data, buf, maps) {
   return root;
 }
 
+/**
+ * An objects-v1 model as a THREE.Group: one mesh per material, each object's indexed triangles laid out flat (as
+ * js/fields-3d.js does). maps names each texture file to its loaded texture. Throws on an index outside its object.
+ */
 export function buildObjects(THREE, data, maps) {
   if (!data || data.version !== 1 || !Array.isArray(data.objects) || !data.objects.length) throw new Error('the model has no objects');
   const groups = new Map();
@@ -246,12 +398,21 @@ export function buildObjects(THREE, data, maps) {
   return root;
 }
 
+// glTF 2.0, the parts Poly Haven's models and the rig kit's base bodies use: nodes (matrix or TRS), triangle
+// primitives with POSITION, NORMAL, TEXCOORD_0 and indices, skins (JOINTS_0, WEIGHTS_0, inverse bind matrices), morph
+// targets named in the mesh's extras.targetNames, and metal-rough materials with their colour, normal,
+// roughness-metal and occlusion maps.
+// Anything else it is asked for (a required extension, a Draco accessor, a data: or folder URI) is refused
+// by name rather than drawn wrong. KHR_texture_transform (Poly Haven's trees tile their bark with it) is read, and so
+// is EXT_texture_webp (the rig kit's dressed characters carry WebP pictures; every browser we serve reads WebP).
 const GL_EXTENSIONS = ['KHR_texture_transform', 'EXT_texture_webp'];
 const IMAGE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+/** The picture type of a file name (glb-image-<n>.png, .webp or .jpg). */
 export function imageMime(name) { return /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg'; }
 const GL_TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const GL_SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
+/** The buffer and image files a glTF needs: { buffers: [name], images: [name] }; throws unless each is in files. */
 export function gltfParts(json, files) {
   if (!json || !json.asset || String(json.asset.version) !== '2.0') throw new Error('the model is not glTF 2.0');
   const need = (json.extensionsRequired || []).filter((e) => !GL_EXTENSIONS.includes(e));
@@ -260,6 +421,8 @@ export function gltfParts(json, files) {
     if (typeof u !== 'string' || !FILE.test(u) || !(files || []).includes(u)) throw new Error('its ' + what + ' "' + String(u).slice(0, 60) + '" is not a file in its list');
     return u;
   };
+  // a picture inside the buffer (a bufferView, as the rig kit's bodies carry their eyes since kit 242dc77) is named
+  // gltf-image-<n>.<ext> and read from the buffer (imageBytes), never fetched as a file
   const embedded = [];
   const images = [];
   (json.images || []).forEach((im, i) => {
@@ -271,7 +434,9 @@ export function gltfParts(json, files) {
   return { buffers: (json.buffers || []).map((b) => plain(b.uri, 'buffer')), images, embedded };
 }
 
+// The plain names given to the pictures inside a GLB.
 const EMBEDDED = /^gltf-image-\d+\.(jpg|png|webp)$/;
+/** The bytes of a picture kept inside the buffer (gltfParts names it gltf-image-<n>.<ext>). */
 export function imageBytes(json, bins, name) {
   const im = (json.images || []).find((x) => x.uri === name && Number.isInteger(x.bufferView));
   const v = im && json.bufferViews && json.bufferViews[im.bufferView];
@@ -280,6 +445,7 @@ export function imageBytes(json, bins, name) {
   return bin.slice(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength);
 }
 
+// One buffer view of a glTF as typed numbers.
 function gltfView(json, bins, viewIndex, offset, T, n, count, what) {
   const v = json.bufferViews && json.bufferViews[viewIndex];
   const bin = v && bins[v.buffer];
@@ -298,10 +464,12 @@ function gltfView(json, bins, viewIndex, offset, T, n, count, what) {
   return out;
 }
 
+// One accessor of a glTF as typed numbers.
 function gltfAccessor(json, bins, i) {
   const a = json.accessors && json.accessors[i];
   const T = a && GL_TYPES[a.componentType], n = a && GL_SIZES[a.type];
   if (!a || !T || !n || !(a.count >= 0)) throw new Error('accessor ' + i + ' is missing or cannot be read');
+  // a sparse accessor (Blender writes morph targets this way): zeros, or its view, with the listed elements replaced
   const out = a.bufferView != null ? gltfView(json, bins, a.bufferView, a.byteOffset, T, n, a.count, 'accessor ' + i) : new T(a.count * n);
   if (a.sparse) {
     const sp = a.sparse, IT = GL_TYPES[sp.indices && sp.indices.componentType];
@@ -316,6 +484,10 @@ function gltfAccessor(json, bins, i) {
   return { array: out, size: n, count: a.count, normalized: !!a.normalized };
 }
 
+/**
+ * A glTF 2.0 model as a THREE.Group. bins are its buffers as Uint8Arrays in order; maps names each image file to its
+ * loaded texture (absent ones are drawn without that map). Throws on what it cannot read.
+ */
 export function buildGltf(THREE, json, bins, maps) {
   if (!Array.isArray(json.meshes) || !json.meshes.length) throw new Error('the model has no meshes');
   const made = [];
@@ -459,12 +631,15 @@ export function buildGltf(THREE, json, bins, maps) {
   return root;
 }
 
+// ---- downloads: the open model in standard formats, written by our own code (no exporter add-on in the bundle) ----
 
+// The shape as shown: each vertex through its morph targets and its skin (getVertexPosition), then into the world.
 function eachTriangleMesh(THREE, group, fn) {
   group.updateMatrixWorld(true);
   group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) fn(o); });
 }
 
+/** A built model as Wavefront OBJ text: world positions, uvs and normals, one "g" a part, faces 1-based. */
 export function toObj(THREE, group) {
   const out = ['# Amazing3D export'];
   let base = 0;
@@ -485,6 +660,7 @@ export function toObj(THREE, group) {
   return out.join('\n') + '\n';
 }
 
+/** A built model as binary STL: an 80-byte header, the triangle count, then a normal and three corners each. */
 export function toStl(THREE, group) {
   const tris = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -514,11 +690,15 @@ export function toStl(THREE, group) {
   return new Uint8Array(buf);
 }
 
+/** CRC-32 (the ZIP one, reflected 0xEDB88320) of some bytes. */
 function crc32(bytes) {
   let c, crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) { c = (crc ^ bytes[i]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; }
+  for (let i = 0; i < bytes.length; i++) { c = (crc ^ bytes[i]) & 0xff; for (let k = 0; k < 8; k++) { c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } crc = (crc >>> 8) ^ c; }
   return (crc ^ 0xffffffff) >>> 0;
 }
+/**
+ * Files ({ name: Uint8Array }) as a ZIP with every file stored (method 0, which the 3MF spec allows beside Deflate).
+ */
 export function zipStored(files) {
   const enc = new TextEncoder(), parts = [], central = []; let at = 0;
   for (const [name, data] of Object.entries(files)) {
@@ -537,6 +717,11 @@ export function zipStored(files) {
   return out;
 }
 
+/**
+ * A built model as a 3MF package (the 3MF Consortium's core specification): one object a part, its colour as a base
+ * material, in millimetres, turned from glTF's frame (y up, facing +z) to 3MF's (z up, the front toward -y) and moved
+ * into the positive octant the spec asks for; points at the same place joined, triangles that collapse left out.
+ */
 export function to3mf(THREE, group, name = 'Amazing3D') {
   const v = new THREE.Vector3(), objs = [], cols = [];
   let lo = [Infinity, Infinity, Infinity];
@@ -572,6 +757,10 @@ export function to3mf(THREE, group, name = 'Amazing3D') {
   });
 }
 
+/**
+ * A glTF and its files as one GLB: bins are its buffers as Uint8Arrays in order, images maps each image file name
+ * to its bytes. Every buffer becomes one binary chunk and every image a bufferView with its MIME type.
+ */
 export function unpackGlb(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (u8.length < 28) throw new Error('the GLB file is too short');
@@ -608,6 +797,7 @@ export function unpackGlb(bytes) {
   return { json, bins, images, names };
 }
 
+// Packs a glTF with its buffers and pictures into one GLB file.
 export function packGlb(json, bins, images) {
   const j = JSON.parse(JSON.stringify(json));
   const parts = [];
@@ -638,8 +828,11 @@ export function packGlb(json, bins, images) {
   return out;
 }
 
+// ---- the rig kit's base bodies (Character-Rig-Kit bodies/, controls.json beside each): sliders, faces, skin, height
+// ----
 const CTRL_ID = /^[a-z][a-z0-9-]{0,40}$/;
 
+/** The problems in a body's controls.json: [] when its sliders, faces, tones and height are sound. */
 export function checkControls(c) {
   const bad = [];
   if (!c || !Array.isArray(c.sliders) || !Array.isArray(c.faces) || !Array.isArray(c.skinTones)) return ['the controls need sliders, faces and skinTones'];
@@ -650,6 +843,7 @@ export function checkControls(c) {
   return bad;
 }
 
+/** A body's starting settings from its controls: { sliders: {id: value}, face: '' or an id, tone: an id, height }. */
 export function bodyStart(c) {
   const sliders = {};
   for (const x of c.sliders) sliders[x.id] = x.start;
@@ -658,6 +852,7 @@ export function bodyStart(c) {
 }
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, Number(x) || 0));
+/** The morph weight for each target name under settings v: the sliders clamped to their range, one face at 1. */
 function bodyWeights(c, v) {
   const w = {};
   for (const x of c.sliders) w[x.id] = clamp(v.sliders[x.id], x.min, x.max);
@@ -665,6 +860,7 @@ function bodyWeights(c, v) {
   return w;
 }
 
+/** Sets a built body to settings v: every part's matching morph targets, the "skin" material's colour, the height. */
 export function applyBody(THREE, group, c, v) {
   const w = bodyWeights(c, v);
   const tone = c.skinTones.find((t) => t.id === v.tone);
@@ -678,6 +874,7 @@ export function applyBody(THREE, group, c, v) {
   group.updateMatrixWorld(true);
 }
 
+/** The body's glTF with settings v written in, for a GLB download: morph weights, the skin colour, the height. */
 export function bodyGltf(json, c, v) {
   const j = JSON.parse(JSON.stringify(json));
   const w = bodyWeights(c, v);
@@ -687,21 +884,25 @@ export function bodyGltf(json, c, v) {
   }
   const tone = c.skinTones.find((t) => t.id === v.tone);
   if (tone) {
-    const lin = (k) => { const x = parseInt(tone.hex.slice(k, k + 2), 16) / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+    const lin = (k) => { const x = Number.parseInt(tone.hex.slice(k, k + 2), 16) / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
     for (const m of j.materials || []) if (m.name === (c.skinMaterial || 'skin')) { m.pbrMetallicRoughness = m.pbrMetallicRoughness || {}; m.pbrMetallicRoughness.baseColorFactor = [lin(1), lin(3), lin(5), 1]; }
   }
   const h = c.height ? clamp(v.height, c.height.min, c.height.max) : 1;
   const sc = j.scenes && j.scenes[j.scene || 0];
-  for (const ni of (sc && sc.nodes) || []) { const nd = j.nodes[ni]; if (nd.matrix) continue; nd.scale = (nd.scale || [1, 1, 1]).map((x) => x * h); }
+  for (const ni of (sc && sc.nodes) || []) { const nd = j.nodes[ni]; if (nd.matrix) { continue; } nd.scale = (nd.scale || [1, 1, 1]).map((x) => x * h); }
   return j;
 }
 
+/** Every mesh of a built model casts and takes shadows (the Rig Kit's rule L168: a character always has its shadow). */
 export function castShadows(group) {
   let n = 0;
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; n += 1; } });
   return n;
 }
 
+/**
+ * The glTF with a piece's physics in its scene's extras, so whatever loads the model can step it (studio/physics.js).
+ */
 export function physicsGltf(json, p) {
   const bad = checkPhysics(p);
   if (bad.length) throw new Error('its physics: ' + bad[0]);
@@ -712,6 +913,7 @@ export function physicsGltf(json, p) {
   return j;
 }
 
+/** Triangles, meshes, the materials (name and colour) and the bounding size of a built model. */
 export function measure(THREE, group) {
   let triangles = 0, meshes = 0;
   const mats = new Map();
@@ -727,44 +929,61 @@ export function measure(THREE, group) {
   return { triangles, meshes, materials: [...mats].map(([name, color]) => ({ name, color })), size: [size.x, size.y, size.z] };
 }
 
+// ---- the page (a browser only) --------------------------------------------------------------------------------------
 
+// The studio starts once a page. The live server stamps the page's script link with its hash (?v=, SC-63), while
+// amazing3d-picture.js imports './studio/amazing3d.js' without one, so the browser runs this file as two modules. Two
+// boots
+// meant two renderers on one canvas and two entry screens: the second Enter put the view back into the hidden entry
+// stage, so the studio showed no model until a refresh (lesson PZ-113).
 if (typeof document !== 'undefined' && document.getElementById('a3d') && !document.getElementById('a3d').dataset.booted) {
   document.getElementById('a3d').dataset.booted = '1';
   boot(THREE_NS);
 }
 
+// Starts the page: the view, the shelves, the inspector and every button.
 function boot(THREE) {
   const $ = (id) => document.getElementById(id);
-  const h = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
+  const h = (tag, cls, text) => { const el = document.createElement(tag); if (cls) { el.className = cls; } if (text != null) { el.textContent = text; } return el; };
   let lands = null;
   const surfaces = typeof window !== 'undefined' && window.SotcSurfaces && THREE ? createSurfaceStudio({ THREE, S: window.SotcSurfaces }) : null;
   const state = { lib: null, shelf: 'ours', free: null, bin: null, cat: 'all', q: '', rkind: 'all', rtopic: 'all', open: null, owned: [], model: null, spin: false, wire: false, light: 'day' };
 
+  // Shows the way-in message instead of the studio.
   function lock(title, text) {
     $('boot').hidden = true; $('a3d').hidden = true;
     $('locked').hidden = false; $('locked-title').textContent = title; $('locked-text').textContent = text;
   }
+  // Writes the line under the view.
   function status(text, kind) { const s = $('view-status'); s.textContent = text || ''; s.dataset.kind = kind || ''; s.hidden = !text; }
 
+  // ---- the 3D view: drawn on demand; a loop runs only while the turntable turns ----
   const canvas = $('view-canvas');
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); } catch (err) { renderer = null; }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); } catch { renderer = null; }
+  // real cast shadows, shaped by each piece and following the light (three.js's own shadow maps)
   if (renderer) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; }
   const scene = new THREE.Scene();
+  // ---- THE STAGE for the Sound and FX panel (studio/sound.js): the open piece, its scene and its clips, a call
+  //      to play one, a frame hook while it plays, and held to keep frames coming while an effect is still in the air
   const stage = {
     THREE, scene, held: false, onFrame: null,
     get model() { return state.model; },
     get url() { const it = state.open && state.open.it; return it && it.base && it.entry && /\.glb$/i.test(it.entry) ? new URL(it.base + it.entry, location.href).href : null; },
     get name() { return state.open && state.open.it ? state.open.it.name : ''; },
     get piece() { const it = state.open && state.open.it; return it ? { id: it.id, name: it.name } : null; },
+    // the open piece's damage file, where its library entry names one (studio/damage-bench.js)
     get damage() { const it = state.open && state.open.it; return it && it.damage && it.files.includes(it.damage) ? new URL(it.base + it.damage, location.href).href : null; },
     get move() { return state.move ? { id: state.move.id, speed: state.move.speed } : null; },
     clips() { return (state.model?.animations || []).map((c, i) => ({ id: 'clip:' + i, name: c.name || 'Action ' + (i + 1), duration: c.duration })); },
-    play(id) { if (state.move && state.move.id === id) stopMove(true); startMove(id); },
+    play(id) { if (state.move && state.move.id === id) { stopMove(true); } startMove(id); },
     stop() { stopMove(); },
     hold(on) { stage.held = !!on; loop(); },
+    // the Rig workspace (studio/rig.js): told each frame while the view moves (its skeleton
+    // follows a move), a frame drawn on demand, the walk's stride, and where the move playing stands
     frames: new Set(),
     redraw() { draw(); },
+    // and, for points picked and weights painted on the model (L1152), the camera, the canvas and the view's turning
     get camera() { return camera; },
     get canvas() { return canvas; },
     orbit(on) { if (controls) controls.enabled = !!on; },
@@ -787,8 +1006,11 @@ function boot(THREE) {
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  // the ground that catches the shadow: only the shadow shows, the backdrop stays the view's
   const catcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.38 }));
   catcher.rotation.x = -Math.PI / 2; catcher.receiveShadow = true; catcher.renderOrder = -1;
+  // the Rig Kit's shared moves and body rules (studio/moves.js, never forked here: L172); the floor is the shadow
+  // catcher
   const moveGroup = new THREE.Group(); moveGroup.name = 'kit-move-props';
   const kit = createKit(THREE, { floor: catcher, moveGroup });
   scene.add(hemi, sun, moveGroup);
@@ -800,7 +1022,16 @@ function boot(THREE) {
     dusk: { sky: 0xffc48a, ground: 0x2b2040, hemi: 0.9, sun: 0xff9a4a, power: 2.0, bg: 0x2b1d3d },
     night: { sky: 0x6f86d9, ground: 0x0b1233, hemi: 0.55, sun: 0xbfd0ff, power: 0.9, bg: 0x070b1e },
   };
-  function draw() { if (renderer) renderer.render(scene, camera); }
+  // the twelve realism effects (studio/effects.js): when any screen effect is on, it draws the view itself
+  const realism = renderer ? createRealism({
+    THREE, renderer, scene, camera, sun, catcher, reduce: reduceMotion,
+    piece: () => state.open && state.open.it, model: () => state.model, night: () => state.light === 'night',
+  }) : null;
+  // the Realism bar, its twelve switches and the device it draws for
+  const realBar = bindRealismBar(realism, { doc: document, canvas, redraw: () => { loop(); draw(); } });
+  // Draws one frame, through the realism effects when they are on.
+  function draw() { if (!renderer) { return; } if (realism && realism.draw()) { return; } renderer.render(scene, camera); }
+  /** What the view holds, on the canvas for check:amazing3d: the open piece and the live GL geometries and textures. */
   function report() {
     canvas.dataset.open = state.model && state.open ? state.open.it.id : '';
     if (renderer) { canvas.dataset.geometries = String(renderer.info.memory.geometries); canvas.dataset.textures = String(renderer.info.memory.textures); }
@@ -811,6 +1042,7 @@ function boot(THREE) {
     canvas.dataset.weather = ws.kind; canvas.dataset.swayed = String(ws.swayed); canvas.dataset.moving = String(loopOn);
     if (lands) lands.report();
   }
+  // Sets one of the view's lights by name.
   function setLight(name) {
     const L = LIGHTS[name] || LIGHTS.day;
     state.light = name;
@@ -821,6 +1053,7 @@ function boot(THREE) {
     $('light-pick').value = state.light;
     setWeather({ light: state.light });
   }
+  /** The weather bar: the plan dims the sun under cloud, and the view loops only while the weather moves. */
   function setWeather(w) {
     const plan = weather.set(w);
     if (lands) lands.air();
@@ -829,18 +1062,24 @@ function boot(THREE) {
     hemi.intensity = L.hemi;
     loop(); draw(); weather.flush(); report();
   }
+  // Fits the view to the room it has.
   function size() {
     if (!renderer) return;
     const w = canvas.clientWidth, hgt = canvas.clientHeight;
     if (!w || !hgt) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, hgt, false);
+    if (realism) realism.resize();
     camera.aspect = w / hgt; camera.updateProjectionMatrix();
     draw();
   }
   if (controls) controls.addEventListener('change', () => { if (!state.spin) draw(); });
   if (window.ResizeObserver) new ResizeObserver(size).observe(canvas);
+  // Full screen view: the stage alone fills the screen, its zoom and move buttons kept. The browser's own full screen
+  // where it has one for a page part (not on iPhone, MDN browser-compat-data: iPad only); else the stage fills the
+  // window. Esc or the same button comes back.
   const viewStage = canvas.closest('.a3d-stage'), fullBtn = $('btn-full');
+  // Turns the full screen view on or off.
   function setFull(on) {
     if (!viewStage || !fullBtn) return;
     viewStage.classList.toggle('is-full', on);
@@ -853,15 +1092,18 @@ function boot(THREE) {
   if (viewStage && fullBtn) {
     fullBtn.addEventListener('click', () => {
       const on = !viewStage.classList.contains('is-full');
-      if (!on) { if (document.fullscreenElement === viewStage) document.exitFullscreen().catch(() => {}); setFull(false); return; }
+      if (!on) { if (document.fullscreenElement === viewStage) { document.exitFullscreen().catch(() => {}); } setFull(false); return; }
       setFull(true);
       if (typeof viewStage.requestFullscreen === 'function') viewStage.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
     });
     document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && viewStage.classList.contains('is-full')) setFull(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewStage.classList.contains('is-full') && !document.fullscreenElement) setFull(false); });
   }
+  // A phone may take the 3D drawing surface back (low memory, the app sent to the background): say so, and when it is
+  // given back reopen the piece, rather than leave an empty view with no word (PZ-89).
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); status('The phone paused the 3D view. It comes back by itself; if not, reload the page.', 'bad'); });
-  canvas.addEventListener('webglcontextrestored', () => { status(''); if (state.open && state.open.it && !ENTRY.on) openItem(state.open.it); else draw(); });
+  canvas.addEventListener('webglcontextrestored', () => { status(''); if (state.open && state.open.it && !ENTRY.on) void openItem(state.open.it); else draw(); });
+  // Turns the slow spin on or off.
   function spin(on) {
     state.spin = on && !!renderer;
     $('btn-spin').setAttribute('aria-pressed', String(state.spin));
@@ -869,31 +1111,38 @@ function boot(THREE) {
     controls.autoRotate = state.spin;
     loop();
   }
+  /** One loop for the turntable and the weather, running only while one of them moves (no resource hogs). */
   let loopOn = false, lastFrame = 0;
   const t0 = performance.now();
+  // Whether the view must keep drawing, and the drawing itself.
   function loop() {
-    const on = !!renderer && (state.spin || weather.moving() || !!drop || !!state.move || !!stage.held || (!!state.tail && !reduceMotion) || (!!lands && lands.moving()));
+    // a tail is alive whenever nothing else poses the piece (kit L188: every tail moves in every state)
+    const on = !!renderer && (state.spin || weather.moving() || !!drop || !!state.move || !!stage.held || (!!state.tail && !reduceMotion) || (!!lands && lands.moving()) || (!reduceMotion && !!state.model && !!state.model.userData.lively) || (!!realism && realism.moving()));
     if (on === loopOn) return;
     loopOn = on;
     renderer.setAnimationLoop(on ? () => {
       const now = (performance.now() - t0) / 1000;
+      // weather alone drifts slowly: 30 frames a second is enough for it, half the work (no resource hogs, CI-180)
       if (!state.spin && !drop && !state.move && !stage.held && !(lands && lands.walking()) && now - lastFrame < 1 / 31) return;
       const dt = Math.min(0.1, now - lastFrame); lastFrame = now;
-      if (state.move) moveTick(dt, now);
-      if (stage.onFrame) { try { stage.onFrame(dt * (state.move ? state.move.speed : 1)); } catch (err) { /* the Sound and FX panel's own fault, never the view's */ } }
+      if (state.move) moveTick(dt);
+      if (stage.onFrame) { try { stage.onFrame(dt * (state.move ? state.move.speed : 1)); } catch { /* the Sound and FX panel's own fault, never the view's */ } }
       if (state.spin && controls) controls.update();
       if (drop) fall(Math.min(0.05, now - (drop.last || now)), now);
       if (state.tail && !drop && !state.move) kit.tailLife(state.tail, { t: now });
       if (lands && lands.active()) lands.tick(now);
+      if (realism) { const q = realism.state().quality; realism.tick(now, dt); if (realism.state().quality !== q) realBar.paint(); }
       const { flash } = weather.tick(now);
       const L = LIGHTS[state.light] || LIGHTS.day;
       hemi.intensity = L.hemi + flash * 1.6;
-      for (const f of stage.frames) { try { f(dt); } catch (err) { /* the Rig workspace's own fault, never the view's */ } }
+      // last before the frame: the Rig workspace reads the bones as this frame poses them
+      for (const f of stage.frames) { try { f(dt); } catch { /* the Rig workspace's own fault, never the view's */ } }
       draw();
     } : null);
     report();
   }
 
+  /** Frames the model: the camera backs off to show the whole box, the grid sits under it at its scale. */
   function fit() {
     if (lands && lands.active()) { lands.frame(); draw(); return; }
     if (!state.model) return;
@@ -906,6 +1155,7 @@ function boot(THREE) {
     sun.position.set(c.x + r, c.y + r * 2, c.z + r * 0.5); sun.target.position.copy(c); sun.target.updateMatrixWorld();
     if (controls) { controls.target.copy(c); controls.update(); }
     if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+    // the sun's shadow box fits the piece, and the catcher lies under it
     const sh = sun.shadow.camera; sh.left = sh.bottom = -r * 1.2; sh.right = sh.top = r * 1.2; sh.near = r / 100; sh.far = r * 6; sh.updateProjectionMatrix();
     catcher.scale.set(r * 4, r * 4, 1); catcher.position.set(c.x, box.min.y + r * 0.0005, c.z);
     if (!catcher.parent) scene.add(catcher);
@@ -918,6 +1168,7 @@ function boot(THREE) {
     draw();
   }
 
+  /** Frees every GL object the open model made (PZ-9): geometries, materials and textures. */
   function release() {
     stopMove(true);
     state.body = null; state.box = null;
@@ -927,6 +1178,9 @@ function boot(THREE) {
     parts.vis = null; parts.pick = null; parts.list = []; parts.picking = false; partBox(); drawParts();   // the part picker lets go (PZ-167)
     guide.g = null; guide.occ = null; guide.report = null; dropGuide(); drawGuide();
     if (state.model) scene.remove(state.model);
+    // PZ-9 (lesson PZ-101): three r186's shadow pass keeps the last model's depth-material
+    // map uniform, so a disposed texture was uploaded again on the next model's first draw
+    // and never freed. Version 0 makes setTexture2D bind nothing instead of re-uploading.
     for (const o of state.owned) { o.dispose(); if (o.isTexture) { o.version = 0; o.image?.close?.(); } }
     if (state.model) stageSay('release');
     state.owned = []; state.model = null; state.tail = null; canvas.dataset.tail = ''; canvas.dataset.surface = '';
@@ -934,27 +1188,33 @@ function boot(THREE) {
     if (renderer) renderer.renderLists.dispose();
     report();
   }
+  // Marks a group's parts as this page's own, so closing it frees them.
   function own(group) {
     if (group.userData.nativeResources) {
       for (const resource of group.userData.nativeResources) if (!state.owned.includes(resource)) state.owned.push(resource);
       return;
     }
     for (const t of group.userData.textures || []) state.owned.push(t);
-    group.traverse((o) => { if (o.isMesh) { state.owned.push(o.geometry); if (!state.owned.includes(o.material)) state.owned.push(o.material); if (o.isSkinnedMesh && !state.owned.includes(o.skeleton)) state.owned.push(o.skeleton); } });
+    // a skinned part's skeleton holds the bone texture the renderer made for it: freed with the rest (PZ-9)
+    group.traverse((o) => { if (o.isMesh) { state.owned.push(o.geometry); if (!state.owned.includes(o.material)) { state.owned.push(o.material); } if (o.isSkinnedMesh && !state.owned.includes(o.skeleton)) state.owned.push(o.skeleton); } });
   }
+  // Loads a picture as a colour texture.
   function texture(url) {
     return new THREE.TextureLoader().loadAsync(url).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; state.owned.push(t); return t; });
   }
+  // Fetches a file, or throws when the answer is not a good one.
   async function getOk(url, type) {
     const res = await fetch(url, { credentials: 'same-origin' });
     if (!res.ok) throw new Error(url + ' answered ' + res.status);
     return type === 'json' ? res.json() : res.arrayBuffer();
   }
 
+  /** A gltf-2 piece's files, from a .gltf with its own files or from one .glb (its buffer and pictures inside it). */
   async function blobTexture(bytes, name) {
     const url = URL.createObjectURL(new Blob([bytes], { type: imageMime(name) }));
     try { return await texture(url); } finally { URL.revokeObjectURL(url); }
   }
+  // Reads a library piece's glTF or GLB with its buffers and pictures.
   async function readGltf(it) {
     if (/\.glb$/i.test(it.entry)) {
       const raw = new Uint8Array(await getOk(it.base + it.entry));
@@ -969,17 +1229,20 @@ function boot(THREE) {
     const json = await getOk(it.base + it.entry, 'json');
     return {
       json, files: it.files,
-      bins: async (parts) => { const out = []; for (const b of parts.buffers) out.push(new Uint8Array(await getOk(it.base + b))); return out; },
+      bins: async (parts) => { const out = []; for (const b of parts.buffers) { out.push(new Uint8Array(await getOk(it.base + b))); } return out; },
       bytes: async (n) => new Uint8Array(await getOk(it.base + n)),
       texture: (n) => texture(it.base + n),
     };
   }
 
+  // Opens a library piece in the view; a newer open wins over a slower older one.
   async function openItem(it) {
     const ticket = {};
     state.open = { it, ticket };
     drawList(); drawInspector(it, null);
     release(); draw();
+    // the sky a land opened under goes with it: a piece opens on the studio backdrop again (the gallery and the
+    // Landscapes door open lands, and the studio after them was left under a moving sky, never at rest)
     if (state.landSky) { state.landSky = false; if ($('wx-kind').value === 'clear') { $('wx-kind').value = 'studio'; setWeather(wxRead()); } }
     if (!renderer) { status('This browser could not start 3D (WebGL is off), so the view is empty.', 'bad'); return; }
     status('Opening ' + it.name + '...', 'busy');
@@ -1011,6 +1274,7 @@ function boot(THREE) {
         }
         const parts = gltfParts(json, src.files);
         if (src.raw && json.animations?.length) {
+          // The engine loader preserves embedded channels, including morphs and cubic interpolation.
           group = await loadAnimatedGlb(THREE, src.raw);
           if (state.open.ticket !== ticket) { for (const resource of group.userData.nativeResources) { resource.dispose(); if (resource.isTexture) resource.image?.close?.(); } return; }
         } else {
@@ -1035,12 +1299,17 @@ function boot(THREE) {
       own(group);
       castShadows(group);
       state.model = group;
+      // the kit's tail life (L188): a piece with tail bones keeps its tail moving and clear of the body, clothes and
+      // props,
       const wr = kit.walkRig(group);
+      // skin wholly under a worn piece is not drawn (kit L284), so it can never come out through it in any move
       if (wr && kit.clothHide) { kit.clothHide(wr); wr.hidden = true; }
+      // and its stems, antennae, feelers and fronds sway with it (kit L190: swayLife, carried by tailLife)
       state.tail = wr && (wr.tail.length || kit.swayPrep(wr).length) ? wr : null;
       canvas.dataset.tail = state.tail ? 'alive' : 'none';
       if (state.wire) wire(true);
       scene.add(group);
+      // the wind sways what grows (trees, bushes, grass, plants), a part more the higher it is; never rock
       if (sways(it)) weather.sway(group, true);
       status(it.format === 'held' ? it.name + ': model waiting on storage. This is its picture; the 3D model opens here once it lands.' : '', it.format === 'held' ? 'busy' : '');
       fit();
@@ -1054,6 +1323,7 @@ function boot(THREE) {
       setPhysics(it);
       drawRules();
       drawMoves();
+      realBar.follow();
       stageSay('piece');
     } catch (err) {
       if (state.open.ticket !== ticket) return;
@@ -1062,12 +1332,17 @@ function boot(THREE) {
       drawInspector(it, null, true);
     }
   }
+  // ---- the Moves panel: a rigged character plays the kit's own moves; every half second the kit's checks run on the
+  // frame shown, clothes included (kit L189,
+  //      L280)
   const GAIT_LABEL = { walk: 'Walk', jog: 'Jog', run: 'Run' };
+  // The open piece's rig for the kit's moves, or null when it has none.
   function moveRig() {
     if (!state.model) return null;
     const r = kit.walkRig(state.model);
     return r && r.arms.length >= 2 && r.legs.length >= 2 ? r : null;
   }
+  // Lists the moves this rig can play.
   function drawMoves() {
     const list = $('moves-list'), rig = moveRig(); list.textContent = '';
     const embedded = (state.model?.animations || []).map((clip, index) => ['clip:' + index, 'Embedded: ' + (clip.name || 'Action ' + (index + 1))]);
@@ -1088,6 +1363,7 @@ function boot(THREE) {
     $('moves-note').textContent = embedded.length ? 'Embedded actions are retained from the GLB. Compatible kit moves are listed separately.' : "The kit's moves on this character, checked as they play.";
     canvas.dataset.moves = String(all.length);
   }
+  // Starts a move on the open piece.
   function startMove(id) {
     const rig = moveRig();
     const clip = id.startsWith('clip:') ? state.model?.animations?.[Number(id.slice(5))] : null;
@@ -1105,6 +1381,7 @@ function boot(THREE) {
       $('move-check').className = 'a3d-move-check';
       loop(); return;
     }
+    // as the kit's viewer starts one (rig/viewer.html startMove): rest, the feet's place noted, the move's props built
     kit.setCurrent(state.model); kit.moveRest(state.model); state.model.updateMatrixWorld(true);
     rig.cloth = undefined; kit.clothPrep(rig);   // which skin lies under which piece, read standing (kit L189)
     const fz = new THREE.Vector3(); rig.az0 = rig.legs.reduce((q, l) => q + (l.foot || l.shin).b.getWorldPosition(fz).z, 0) / rig.legs.length;
@@ -1112,31 +1389,44 @@ function boot(THREE) {
     else kit.buildProps(kit.MOVES[id.slice(5)], rig);
     document.querySelectorAll('#moves-list [data-move]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.move === id)));
     $('moves-ctl').hidden = false; canvas.dataset.move = id; canvas.dataset.moveThrough = '';
-    moveTick(0, 0); loop();
+    moveTick(0); loop();
   }
+  // Stops the move and stands the piece as it was.
   function stopMove(quiet) {
     if (!state.move) return;
     const embeddedMixer = state.move.mixer;
     if (embeddedMixer) { embeddedMixer.stopAllAction(); embeddedMixer.uncacheRoot(state.model); }
     state.move = null;
+    if (state.model) state.model.visible = true;   // shown again if it was stopped while a climb got ready
     if (state.model && !embeddedMixer) kit.moveRest(state.model);
     document.querySelectorAll('#moves-list [data-move]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     $('moves-ctl').hidden = true; canvas.dataset.move = '';
     stageSay('stop');
     if (!quiet) { draw(); loop(); drawRules(); }
   }
+  // Steps the move and, every half second, runs the kit's checks on the frame shown.
   function moveTick(dt) {
     const m = state.move;
     if (m?.mixer) { m.mixer.update(dt * m.speed); return; }
     const rig = moveRig(); if (!m || !rig) return;
+    // a climb works out its tables a slice a frame first, so the window never stops answering (lesson PZ-255); the
+    // model is hidden meanwhile, as the kit leaves it in whichever pose it last worked out
+    // it spends 12 ms of each frame on them, most of a 60 a second frame, leaving the rest for drawing
+    if (!m.id.startsWith('gait:') && kit.movePrep && !kit.movePrep(rig, m.id.slice(5), 12)) {
+      state.model.visible = false;
+      $('move-check').textContent = 'Getting the move ready...'; $('move-check').className = 'a3d-move-check';
+      return;
+    }
+    state.model.visible = true;
     m.t += dt * m.speed;
     if (m.id.startsWith('gait:')) kit.walkPose(rig, (m.t * kit.GAITS[m.id.slice(5)].rate) % 1);
     else { const mv = kit.MOVES[m.id.slice(5)]; kit.movePose(rig, m.id.slice(5), mv.hold && m.t > mv.len ? mv.len * 0.999 : m.t); }
+    // the checks on the frame shown, twice a second: clothes over the skin, then the pose rules
     if (m.t - m.checked >= 0.5 || m.checked < 0) {
       m.checked = m.t;
-      let through = { n: 0, depth: 0 }, broken = [];
-      try { through = kit.clothThrough(rig); } catch (err) { through = { n: -1, depth: 0 }; }
-      try { broken = kit.checkPose(state.model); } catch (err) { broken = []; }
+      let through, broken;
+      try { through = kit.clothThrough(rig); } catch { through = { n: -1, depth: 0 }; }
+      try { broken = kit.checkPose(state.model); } catch { broken = []; }
       const el = $('move-check');
       if (through.n > 0) { el.textContent = 'Skin through the clothes: ' + through.n + ' points, ' + Math.round(through.depth * 1000) + ' mm deep.'; el.className = 'a3d-move-check bad'; }
       else if (broken.length) { el.textContent = broken.length + ' pose rule' + (broken.length === 1 ? '' : 's') + ' broken: ' + broken[0].rule + '.'; el.className = 'a3d-move-check bad'; }
@@ -1147,6 +1437,7 @@ function boot(THREE) {
   $('move-stop').addEventListener('click', () => stopMove());
   $('move-speed').addEventListener('input', () => { const v = Number($('move-speed').value) || 1; $('move-speed-out').textContent = v.toFixed(2); if (state.move) state.move.speed = v; });
 
+  // Turns the wireframe on or off.
   function wire(on) {
     state.wire = on;
     $('btn-wire').setAttribute('aria-pressed', String(on));
@@ -1154,19 +1445,33 @@ function boot(THREE) {
     draw();
   }
 
-  const realOnes = () => { const S = window.SotcRealism, m = state.model; let n = 0, moves = false; if (S && m) m.traverse((o) => { if (o.isSkinnedMesh) moves = true; else if (o.isMesh && [].concat(o.material).some((x) => S.skinFor(x.name))) n++; }); return moves ? 0 : n; };
-  const drawReal = () => { const b = $('btn-real'); b.hidden = !realOnes(); b.setAttribute('aria-pressed', String(!!(state.model && state.model.userData.realism))); };
+  // REAL MATERIALS (studio/realism.js): the open model in real scanned stone, wood, thatch and metal, picked by its
+  // materials' names, with its own corner shade, its fire_* parts burning and its ooze creeping as in the games.
+  // A look only: the files and the downloads stay as they were built.
+  const realOnes = () => { const S = window.SotcRealism, m = state.model; let n = 0, moves = false; if (S && m) { m.traverse((o) => { if (o.isSkinnedMesh) moves = true; else if (o.isMesh && [].concat(o.material).some((x) => S.skinFor(x.name))) n++; }); } return moves ? 0 : n; };
+  /** Shows the Real materials button only for a still model with a material the kit knows. */
+  const drawReal = () => { const b = $('btn-real-mats'); b.hidden = !realOnes(); b.setAttribute('aria-pressed', String(!!(state.model && state.model.userData.realism))); };
+  /** Sets a dressed model's flames burning and its ooze creeping, and frees the still paint they no longer use. */
+  const setLively = (g) => {
+    // every material the model's meshes wear now
+    const worn = () => { const all = new Set(); g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) all.add(m); }); return all; };
+    const before = worn(); g.userData.lively = kit.fireOn(g) + window.SotcRealism.flow(THREE, g, { still: reduceMotion });
+    const after = worn(); for (const m of before) if (!after.has(m)) m.dispose();
+  };
+  /** Dresses the open model, or opens it again as built. */
   const realMaterials = async () => {
     const g = state.model, it = state.open && state.open.it; if (!g || !it) return;
     if (g.userData.realism) { await openItem(it); return; }
     status('Laying real materials on ' + it.name + '...', 'busy');
     const real = await window.SotcRealism.dress(THREE, g, { base: '/', tier: 'pc', grime: 0.7, moss: 0.5, lights: true });
-    if (state.model !== g) { if (real) real.dispose(); return; }
+    if (state.model !== g) { if (real) { real.dispose(); } return; }
     if (real) state.owned.push(real);
+    setLively(g);
     status('', ''); wire(!!state.wire); drawReal(); loop(); report();
   };
-  $('btn-real').addEventListener('click', () => { realMaterials().catch(() => status('The real materials did not load.', 'bad')); });
+  $('btn-real-mats').addEventListener('click', () => { realMaterials().catch(() => status('The real materials did not load.', 'bad')); });
 
+  // ---- the library list ----
   function drawCats() {
     const box = $('cats'); box.textContent = '';
     if (state.shelf === 'rules') return drawAreas(box);
@@ -1184,12 +1489,15 @@ function boot(THREE) {
       box.appendChild(b);
     }
   }
+  /** The pieces on the shelf in view: ours (less the bin), the free shelf (Poly Haven's catalogue), or the bin. */
   function binned(id) { return !!(state.bin && state.bin.has(id)); }
+  // The pieces the open shelf shows for the words typed.
   function shown() {
     if (state.shelf === 'free') return shelfItems(state.free, { items: state.lib.items.filter((it) => !binned(it.id)) });
     if (state.shelf === 'bin') return state.lib.items.filter((it) => binned(it.id));
     return state.lib.items.filter((it) => !binned(it.id));
   }
+  // Opens a shelf: the library, the free pieces, the lands or the rules.
   function setShelf(name) {
     const was = state.shelf;
     state.shelf = name === 'free' && state.free ? 'free' : name === 'bin' && state.bin ? 'bin' : name === 'rules' ? 'rules' : name === 'lands' ? 'lands' : name === 'surfaces' && surfaces ? 'surfaces' : 'ours';
@@ -1204,6 +1512,7 @@ function boot(THREE) {
     $('find').previousElementSibling.textContent = state.shelf === 'rules' ? 'Search the rules, their tags and what holds them' : 'Search names, tags and notes';
     drawCats(); drawList();
   }
+  // ---- the kit's rules shelf: every lesson the rig viewer learned, by area, searchable ----
   function drawAreas(box) {
     const first = h('button', 'a3d-cat a3d-cat-check'); first.type = 'button'; first.dataset.cat = 'checklist';
     first.setAttribute('aria-pressed', String(state.cat === 'checklist'));
@@ -1221,8 +1530,10 @@ function boot(THREE) {
       box.appendChild(b);
     }
   }
+  // Lists the kit's rules, or its new-character checklist.
   function drawRuleList(list) {
     if (state.cat === 'checklist') return drawChecklist(list);
+    // by the kind being built and its part or system (kit rulesFor), then by area and words
     const pool = state.rkind === 'all' && state.rtopic === 'all' ? RULES : rulesFor({ kind: state.rkind === 'all' ? 'any' : state.rkind, kinds: state.rkind === 'all' ? KINDS : null, topics: state.rtopic === 'all' ? null : [state.rtopic] });
     const found = filterRules(pool, state.q, state.cat);
     $('found').textContent = found.length === 1 ? '1 rule' : found.length + ' rules';
@@ -1236,6 +1547,10 @@ function boot(THREE) {
       li.appendChild(d); list.appendChild(li);
     }
   }
+  /**
+   * The kit's one new-character checklist (docs/NEW-CHARACTER.md in the kit): its standing rules, then every step in
+   * order, open.
+   */
   function drawChecklist(list) {
     const parts = filterChecklist(CHECKLIST, state.q);
     const n = parts.rules.length + parts.steps.length;
@@ -1245,13 +1560,14 @@ function boot(THREE) {
     const line = (x, tag) => {
       const li = h('li'); const d = h('details', 'a3d-rule a3d-check'); d.open = true; d.dataset.check = tag + x.n;
       const s = h('summary'); s.appendChild(h('strong', null, (tag === 'step' ? 'Step ' : 'Rule ') + x.n)); s.appendChild(document.createTextNode(x.title)); d.appendChild(s);
-      for (const para of String(x.text).split(/\s+-\s+(?=[A-Z])/)) d.appendChild(h('p', null, para.replace(/^-\s+/, '')));
+      for (const para of String(x.text).replace(/\s+/g, ' ').split(/ - (?=[A-Z])/)) d.appendChild(h('p', null, para.replace(/^-\s+/, '')));
       if (x.lessons && x.lessons.length) d.appendChild(h('p', null, 'Lessons: ' + x.lessons.join(', ')));
       li.appendChild(d); list.appendChild(li);
     };
     if (parts.rules.length) { head('Standing rules, every character, every time'); parts.rules.forEach((x) => line(x, 'rule')); }
     if (parts.steps.length) { head('The steps, in order: fix before you send'); parts.steps.forEach((x) => line(x, 'step')); }
   }
+  // Lists the open shelf's pieces.
   function drawList() {
     const list = $('items'); list.textContent = '';
     if (state.shelf === 'rules') return drawRuleList(list);
@@ -1294,13 +1610,16 @@ function boot(THREE) {
     }
   }
 
+  // ---- landscapes (studio/land.js) ----
+  // Lists the ready lands and the box that describes a new one.
   function drawLandList(list) {
+    // Describe it: words typed become a plan, then a land
     const li0 = h('li', 'a3d-describe'), form = h('form'), box = h('textarea'), go = h('button', null, 'Make it'), said = h('p', 'a3d-said');
     box.id = 'land-words'; box.rows = 3; box.maxLength = 300; box.placeholder = 'a misty valley with purple trees and a river';
     box.setAttribute('aria-label', 'Describe a land'); go.type = 'submit'; go.id = 'land-make'; said.id = 'land-said'; said.setAttribute('aria-live', 'polite');
     if (state.lastWords) { box.value = state.lastWords.text; showPlan(said, state.lastWords.plan); }
     form.appendChild(h('label', 'a3d-describe-h', 'Describe a land')); form.appendChild(box); form.appendChild(go); form.appendChild(said);
-    form.addEventListener('submit', (e) => { e.preventDefault(); if (box.value.trim()) describeLand(box.value.trim()); });
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (box.value.trim()) void describeLand(box.value.trim()); });
     li0.appendChild(form); list.appendChild(li0);
     const names = Object.keys(LAND_PRESETS).filter((n) => !state.q || (LAND_PRESETS[n].name + ' ' + LAND_PRESETS[n].about).toLowerCase().includes(state.q.toLowerCase()));
     $('found').textContent = names.length === 1 ? '1 land' : names.length + ' lands';
@@ -1313,11 +1632,13 @@ function boot(THREE) {
       li.appendChild(b); list.appendChild(li);
     }
   }
+  // Writes a described land's plan under its box.
   function showPlan(el, plan) {
     el.textContent = '';
     el.appendChild(h('span', null, 'Understood: ' + (plan.understood.length ? plan.understood.join(', ') : 'nothing yet') + '.'));
     if (plan.unknown.length) { el.appendChild(document.createElement('br')); el.appendChild(h('span', 'a3d-unknown', 'Not understood (left out): ' + plan.unknown.join(', ') + '.')); }
   }
+  /** A land from words: made in this browser, no AI; the weather and the light it asked for go on the view's bars. */
   async function describeLand(text) {
     const r = lands.describe(text);
     state.lastWords = { text, plan: r.plan };
@@ -1329,13 +1650,16 @@ function boot(THREE) {
     canvas.dataset.landWords = r.plan.understood.join('|');
     canvas.dataset.landUnknown = r.plan.unknown.join('|');
   }
+  /**
+   * The Surfaces shelf: surfaces, transition pieces, patch pieces and the lived-in ground, by kind.
+   */
   function drawSurfaceList(list) {
     const found = surfaces.entries(state.q), kinds = { surface: 'Surfaces', transition: 'Transition pieces', patch: 'Patch pieces', wear: 'Lived-in ground' };
     $('found').textContent = found.length === 1 ? '1 surface piece' : found.length + ' surface pieces';
     const tierLi = h('li'), tier = h('select'); tier.id = 'surface-tier'; tier.setAttribute('aria-label', 'Quality');
     for (const [v, t] of [['pc', 'PC'], ['phone', 'Phone'], ['quest', 'Quest']]) { const o = h('option', null, t); o.value = v; tier.appendChild(o); }
     tier.value = state.surfaceTier || 'pc';
-    tier.addEventListener('change', () => { state.surfaceTier = tier.value; if (state.open && state.open.it.surface) openSurface(state.open.it.surface); });
+    tier.addEventListener('change', () => { state.surfaceTier = tier.value; if (state.open && state.open.it.surface) void openSurface(state.open.it.surface); });
     const lab = h('label', 'a3d-describe-h', 'Quality '); lab.appendChild(tier); tierLi.appendChild(lab); list.appendChild(tierLi);
     for (const k of Object.keys(kinds)) {
       const rows = found.filter((e) => e.kind === k); if (!rows.length) continue;
@@ -1348,6 +1672,7 @@ function boot(THREE) {
       }
     }
   }
+  /** Lays one surface piece on a 12 m patch of ground under the view's sky, at the chosen quality. */
   async function openSurface(e) {
     const it = { id: 'surface-' + e.id, name: e.name, category: 'landscaping', kind: { surface: 'Walking surface', transition: 'Transition piece', patch: 'Patch piece', wear: 'Lived-in ground' }[e.kind], usedIn: [], source: 'the walking surfaces library, pictures CC0 from Poly Haven (assets/amazing3d/surfaces/)', tags: ['surface', 'ground', e.kind], files: [], notes: e.line, surface: e };
     const ticket = {};
@@ -1373,6 +1698,7 @@ function boot(THREE) {
       drawInspector(it, null, true);
     }
   }
+  /** Opens a ready land (by name, on a new seed) or a land read from a file, in place of the open piece. */
   async function openLand(what) {
     if (!lands) return;
     const it = typeof what === 'string' ? lands.item(what) : { id: what.described ? 'land-words' : 'land-file', name: what.name, category: 'scenery', kind: 'Landscape', usedIn: [], source: what.described ? 'Made in Amazing3D from words, no AI' : 'A land file', tags: ['landscape', 'land'], files: [], notes: '', land: null };
@@ -1387,9 +1713,11 @@ function boot(THREE) {
       if (!g || state.open.ticket !== ticket) return;
       state.model = g;
       catcher.visible = false;
+      // a land is outdoors: it opens under a sky (the studio backdrop is for pieces)
       if ($('wx-kind').value === 'studio') { $('wx-kind').value = 'clear'; setWeather(wxRead()); state.landSky = true; }
       if (grid) grid.visible = false;
       status('', '');
+      realBar.follow();
       loop(); report();
       drawInspector(it, measure(THREE, g));
       $('insp-dl-box').hidden = true;
@@ -1401,7 +1729,9 @@ function boot(THREE) {
       drawInspector(it, null, true);
     }
   }
+  /** One of our library's pieces, built for a land to scatter (kept for the page's life: not the open piece's). */
   const pieceCache = new Map();
+  // Loads a library piece once; later calls share it.
   function loadPiece(id) {
     if (pieceCache.has(id)) return pieceCache.get(id);
     const job = (async () => {
@@ -1419,8 +1749,13 @@ function boot(THREE) {
     return job;
   }
 
+  // A category's name, for the inspector.
   function catName(id) { const c = state.lib.categories.find((x) => x.id === id); return c ? c.name : id; }
 
+  /**
+   * A free model not kept yet: its facts and how to keep it. The view stays empty: the page never loads from Poly
+   * Haven.
+   */
   function showFree(it) {
     state.open = { it, ticket: {} };
     release(); draw();
@@ -1429,6 +1764,7 @@ function boot(THREE) {
     drawList();
   }
 
+  // ---- downloads: what the open model is, in standard formats; files are made in the browser, nothing is sent ----
   function save(bytes, name, type) {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     const a = document.createElement('a'); a.href = url; a.download = name;
@@ -1440,6 +1776,7 @@ function boot(THREE) {
     reduce: reduceMotion, light: () => state.light, openLand, describeLand,
     phone: !!(window.matchMedia && window.matchMedia('(max-width: 700px), (pointer: coarse)').matches),
   });
+  // The open piece as GLB bytes.
   async function glbOf(it) {
     const src = await readGltf(it);
     let json = src.json;
@@ -1452,16 +1789,21 @@ function boot(THREE) {
     for (const n of parts.embedded) images[n] = imageBytes(json, bins, n);
     return packGlb(json, bins, images);
   }
+  // the open piece for the studio's menus and the Author workspace (studio/studio.js authorCopy,
+  // studio/appbar.js): which piece is open, a GLB copy of it as the downloads make it, and the versions the About
+  // box shows
   window.A3DModel = {
     open() { const it = state.model && state.open && state.open.it; return it ? { id: it.id, name: it.name, glb: it.format === 'gltf-2' } : null; },
-    glb() { const it = state.model && state.open && state.open.it; if (!it || it.format !== 'gltf-2') return Promise.reject(new Error('the open piece is not a glTF model')); return glbOf(it); },
+    glb() { const it = state.model && state.open && state.open.it; if (!it || it.format !== 'gltf-2') { return Promise.reject(new Error('the open piece is not a glTF model')); } return glbOf(it); },
     versions() { return { kit: kitLine(), three: String(THREE.REVISION || '') }; },
   };
+  // a download carries the whole body: skin left out of the view under its clothes (kit L284) goes back in for it
   function whole(make) {
     const swapped = [];
     state.model.traverse((o) => { const f = o.userData && o.userData.fullIndex; if (f && o.geometry.index !== f) { swapped.push([o, o.geometry.index]); o.geometry.index = f; } });
     try { return make(); } finally { for (const [o, ix] of swapped) o.geometry.index = ix; }
   }
+  // Lists the files the open piece can be taken as.
   function drawDownloads(it) {
     const box = $('insp-dl'); box.textContent = '';
     const kinds = it.format === 'held' ? [] : (it.format === 'gltf-2' ? [['GLB', 'glb']] : []).concat([['OBJ', 'obj'], ['STL', 'stl'], ['3MF', '3mf']]);
@@ -1484,20 +1826,30 @@ function boot(THREE) {
     $('insp-dl-box').hidden = false;
   }
 
+  // ---- the part picker (phase 6 of the Hyper3D scope plan; PZ-167): every part of the open piece by name and size;
+  // one picked (from the list, or clicked in the view with Pick in the view on) is boxed in gold, can be shown alone,
+  // and downloads on its own as OBJ, STL or 3MF; nothing in the library changes ----
   const parts = { list: [], pick: null, alone: false, picking: false, box: null, down: null, vis: null };
+  // Every mesh of a group.
   function partsOf(group) { const out = []; group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) out.push(o); }); return out; }
+  // How many triangles a part has.
   function partTris(o) { const g = o.geometry; return Math.floor((g.index ? g.index.count : g.attributes.position.count) / 3); }
+  // Draws the gold box round the picked part.
   function partBox() {
     if (parts.box) { scene.remove(parts.box); parts.box.geometry.dispose(); parts.box.material.dispose(); parts.box = null; }
     if (parts.pick && state.model) { parts.box = new THREE.BoxHelper(parts.pick, 0xf5c242); parts.box.name = 'a3d-part-box'; parts.box.material.depthTest = false; parts.box.renderOrder = 998; scene.add(parts.box); }
   }
+  // Shows the picked part alone, or everything again.
   function partShow() {
-    if (parts.alone && parts.pick) { if (!parts.vis) parts.vis = new Map(parts.list.map((o) => [o, o.visible])); for (const o of parts.list) o.visible = o === parts.pick; }
-    else if (parts.vis) { for (const [o, v] of parts.vis) o.visible = v; parts.vis = null; }
+    if (parts.alone && parts.pick) { if (!parts.vis) { parts.vis = new Map(parts.list.map((o) => [o, o.visible])); } for (const o of parts.list) o.visible = o === parts.pick; }
+    else if (parts.vis) { for (const [o, v] of parts.vis) { o.visible = v; } parts.vis = null; }
   }
-  function pickPart(o) { parts.pick = parts.pick === o ? null : o; if (!parts.pick) parts.alone = false; partShow(); partBox(); drawParts(); draw(); }
+  // Picks a part, or lets it go when it is already picked.
+  function pickPart(o) { parts.pick = parts.pick === o ? null : o; if (!parts.pick) { parts.alone = false; } partShow(); partBox(); drawParts(); draw(); }
+  // Saves the picked part as a file of its own.
   function partSave(ext) {
     const o = parts.pick, it = state.open && state.open.it; if (!o || !it || !state.model) return;
+    // the part alone, where it stands in the piece (a skinned part in its pose): the exporters walk this one part
     const one = { updateMatrixWorld: () => state.model.updateMatrixWorld(true), traverse: (fn) => fn(o) };
     const nm = it.id + '-' + String(o.name || 'part').replace(/[^A-Za-z0-9_.-]+/g, '-');
     try {
@@ -1506,12 +1858,13 @@ function boot(THREE) {
       else save(to3mf(THREE, one, (it.name || it.id) + ', ' + (o.name || 'part')), nm + '.3mf', 'model/3mf');
     } catch (err) { status('Could not make the part file: ' + (err && err.message ? err.message : 'unknown error') + '.', 'bad'); }
   }
+  // Lists the open piece's parts.
   function drawParts() {
     const boxEl = $('insp-parts-box'), ul = $('insp-parts'), acts = $('insp-parts-acts'); if (!boxEl) return;
     ul.textContent = ''; acts.textContent = '';
     if (!state.model || !parts.list.length) { boxEl.hidden = true; return; }
     boxEl.hidden = false;
-    const tog = (label, on, fn, id) => { const b = h('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(!!on)); if (id) b.id = id; b.addEventListener('click', fn); acts.appendChild(b); return b; };
+    const tog = (label, on, fn, id) => { const b = h('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(!!on)); if (id) { b.id = id; } b.addEventListener('click', fn); acts.appendChild(b); return b; };
     tog(parts.picking ? 'Picking: click a part' : 'Pick in the view', parts.picking, () => { parts.picking = !parts.picking; drawParts(); }, 'parts-pick');
     if (parts.pick) {
       tog('Show this part alone', parts.alone, () => { parts.alone = !parts.alone; partShow(); draw(); drawParts(); }, 'parts-alone');
@@ -1523,6 +1876,7 @@ function boot(THREE) {
     });
     if (parts.list.length > 200) ul.appendChild(h('li', null, (parts.list.length - 200) + ' more parts not listed.'));
   }
+  // Forgets the picked part when another piece opens.
   function resetParts() { if (parts.alone) { parts.alone = false; partShow(); } parts.pick = null; parts.picking = false; partBox(); parts.list = state.model ? partsOf(state.model) : []; drawParts(); }
   const partRay = new THREE.Raycaster();
   canvas.addEventListener('pointerdown', (e) => { parts.down = parts.picking && e.button === 0 ? [e.clientX, e.clientY] : null; });
@@ -1534,7 +1888,13 @@ function boot(THREE) {
   });
   stage.parts = { list: () => parts.list.map((o) => o.name), pick: (i) => pickPart(parts.list[i]), picked: () => (parts.pick ? parts.list.indexOf(parts.pick) : -1), alone: () => parts.alone };
 
+  // ---- the shape guide and game-ready (phases 4 and 5 of the Hyper3D scope plan; PZ-167): a guide made by the Rig Kit
+  // (tools/shapeguide.py make: the figure's box and block-out, from its art's carve) is read here from a file on this
+  // machine (nothing is sent), drawn over the open piece, and the piece is measured against it as the kit's `fit
+  // --check` does (each axis's stretch, the share of points outside); the kit commands for the guide, the game-ready
+  // versions (tools/gameready.py) and a drawing to 3D (tools/svg3d.py) are written for the build machine ----
   const guide = { g: null, occ: null, mesh: null, frame: null, report: null };
+  /** A guide file read and checked: the kit frame, a box, a cell, a grid no bigger than 256 a side, its cells' bits. */
   function readGuide(text) {
     const g = JSON.parse(text);
     const num = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -1543,9 +1903,13 @@ function boot(THREE) {
     const n = g.dims[0] * g.dims[1] * g.dims[2];
     if (typeof g.fill !== 'string' || !/^[0-9a-f]*$/.test(g.fill) || g.fill.length !== 2 * Math.ceil(n / 8)) throw new Error('not a shape guide (its cells)');
     const occ = new Uint8Array(n);   // x fastest, as the kit packs it (numpy packbits, the high bit first)
-    for (let i = 0; i < n; i++) occ[i] = (parseInt(g.fill.substr((i >> 3) * 2, 2), 16) >> (7 - (i & 7))) & 1;
+    for (let i = 0; i < n; i++) occ[i] = (Number.parseInt(g.fill.substr((i >> 3) * 2, 2), 16) >> (7 - (i & 7))) & 1;
     return { g, occ };
   }
+  /**
+   * The open piece in the kit frame (z up, facing -y), stood and scaled to the guide's box axis by axis, against its
+   * cells.
+   */
   function measureGuide() {
     const { g, occ } = guide; if (!g || !state.model) return null;
     const pts = [], v = new THREE.Vector3();
@@ -1564,7 +1928,9 @@ function boot(THREE) {
     }
     return { stretch: k.map((x) => x / u - 1), outside: out / n, points: n, scale: k, at: c, size: hi.map((x, a) => x - lo[a]) };
   }
-  function dropGuide() { if (guide.mesh) { scene.remove(guide.mesh); guide.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); guide.mesh = null; } }
+  // Takes the shape guide out of the view and frees it.
+  function dropGuide() { if (guide.mesh) { scene.remove(guide.mesh); guide.mesh.traverse((o) => { if (o.geometry) { o.geometry.dispose(); } if (o.material) o.material.dispose(); }); guide.mesh = null; } }
+  // Draws the shape guide round the piece.
   function drawGuideMesh(r) {
     dropGuide(); const { g, occ } = guide; if (!g || !r || !state.model) return;
     const [nx, ny, nz] = g.dims, shell = [];
@@ -1576,9 +1942,12 @@ function boot(THREE) {
     shell.slice(0, 60000).forEach(([x, y, z], i) => { const kx = g.origin[0] + (x + 0.5) * g.cell, ky = g.origin[1] + (y + 0.5) * g.cell, kz = g.origin[2] + (z + 0.5) * g.cell; cells.setMatrixAt(i, m.makeTranslation(kx, kz, -ky)); });
     const bx = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(g.box[0], g.box[2], g.box[1])), new THREE.LineBasicMaterial({ color: 0xf5c242 }));
     bx.position.set(0, g.box[2] / 2, 0); grp.add(cells, bx);
+    // the guide stands where the piece stands, in the piece's own size (the guide's box drawn round the piece as
+    // measured)
     grp.scale.set(1 / r.scale[0], 1 / r.scale[2], 1 / r.scale[1]); grp.position.set(r.at[0], r.at[2], -r.at[1]);
     scene.add(grp); guide.mesh = grp;
   }
+  // The build machine's commands for a piece with a guide.
   function guideCmds(id) {
     const q = String(id || '<piece>').replace(/[^A-Za-z0-9_.-]/g, '-'), K = '"$AMAZING3D_KIT"', B = '"$AMAZING3D_PYTHON"';
     return [
@@ -1588,18 +1957,20 @@ function boot(THREE) {
       '# a drawing made a solid', B + ' ' + K + '/tools/svg3d.py -- drawing.svg drawing.glb --width 0.5 --depth 0.03',
     ].join('\n');
   }
+  // Writes the shape guide's report and buttons.
   function drawGuide() {
     const boxEl = $('insp-guide-box'), acts = $('insp-guide-acts'), say = $('insp-guide-say'), cmd = $('insp-guide-cmd'); if (!boxEl) return;
     const it = state.open && state.open.it;
     if (!state.model || !it || it.format === 'held') { boxEl.hidden = true; return; }
     boxEl.hidden = false; acts.textContent = '';
     const lab = h('label', null, 'Open a guide file'); lab.className = 'a3d-file-btn'; const inp = h('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.id = 'guide-file'; inp.hidden = true; lab.appendChild(inp); acts.appendChild(lab);
-    inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (!f) return; if (f.size > 4e6) { say.textContent = 'That file is too big to be a guide.'; return; } f.text().then((t) => openGuide(t), () => { say.textContent = 'Could not read that file.'; }); });
+    inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (!f) { return; } if (f.size > 4e6) { say.textContent = 'That file is too big to be a guide.'; return; } f.text().then((t) => openGuide(t), () => { say.textContent = 'Could not read that file.'; }); });
     if (guide.g) { const b = h('button', null, 'Hide the guide'); b.type = 'button'; b.id = 'guide-off'; b.addEventListener('click', () => { guide.g = null; guide.occ = null; guide.report = null; dropGuide(); drawGuide(); draw(); }); acts.appendChild(b); }
     const r = guide.report;
     say.textContent = r ? 'Against the guide: ' + (100 * r.outside).toFixed(1) + '% of points outside; stretch ' + r.stretch.map((x, a) => 'xyz'[a] + ' ' + (x >= 0 ? '+' : '') + Math.round(100 * x) + '%').join(', ') + (Math.max(...r.stretch.map(Math.abs)) > 0.25 ? '. Over 25%: the wrong shape for this figure.' : r.outside > 0 ? '. The kit pulls the points outside back in (fit).' : '. It fits.') : 'Open a guide the Rig Kit made to see it over this piece and measure the piece against it.';
     cmd.textContent = guideCmds(it.id);
   }
+  // Reads a guide file and measures the piece against it.
   function openGuide(text) {
     try { const r0 = readGuide(text); guide.g = r0.g; guide.occ = r0.occ; guide.report = measureGuide(); drawGuideMesh(guide.report); }
     catch (err) { guide.g = null; guide.occ = null; guide.report = null; dropGuide(); $('insp-guide-say').textContent = 'Not opened: ' + (err && err.message ? err.message : 'bad file') + '.'; drawGuide(); $('insp-guide-say').textContent = 'Not opened: ' + (err && err.message ? err.message : 'bad file') + '.'; return; }
@@ -1607,7 +1978,9 @@ function boot(THREE) {
   }
   stage.guide = { open: (text) => openGuide(text), report: () => guide.report, shown: () => !!guide.mesh };
 
+  // ---- a rig kit body: sliders, a face, a skin tone and the height, applied as they move (no AI, no server) ----
   function setBody() { if (state.body && state.model) { applyBody(THREE, state.model, state.body.c, state.body.v); draw(); rulesSoon(); } }
+  // Draws the sliders of a base body.
   function drawBody() {
     const box = $('body-box');
     if (!state.body) { box.hidden = true; return; }
@@ -1651,7 +2024,9 @@ function boot(THREE) {
     save(new TextEncoder().encode(JSON.stringify(preset, null, 2) + '\n'), state.open.it.id + '-settings.json', 'application/json');
   });
 
+  // ---- shadows: on by default, a switch in the view's bar ----
   function shadowsOn() { return $('btn-shadow').getAttribute('aria-pressed') === 'true'; }
+  // Turns the cast shadows on or off.
   function setShadows(on) {
     $('btn-shadow').setAttribute('aria-pressed', String(on));
     sun.castShadow = on; catcher.visible = on && !!catcher.parent;
@@ -1661,14 +2036,17 @@ function boot(THREE) {
   }
   $('btn-shadow').addEventListener('click', () => setShadows(!shadowsOn()));
 
+  // ---- the Rig Kit's rules on a rigged piece: what its pose breaks, by the kit's own lesson ids, and Fix pose ----
   let rulesTimer = 0;
+  // Draws the rule checks shortly, once for a run of changes.
   function rulesSoon() { clearTimeout(rulesTimer); rulesTimer = setTimeout(drawRules, 150); }
+  // Draws what the kit's body rules say of this frame.
   function drawRules() {
     const box = $('rules-box');
     let rigged = false;
     if (state.model) state.model.traverse((o) => { if (o.isSkinnedMesh) rigged = true; });
     if (!rigged) { box.hidden = true; canvas.dataset.rules = ''; return; }
-    let broken = [];
+    let broken;
     try { broken = kit.checkPose(state.model); } catch (err) { broken = [{ rule: '', bones: [], detail: 'the rules could not run: ' + (err && err.message ? err.message : err) }]; }
     const list = $('rules-list'); list.textContent = '';
     for (const f of broken) {
@@ -1684,16 +2062,21 @@ function boot(THREE) {
     canvas.dataset.rules = broken.map((f) => f.rule).join(',') || 'ok';
     box.hidden = false;
   }
-  $('rules-fix').addEventListener('click', () => { if (!state.model) return; kit.fixPose(state.model); draw(); drawRules(); });
+  $('rules-fix').addEventListener('click', () => { if (!state.model) { return; } kit.fixPose(state.model); draw(); drawRules(); });
 
+  // ---- physics: the piece's own (studio/physics.js, our code): mass, collider, bounce, friction; Drop tries them
+  // ----
   let phys = null, drop = null;
+  // Works out the open piece's collider, mass and bounce.
   function setPhysics(it) {
+    // one box for the piece (a skinned body's box walks every vertex): its size and its floor, kept
     const kept = state.box && state.box.model === state.model && state.box.at.equals(state.model.position);
     const bx = kept ? state.box.box.clone() : new THREE.Box3().setFromObject(state.model), size = bx.getSize(new THREE.Vector3());
     const p = it.physics && !checkPhysics(it.physics).length ? JSON.parse(JSON.stringify(it.physics)) : physicsFor(sways(it) ? 'plants' : it.category, size);
     phys = { it, p, size, landed: false, shape: null, home: state.model.position.clone(), box: bx, floor: bx.min.y };
     drawPhysics(); report();
   }
+  /** The collider drawn as a gold wire round the piece, when Show collider is on. */
   function drawCollider() {
     if (!phys) return;
     if (phys.shape) { scene.remove(phys.shape); phys.shape.geometry.dispose(); phys.shape.material.dispose(); phys.shape = null; }
@@ -1706,12 +2089,14 @@ function boot(THREE) {
     scene.add(phys.shape);
     draw();
   }
+  // Puts the collider's outline on the piece.
   function placeCollider() {
     if (!phys || !phys.shape || !state.model) return;
     const d = state.model.position.clone().sub(phys.home), box = phys.box.clone().translate(d), c = box.getCenter(new THREE.Vector3());
     const e = phys.p.collider.shape === 'box' ? phys.p.collider.half[1] : phys.p.collider.shape === 'capsule' ? phys.p.collider.height / 2 : phys.p.collider.radius;
     phys.shape.position.set(c.x, box.min.y + e, c.z);
   }
+  // Writes the physics panel for the open piece.
   function drawPhysics() {
     const box = $('phys-box');
     if (!phys) { box.hidden = true; return; }
@@ -1723,6 +2108,7 @@ function boot(THREE) {
     box.hidden = false;
     drawCollider();
   }
+  /** Drop: the piece falls from a height onto its own floor and bounces and settles by its physics, then stays put. */
   function startDrop() {
     if (!phys || !state.model) return;
     endDrop();
@@ -1737,6 +2123,7 @@ function boot(THREE) {
     fall(0, 0);
     loop(); report();
   }
+  // Steps the drop and moves the piece with it.
   function fall(dt, now) {
     if (!drop) return;
     drop.steps += drop.world.step(dt); drop.last = now;
@@ -1745,46 +2132,54 @@ function boot(THREE) {
     placeCollider();
     if (drop.steps > 0 && drop.world.resting()) { phys.landed = true; endDrop(); loop(); report(); }
   }
+  // Ends the drop where it is.
   function endDrop() { drop = null; }
   $('phys-drop').addEventListener('click', startDrop);
   $('phys-show').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')); drawCollider(); });
-  $('phys-mass').addEventListener('change', (e) => { const m = Number(e.target.value); if (phys && m > 0 && m < 1e9) phys.p.mass = m; else if (phys) e.target.value = String(phys.p.mass); report(); });
-  $('phys-shape').addEventListener('change', (e) => { if (!phys) return; const mass = phys.p.mass; phys.p = Object.assign(physicsFor(sways(phys.it) ? 'plants' : phys.it.category, phys.size, e.target.value), { mass, bounce: phys.p.bounce, friction: phys.p.friction }); drawCollider(); report(); });
-  for (const k of ['bounce', 'friction']) $('phys-' + k).addEventListener('input', (e) => { if (!phys) return; phys.p[k] = Number(e.target.value); $('phys-' + k + '-out').textContent = phys.p[k].toFixed(2); });
-  $('phys-reset').addEventListener('click', () => { if (!phys) return; endDrop(); if (state.model) state.model.position.copy(phys.home); phys.landed = false; setPhysics(phys.it); loop(); draw(); });
+  $('phys-mass').addEventListener('change', (e) => { const m = Number(e.target.value); if (phys && m > 0 && m < 1e9) { phys.p.mass = m; } else if (phys) { e.target.value = String(phys.p.mass); } report(); });
+  $('phys-shape').addEventListener('change', (e) => { if (!phys) { return; } const mass = phys.p.mass; phys.p = Object.assign(physicsFor(sways(phys.it) ? 'plants' : phys.it.category, phys.size, e.target.value), { mass, bounce: phys.p.bounce, friction: phys.p.friction }); drawCollider(); report(); });
+  for (const k of ['bounce', 'friction']) $('phys-' + k).addEventListener('input', (e) => { if (!phys) { return; } phys.p[k] = Number(e.target.value); $('phys-' + k + '-out').textContent = phys.p[k].toFixed(2); });
+  $('phys-reset').addEventListener('click', () => { if (!phys) { return; } endDrop(); if (state.model) { state.model.position.copy(phys.home); } phys.landed = false; setPhysics(phys.it); loop(); draw(); });
   $('phys-save').addEventListener('click', () => {
     if (!phys) return;
     save(new TextEncoder().encode(JSON.stringify({ piece: phys.it.id, saved: new Date().toISOString(), physics: phys.p }, null, 2) + '\n'), phys.it.id + '-physics.json', 'application/json');
   });
   { const sel = $('phys-shape'); for (const k of COLLIDERS) { const o = h('option', null, k[0].toUpperCase() + k.slice(1)); o.value = k; sel.appendChild(o); } }
 
+  // ---- the bin: Delete puts one of our pieces in it, Restore takes it out for 30 days (server/amazing3d-bin.js) ----
+  // The admin's usual call: a POST with the site's CSRF header and the bearer, the bearer fetched once and refreshed on
+  // a 401.
   let token = null;
+  // Asks for a fresh session token.
   function refresh() {
     return oneRefreshAtATime(() => fetch('/api/admin/amazing3d/bin/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Harness-Console': '1' }, body: '{}' })
       .then((r) => r.json().catch(() => ({})))).then((d) => { token = (d && d.accessToken) || null; return token; }).catch(() => null);
   }
+  // Sends one admin request, with a fresh token when the old one ran out.
   async function api(route, body, again) {
     if (!token && !again) await refresh();
     const headers = { 'Content-Type': 'application/json', 'X-Harness-Console': '1' };
     if (token) headers.Authorization = 'Bearer ' + token;
     const res = await fetch('/api/admin/amazing3d/bin' + route, { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body || {}) });
-    let data = {};
-    try { data = await res.json(); } catch (err) { data = {}; }
+    let data;
+    try { data = await res.json(); } catch { data = {}; }
     if (res.status === 401 && !again && (await refresh())) return api(route, body, true);
     return { status: res.status, ok: res.ok, data };
   }
+  // Reads which pieces are in the bin.
   async function loadBin() {
     try {
       const r = await api('', {});
       if (!r.ok || !Array.isArray(r.data.bin)) { state.bin = null; return; }
       state.bin = new Map(r.data.bin.map((x) => [x.id, x]));
-    } catch (err) { state.bin = null; }
+    } catch { state.bin = null; }
     const btn = document.querySelector('[data-shelf="bin"]');
     btn.hidden = !state.bin;
     $('n-bin').textContent = state.bin ? String(state.lib.items.filter((it) => binned(it.id)).length) : '';
     $('n-ours').textContent = String(state.lib.items.filter((it) => !binned(it.id)).length);
     if (state.open) drawBinActs(state.open.it);
   }
+  // Shows Delete or Restore for the open piece, as the bin says.
   function drawBinActs(it) {
     const box = $('bin-acts'), del = $('btn-delete'), back = $('btn-restore'), note = $('bin-note');
     const ours = !it.free && state.bin;
@@ -1794,6 +2189,7 @@ function boot(THREE) {
     del.hidden = !!row; back.hidden = !row || row.emptied;
     note.textContent = row ? (row.emptied ? 'Emptied: over ' + 30 + ' days in the bin. Its files go at the next clean-up.' : 'In the bin. ' + row.left + (row.left === 1 ? ' day' : ' days') + ' left to restore it.') : '';
   }
+  // Moves the open piece into the bin or out of it.
   async function binDo(route, it) {
     const b = route === '/delete' ? $('btn-delete') : $('btn-restore');
     b.disabled = true;
@@ -1803,20 +2199,24 @@ function boot(THREE) {
       await loadBin();
       drawCats(); drawList();
       status(route === '/delete' ? it.name + ' is in the bin. Restore it from the Bin within 30 days.' : it.name + ' is back in the library.', 'busy');
-    } catch (err) {
+    } catch {
       status('The server could not be reached.', 'bad');
     } finally { b.disabled = false; }
   }
   $('btn-delete').addEventListener('click', () => {
     const it = state.open && state.open.it;
     if (!it || it.free) return;
-    if (window.confirm('Put ' + it.name + ' in the bin? You can restore it for 30 days.')) binDo('/delete', it);
+    if (window.confirm('Put ' + it.name + ' in the bin? You can restore it for 30 days.')) void binDo('/delete', it);
   });
-  $('btn-restore').addEventListener('click', () => { const it = state.open && state.open.it; if (it && !it.free) binDo('/restore', it); });
+  $('btn-restore').addEventListener('click', () => { const it = state.open && state.open.it; if (it && !it.free) void binDo('/restore', it); });
 
+  // ---- the inspector ----
+  // Adds one fact to a list: its name and its value.
   function row(dl, k, v) { const d = h('div', 'a3d-fact'); d.appendChild(h('dt', null, k)); d.appendChild(h('dd', null, v)); dl.appendChild(d); }
+  // Fills the inspector for the open piece.
   function drawInspector(it, m, failed) {
     $('insp-name').textContent = it.name;
+    // the open piece, for the Rework request button (amazing3d-queue.js)
     $('inspector').dataset.piece = it.id; $('inspector').dataset.category = it.category || ''; $('inspector').dataset.name = it.name;
     $('insp-dl-box').hidden = true;
     drawBinActs(it);
@@ -1857,16 +2257,20 @@ function boot(THREE) {
       $('insp-files').className = 'a3d-files';
       $('insp-files').textContent = it.files.join(', ');
     }
-    drawGate(it);
+    void drawGate(it);
     $('inspector').hidden = false; $('insp-empty').hidden = true;
   }
+  /**
+   * The library gate for the open piece: its art audit read beside its model (kit S247), shown green or with what is
+   * open.
+   */
   async function drawGate(it) {
     const box = $('insp-gate'), line = $('gate-line'), open = $('gate-open');
     open.textContent = ''; box.dataset.ok = '';
     if (it.free) { box.hidden = true; return; }
     box.hidden = false;
     let audit = null;
-    if (it.audit) { try { const r = await fetch(it.base + it.audit, { credentials: 'same-origin' }); audit = r.ok ? await r.json() : null; } catch (e) { audit = null; } }
+    if (it.audit) { try { const r = await fetch(it.base + it.audit, { credentials: 'same-origin' }); audit = r.ok ? await r.json() : null; } catch { audit = null; } }
     if (!state.open || state.open.it !== it) return;
     const g = libraryGate(it, audit, null);
     box.dataset.ok = String(g.ok);
@@ -1877,20 +2281,22 @@ function boot(THREE) {
     for (const f of g.fails.concat(g.open.map((o) => 'Open: ' + o)).slice(0, 30)) open.appendChild(h('li', null, f));
   }
 
+  // ---- controls ----
   document.querySelectorAll('[data-shelf]').forEach((b) => b.addEventListener('click', () => setShelf(b.dataset.shelf)));
+  // the rules for what is being built (kit rulesFor): every kind and every part or system the kit's rules name
   for (const [id, list, all] of [['rules-kind', KINDS.filter((k) => k !== 'any'), 'Anything'], ['rules-topic', TOPICS, 'Every part']]) {
     const sel = $(id); sel.appendChild(new Option(all, 'all'));
     for (const k of list) sel.appendChild(new Option(k, k));
-    sel.addEventListener('change', () => { if (id === 'rules-kind') state.rkind = sel.value; else state.rtopic = sel.value; if (state.cat === 'checklist') state.cat = 'all'; drawCats(); drawList(); });
+    sel.addEventListener('change', () => { if (id === 'rules-kind') { state.rkind = sel.value; } else { state.rtopic = sel.value; } if (state.cat === 'checklist') { state.cat = 'all'; } drawCats(); drawList(); });
   }
   $('gate-rules').addEventListener('click', () => {
     const it = state.open && state.open.it; if (!it) return;
-    setShelf('rules'); state.rkind = buildKind(it); if (state.rkind === 'any') state.rkind = 'all'; state.rtopic = 'all'; state.cat = 'all';
+    setShelf('rules'); state.rkind = buildKind(it); if (state.rkind === 'any') { state.rkind = 'all'; } state.rtopic = 'all'; state.cat = 'all';
     $('rules-kind').value = state.rkind; $('rules-topic').value = 'all'; drawCats(); drawList();
   });
   $('find').addEventListener('input', (e) => { state.q = e.target.value; drawList(); });
   $('btn-fit').addEventListener('click', fit);
-  $('btn-grid').addEventListener('click', (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); if (grid) grid.visible = on; draw(); });
+  $('btn-grid').addEventListener('click', (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); if (grid) { grid.visible = on; } draw(); });
   $('btn-wire').addEventListener('click', () => wire(!state.wire));
   $('btn-spin').addEventListener('click', () => spin(!state.spin));
   document.querySelectorAll('[data-light]').forEach((b) => b.addEventListener('click', () => setLight(b.dataset.light)));
@@ -1898,6 +2304,8 @@ function boot(THREE) {
   $('n-rules').textContent = String(RULES.length);
   if (surfaces) $('n-surfaces').textContent = String(surfaces.entries('').length);
   $('rules-src').textContent = kitLine() + '.';
+  // the zoom and move buttons on the view (the rig viewer 2.0's): a step toward or away from the target, a tenth of
+  // the distance sideways or up, and Reset as Fit
   const navStep = (how) => {
     if (!controls) return;
     if (lands && lands.navStep(how)) return;
@@ -1928,12 +2336,17 @@ function boot(THREE) {
   setLight('day');
   setWeather(wxRead());
 
+  // ---- the way in: the studio's own view, moved onto the entry screen, turns each piece and
+  //      two ready lands in turn; Enter or a door puts it back and opens the studio there. Only one view, one renderer
+  //      ----
   const ENTRY = { on: false, timer: 0, list: [], home: null, n: 0 };
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The pieces the entry screen may show.
   function galleryList() {
     return state.lib.items.filter((it) => !binned(it.id) && it.format !== 'held').map((it) => ({ it }))
       .concat(['pond', 'hills'].filter((n) => lands && LAND_PRESETS[n]).map((n) => ({ land: n })));
   }
+  // Shows the next piece on the entry screen.
   async function slide(k) {
     if (!ENTRY.on || !ENTRY.list.length) return;
     const n = ++ENTRY.n, s = ENTRY.list[k % ENTRY.list.length];
@@ -1950,9 +2363,16 @@ function boot(THREE) {
     canvas.dataset.slide = String(k);
     ENTRY.timer = setTimeout(() => slide(k + 1), reduceMotion ? 9000 : 7000);
   }
+  // iPhone and iPad Safari (and any touch screen, and Safari on a Mac) never move the 3D canvas: WebKit stops showing a
+  // WebGL canvas that is moved to another parent, so the opening screen and then the studio's view stayed empty there
+  // (PZ-89). On those the
+  // opening screen keeps its doors and Enter, without the turning gallery.
   const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+  // PZ-91: every iPhone and iPad browser (Chrome on iOS too, "CriOS") is WebKit, and WebKit blanks a WebGL canvas
+  // that is moved to another parent, so on WebKit and on touch devices the 3D canvas never leaves the view.
   const WEBKIT = /iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR|Android/.test(ua));
   const KEEP_CANVAS = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || WEBKIT;
+  // Opens the entry screen with its turning gallery.
   function showEntry() {
     if (state.move) stopMove(true);
     if (lands && lands.walking && lands.walking()) lands.close();
@@ -1968,36 +2388,43 @@ function boot(THREE) {
     for (const k of Object.keys(DOORS)) $('door-n-' + k).textContent = k === 'lands' ? Object.keys(LAND_PRESETS).length + ' ready lands' : filterItems(items, '', k).length + ' in the library';
     if (KEEP_CANVAS) return;
     canvas.dataset.entry = 'on';
-    size(); slide(0);
+    size(); void slide(0);
   }
+  // Leaves the entry screen for the studio, at one door's shelf.
   function enter(door) {
     ENTRY.on = false; ENTRY.n++; clearTimeout(ENTRY.timer); spin(false); canvas.classList.remove('fading');
     if (ENTRY.home && canvas.parentNode !== ENTRY.home.parent) ENTRY.home.parent.insertBefore(canvas, ENTRY.home.next);
     $('entry').hidden = true; $('a3d').hidden = false; canvas.dataset.entry = '';
     window.scrollTo(0, 0); size();
-    if (door === 'lands') { setShelf('lands'); openLand(Object.keys(LAND_PRESETS)[0]); return; }
+    if (door === 'lands') { setShelf('lands'); void openLand(Object.keys(LAND_PRESETS)[0]); return; }
     setShelf('ours'); state.cat = door && DOORS[door] ? door : 'all'; drawCats(); drawList();
     const first = filterItems(shown(), '', state.cat)[0];
-    if (first) openItem(first); else { release(); draw(); $('inspector').hidden = true; $('insp-empty').hidden = false; }
+    if (first) void openItem(first); else { release(); draw(); $('inspector').hidden = true; $('insp-empty').hidden = false; }
   }
   $('entry-go').addEventListener('click', () => enter());
+  // The request queue (amazing3d-queue.js, a module of its own) asks for a piece by its queue ref or
+  // name: found in our library, it opens in the view, so a base is approved looking at it (PZ-87). Plain events,
+  // answered at once.
   function pieceFor(d) {
     if (!state.lib || !d) return null;
     const ref = String(d.ref || '').toLowerCase(), name = String(d.name || '').trim().toLowerCase(), items = state.lib.items;
     return items.find((it) => it.id === ref) || items.find((it) => ref && it.id.endsWith('-' + ref)) || items.find((it) => name && String(it.name).toLowerCase() === name) || null;
   }
+  // Answers another workspace that asks for a piece by name.
   function answerPiece(e, open) {
     const d = e.detail; if (!d || typeof d !== 'object') return;
     const it = pieceFor(d);
     d.ready = !!state.lib; d.piece = it ? { id: it.id, name: it.name } : null;
-    if (open && it && !ENTRY.on) { if (state.shelf !== 'ours') setShelf('ours'); openItem(it); }
+    if (open && it && !ENTRY.on) { if (state.shelf !== 'ours') { setShelf('ours'); } void openItem(it); }
   }
   document.addEventListener('a3d:find-piece', (e) => answerPiece(e, false));
+  // the right sidebar ends where the view ends and scrolls inside (amazing3d.css, --a3d-view-h)
   const viewCol = document.querySelector('.a3d-view'), inspCol = document.querySelector('.a3d-insp');
   if (viewCol && inspCol && typeof ResizeObserver === 'function') new ResizeObserver(() => { const hgt = Math.round(viewCol.getBoundingClientRect().height); if (hgt > 0) inspCol.style.setProperty('--a3d-view-h', hgt + 'px'); }).observe(viewCol);
   document.addEventListener('a3d:open-piece', (e) => answerPiece(e, true));
   document.querySelectorAll('[data-door]').forEach((b) => b.addEventListener('click', () => enter(b.dataset.door)));
   $('btn-home').addEventListener('click', () => showEntry());
+  // the Admin guide (the generic Gemini character sheet prompt kept here, with copy buttons)
   $('btn-guide').addEventListener('click', () => { $('guide-copied').textContent = ''; $('a3d-guide').showModal(); });
   document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     const text = $(b.dataset.copy).textContent, said = $('guide-copied');
@@ -2005,12 +2432,14 @@ function boot(THREE) {
       .then(() => { said.textContent = 'Copied.'; }, () => { said.textContent = 'Select the prompt and copy it by hand.'; });
   }));
 
+  /** The free shelf's catalogue; if it cannot be read, the shelf says so and our library works on. */
   function loadShelf() {
+    // the page's links sit in an inert <template>, so they are read from its content
     const tpl = document.getElementById('a3d-files');
     const a = tpl && tpl.content ? tpl.content.querySelector('a[data-file="shelf"]') : null;
     const btn = document.querySelector('[data-shelf="free"]');
     fetch(a ? a.getAttribute('href') : '/amazing3d/polyhaven.json', { credentials: 'same-origin' })
-      .then((res) => { if (!res.ok) throw new Error('answered ' + res.status); return res.json(); })
+      .then((res) => { if (!res.ok) { throw new Error('answered ' + res.status); } return res.json(); })
       .then((cat) => {
         if (!cat || cat.version !== 1 || !Array.isArray(cat.items)) throw new Error('not a catalogue');
         state.free = cat;
@@ -2019,6 +2448,8 @@ function boot(THREE) {
       .catch(() => { state.free = null; btn.disabled = true; $('n-free').textContent = 'not read'; });
   }
 
+  // ---- the library: the page links its file in an inert template, so it is stamped and gated like the page (SC-63)
+  // ----
   const filesTpl = document.getElementById('a3d-files');
   const link = filesTpl && filesTpl.content ? filesTpl.content.querySelector('a[data-file="library"]') : null;
   fetch(link ? link.getAttribute('href') : '/amazing3d/library.json', { credentials: 'same-origin' })
@@ -2038,7 +2469,7 @@ function boot(THREE) {
       $('n-ours').textContent = String(lib.items.length);
       drawCats(); drawList(); size();
       loadShelf();
-      loadBin().then(() => { drawCats(); drawList(); showEntry(); });
+      void loadBin().then(() => { drawCats(); drawList(); showEntry(); });
     })
     .catch((err) => lock('The library could not be read', (err && err.message ? err.message : 'Unknown error') + '. Nothing is shown rather than an empty library.'));
 }

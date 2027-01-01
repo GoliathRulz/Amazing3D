@@ -23,7 +23,7 @@
 .avl__try { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--avl-accent, #F5C242); background: var(--avl-field, #120E1E); }
 .avl__try-label { margin: 0 0 4px; font-weight: bold; color: var(--avl-accent, #F5C242); }
 .avl__try-list { margin: 0; padding: 0 0 0 20px; line-height: 1.4; }
-/* "Powered by Avalon" (the owner, 2026-12-09): at the foot of every box, quiet but readable, the logo beside it */
+/* "Powered by Avalon": at the foot of every box, quiet but readable, the logo beside it */
 .avl__badge { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 12px 0 0; color: var(--avl-soft, #CFC3A8); }
 .avl__logo { width: 28px; height: 28px; flex: 0 0 auto; }
 .avl__name { color: var(--avl-accent, #F5C242); letter-spacing: 0.04em; }

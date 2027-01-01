@@ -1,10 +1,63 @@
 // harness/amazing3d/studio/surfaces-core.js - GENERATED: the walking surfaces library: paths, wear and their materials.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/surfaces-core.js - THE WALKING SURFACES (`SotcSurfaces`): real ground for every three.js scene, flat or VR.
+ *
+ * Why: walking on leaves should look and sound like walking on leaves, and stone should show its own texture instead of
+ * a flat painted sheet. Mixed squares get a real transition, a place looks lived in, and soft ground holds tracks that
+ * slowly fade. The rule: STUDIO-GUIDE.md "Walking
+ * surfaces".
+ *
+ * THREE KINDS OF ASSET, one library (Amazing3D's Surfaces shelf shows them all):
+ *   SURFACES     one material each: a CC0 Poly Haven scan at its real size (amazing3d/surfaces/<id>/, made by
+ *                tools/surface-fetch.py), how rough it is, how strongly its relief shows, how high it stands at an
+ *                edge, how soft it is (tracks), what lies on it (scatter), what it kicks up and how it sounds
+ *                underfoot. A laid surface (carpet, tile, boards, furrows) keeps its grid: never turned to hide
+ *                repeats, and its seams stay crisp.
+ *   TRANSITIONS  a ready-made edge between two surfaces: which one rides on top, how wide and how wandering the seam
+ *                is, and what spills across it. A pair with none falls back to the height blend, so no seam is ever
+ *                hard.
+ *   PATCHES      a small irregular area dropped onto a surface to break it up (a scuff, a moss clump, a puddle, a leaf
+ *                drift), with where it belongs (shade, low ground, under trees, along paths, by doors).
+ *
+ * PURE (Node runs them in tools/verify-surfaces.mjs, `npm run check:surfaces`):
+ *   SURFACES, TRANSITIONS, PATCHES, PIECES, FEET, TIERS, VERSION
+ *   tierFor({ phone, xr }) -> 'pc' | 'phone' | 'quest'; governor(tier) -> { frame(dt) -> a lower tier or null }
+ *   transitionFor(a, b) -> { top, under, width, wander, spill } (a hand-made piece, or the height-blend fallback)
+ *   heightBlend(weights, heights, depth) -> weights after the higher surface wins at the seam
+ *   gridWeights({ kinds, res, edge, square }) -> a board's ground from its squares, mixed squares blended by their
+ *                neighbours (Field and Rush): { ids, w, width, height }; weightsTexture(THREE, plan) -> its texture
+ *   wearPlan({ size, res, base, places, links, seed, patchiness, shade(x, z), low(x, z), trees }) -> the lived-in
+ *     ground: { ids (up to 4 surfaces), w (Uint8Array res*res*4), paths, patches }
+ *   scatterPlan(plan, { tier, seed, size }) -> { <piece>: Float32Array [x, z, scale, turn] }
+ *   footstep(surfaceId, foot, kg) -> { family, gain, pitch, kick, print }
+ *   problems() -> every rule a library entry breaks (the check's list)
+ *
+ * THREE (passed in: the one vendored copy, STUDIO-GUIDE.md):
+ *   loadSet(THREE, ids, { base, tier }) -> Promise<{ <id>: { map, normal, mask } }>
+ *   material(THREE, { ids, textures, weights, tier, size, metresPerUnit, prints }) -> MeshStandardMaterial
+ *   scatter(THREE, plan, { tier, metresPerUnit, heightAt }) -> { group, dispose }
+ *   surfaceMaterial(THREE, id, o) -> material() for one surface, its pictures loading as it draws (o.base, o.tier)
+ *   tracks(THREE, { size, tier }) -> { texture, step(x, z, heading, foot, surfaceId), tick(seconds), dispose }
+ *   footsteps(audioContext) -> { play(surfaceId, foot, kg, pan) } (our own synthesised sound, no audio files)
+ *
+ * Looks and sound only, drawn on the player's own device: it never reads or writes a save, a purse or a rule, and the
+ * squares a game's troops walk stay exactly the game's own.
+ * Flow: a plan says which surface lies where; loadSet() brings the pictures; material() draws them; footstep() says how
+ * a step sounds.
+ * Works with: amazing3d/surfaces/ (the pictures), studio/land-core.js and every game that draws its ground.
+ */
 (function (global) {
   'use strict';
 
+  // The library's version: a new surface or tool is a new minor one.
   const VERSION = '1.3.0';
 
+  // ---- the library: surfaces ----------------------------------------------------------------------------------------
+  // id: { name, src (Poly Haven asset), metres (one copy covers), rough [lo, hi] (the scan's roughness map stretched
+  // into this range: dry ground stays matte, nothing glassy), relief (normal strength), stand (how high it stands at an
+  // edge, 0..1: stone over dirt, grass over road), soft (0..1, how deep a print goes), fade (seconds a print lasts),
+  // scatter [[piece, per m2]], kick (what a step throws up), sound (the footstep family), outdoor }
   const SURFACES = {
     'leaf-litter': { name: 'Leaf litter', src: 'forest_leaves_02', metres: 3.0, rough: [0.78, 0.96], relief: 1.6, stand: 0.62, soft: 0.45, fade: 20, scatter: [['leaf', 9], ['twig', 0.8], ['acorn', 0.3]], kick: 'leaf', sound: 'leaves', outdoor: true },
     'needle-litter': { name: 'Pine needles', src: 'forest_leaves_04', metres: 1.5, rough: [0.8, 0.96], relief: 1.4, stand: 0.55, soft: 0.4, fade: 20, scatter: [['needle', 14], ['cone', 0.25], ['twig', 0.6]], kick: 'leaf', sound: 'leaves', outdoor: true },
@@ -23,6 +76,8 @@
     snow: { name: 'Snow', src: 'snow_01', metres: 2.0, rough: [0.6, 0.85], relief: 1.0, stand: 0.6, soft: 0.9, fade: 45, scatter: [], kick: 'spray', sound: 'snow', outdoor: true },
     planks: { name: 'Weathered planks', src: 'old_planks_02', laid: true, metres: 2.0, rough: [0.7, 0.9], relief: 1.0, stand: 0.75, soft: 0, fade: 5, scatter: [['straw', 0.3]], kick: null, sound: 'wood', outdoor: true },
     floorboards: { name: 'Floorboards', src: 'old_wooden_floor_01', laid: true, metres: 2.0, rough: [0.55, 0.85], relief: 0.9, stand: 0.75, soft: 0, fade: 5, scatter: [], kick: null, sound: 'wood', outdoor: false },
+    // ---- added for the games. A carpet is a real pile scan with our own pattern woven into its colour
+    // (tools/surface-patterns.py), tiled 2 by 2 so the pattern repeats at its own size.
     'casino-carpet': { name: 'Casino carpet', src: 'dirty_carpet', pattern: 'casino', laid: true, metres: 0.8, tint: [0.7, 0.64, 0.62], rough: [0.88, 0.99], relief: 1.6, stand: 0.4, soft: 0.2, fade: 6, scatter: [], kick: null, sound: 'carpet', outdoor: false },
     'lounge-carpet': { name: 'Lounge carpet', src: 'dirty_carpet', pattern: 'lounge', laid: true, metres: 0.8, tint: [0.7, 0.64, 0.62], rough: [0.88, 0.99], relief: 1.6, stand: 0.4, soft: 0.2, fade: 6, scatter: [], kick: null, sound: 'carpet', outdoor: false },
     marble: { name: 'Honed marble', src: 'marble_01', laid: true, metres: 1.5, rough: [0.4, 0.62], relief: 0.7, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'stone', outdoor: false },
@@ -36,6 +91,8 @@
     'river-pebbles': { name: 'River pebbles', src: 'dry_river_pebbles', metres: 2.0, rough: [0.55, 0.9], relief: 1.5, stand: 0.6, soft: 0.1, fade: 8, scatter: [['pebble', 6], ['twig', 0.3]], kick: 'grit', sound: 'gravel', outdoor: true },
     'arena-sand': { name: 'Arena sand', src: 'gravelly_sand', metres: 2.48, rough: [0.85, 0.98], relief: 1.0, stand: 0.25, soft: 0.8, fade: 40, scatter: [['pebble', 0.8]], kick: 'dust', sound: 'sand', outdoor: true },
     'cracked-mud': { name: 'Cracked dry mud', src: 'mud_cracked_dry_03', metres: 1.5, rough: [0.82, 0.97], relief: 1.4, stand: 0.35, soft: 0.2, fade: 15, scatter: [['pebble', 0.6], ['twig', 0.3]], kick: 'dust', sound: 'dirt', outdoor: true },
+    // ---- what buildings are made of: walls, roofs, timber, metal and cloth, marked `wall` so studio/realism.js
+    // dresses models in them; a floor may use them too
     ashlar: { name: 'Cut stone wall', src: 'medieval_blocks_03', wall: true, laid: true, metres: 2.0, rough: [0.78, 0.95], relief: 1.5, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'stone', outdoor: false },
     'wall-plaster': { name: 'Weathered plaster wall', src: 'grey_plaster_03', wall: true, laid: true, metres: 1.0, rough: [0.82, 0.97], relief: 1.0, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'stone', outdoor: false },
     thatch: { name: 'Thatched roof', src: 'thatch_roof_angled', wall: true, laid: true, metres: 0.54, rough: [0.86, 0.98], relief: 1.6, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'dirt', outdoor: false },
@@ -47,8 +104,11 @@
     'forged-metal': { name: 'Forged metal', src: 'metal_plate_02', wall: true, laid: true, metres: 2.0, rough: [0.34, 0.72], relief: 0.9, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'stone', outdoor: false },
     hessian: { name: 'Hessian cloth', src: 'hessian_230', wall: true, laid: true, metres: 0.27, rough: [0.86, 0.99], relief: 1.0, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'carpet', outdoor: false },
     'hide-leather': { name: 'Worn hide', src: 'brown_leather', wall: true, laid: true, metres: 0.4, rough: [0.55, 0.85], relief: 1.2, stand: 0.8, soft: 0, fade: 5, scatter: [], kick: null, sound: 'carpet', outdoor: false },
+    // ---- end of SURFACES (tools/surface-fetch.py reads the lines above)
   };
 
+  // ---- the library: transition pieces -------------------------------------------------------------------------------
+  // 'a|b' (sorted): { top (rides over), width (m), wander (m the seam drifts), spill [[piece, how far in m]] }
   const TRANSITIONS = {
     'rutted-road|turf': { top: 'turf', width: 0.7, wander: 0.5, spill: [['tuft', 0.6], ['pebble', 0.4]] },
     'meadow|rutted-road': { top: 'meadow', width: 0.8, wander: 0.6, spill: [['tuft', 0.6], ['pebble', 0.5]] },
@@ -79,6 +139,9 @@
     'mossy-cobble|turf': { top: 'turf', width: 0.35, wander: 0.25, spill: [['tuft', 0.3]] },
   };
 
+  // ---- the library: patch pieces ------------------------------------------------------------------------------------
+  // id: { name, surface (what it lays down), size [lo, hi] m across, soft (edge, 0..1), where (what draws it), scatter
+  // }
   const PATCHES = {
     scuff: { name: 'Bare scuff', surface: 'packed-dirt', size: [0.6, 1.8], soft: 0.6, where: 'path', scatter: [['pebble', 1]] },
     'moss-clump': { name: 'Moss clump', surface: 'mossy-rock', size: [0.4, 1.4], soft: 0.7, where: 'shade', scatter: [] },
@@ -90,15 +153,18 @@
     'trodden-yard': { name: 'Trodden ground', surface: 'packed-dirt', size: [1.2, 2.6], soft: 0.7, where: 'door', scatter: [] },
   };
 
+  /** Scatter pieces: real size in metres (a leaf about 9 cm, a pebble 3 cm) and which tier still draws it. */
   const PIECES = {
     leaf: { size: 0.09, phone: true }, needle: { size: 0.05, phone: false }, twig: { size: 0.22, phone: true },
     acorn: { size: 0.025, phone: false }, cone: { size: 0.07, phone: true }, pebble: { size: 0.035, phone: true },
     tuft: { size: 0.16, phone: true }, straw: { size: 0.14, phone: false },
   };
 
+  /** What a character walks on: from its build (shoes in its outfit, else its species; the rig kit records it). */
   const FEET = ['shoe', 'bare', 'hoof', 'claw', 'slither', 'wheel'];
   const PRINT = { shoe: 'sole', bare: 'pad', hoof: 'crescent', claw: 'fork', slither: 'trail', wheel: 'tread' };
 
+  /** What each device draws. Scatter density and radius are starting values, measured and tuned on real devices. */
   const TIERS = {
     pc: { tex: 2048, lift: true, scatter: 1, radius: Infinity, prints: 160, printTex: 1024 },
     phone: { tex: 1024, lift: false, scatter: 0.33, radius: Infinity, prints: 48, printTex: 512 },
@@ -106,18 +172,27 @@
     lowest: { tex: 1024, lift: false, scatter: 0, radius: 0, prints: 24, printTex: 256 },
   };
 
+  // ---- pure helpers -------------------------------------------------------------------------------------------------
 
+  // A small seeded random generator, so a seed always gives the same ground.
   function seeded(seed) { let t = seed >>> 0; return () => { t = (t + 0x6D2B79F5) >>> 0; let x = t; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }; }
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  /** A soft value noise on the plane (pure, seeded), 0..1. */
   function noise2(seed) {
     const h = (i, j) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed, 2246822519); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
     return (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
       return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
   }
 
+  // The quality level for a device.
   function tierFor(o = {}) { return o.xr ? 'quest' : o.phone ? 'phone' : 'pc'; }
 
+  /**
+   * The safety net (so the ground never costs more than the device can draw): fed each frame's seconds, it answers the
+   * next tier down once the frame rate has stayed under the target (55 fps, 72 on Quest) for 3 seconds, and never steps
+   * back up mid-play. pc -> phone -> lowest; quest -> lowest. 'lowest' is phone with no scatter.
+   */
   function governor(tier, o = {}) {
     let now = tier, slow = 0;
     const target = o.target || (tier === 'quest' ? 72 : 55), hold = o.hold || 3;
@@ -132,13 +207,19 @@
     };
   }
 
+  // The edge piece for two surfaces, or the plain blend when there is none.
   function transitionFor(a, b) {
-    const key = [a, b].sort().join('|'), t = TRANSITIONS[key];
+    const key = [a, b].sort((a, b) => (a < b ? -1 : Number(a > b))).join('|'), t = TRANSITIONS[key];
     if (t) return { key, top: t.top, under: t.top === a ? b : a, width: t.width, wander: t.wander, spill: t.spill, made: true };
     const sa = (SURFACES[a] || {}).stand || 0, sb = (SURFACES[b] || {}).stand || 0;
     return { key, top: sa >= sb ? a : b, under: sa >= sb ? b : a, width: 0.5, wander: 0.4, spill: [], made: false };
   }
 
+  /**
+   * The height blend: at a seam the surface standing higher (its own height map plus how high its kind stands) wins, so
+   * cobbles poke through the dirt between them and grass overhangs the road. weights and heights are arrays of the same
+   * length (heights 0..1); depth is how soft the seam is (0.1 sharp .. 0.4 soft). Returns weights summing to 1.
+   */
   function heightBlend(weights, heights, depth = 0.2) {
     let top = -Infinity; const s = weights.map((w, i) => (w > 0 ? w + heights[i] : -Infinity));
     for (const v of s) if (v > top) top = v;
@@ -146,15 +227,27 @@
     return out.map((v) => v / sum);
   }
 
+  /** The distance from (x, z) to the segment a-b (pure). */
   function segDist(x, z, a, b) {
     const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz || 1, t = clamp(((x - a.x) * dx + (z - a.z) * dz) / L, 0, 1);
     return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
   }
 
+  /**
+   * The lived-in ground. A scene gives its size (metres a side, the middle at 0, 0), a grid resolution, its base
+   * surface, its key places [{ x, z, kind: 'den'|'water'|'door'|'clearing'|'rest', r }], optional links [[i, j]]
+   * between places (default: each place to its nearest two), and optional reads of shade, low ground and trees. It
+   * returns up to four surfaces and their weights on the grid (RGBA, 0..255), with the paths and patches it laid:
+   *   paths    worn dirt that wanders between places, its edges flattened, wider where it is used more
+   *   wear     trodden ground round doors, dens and resting spots
+   *   patches  moss in shade, mud in hollows, leaf drifts under trees, stony soil, scuffs along paths
+   * Same seed, same ground.
+   */
   function wearPlan(o) {
-    const size = o.size, res = clamp(o.res | 0 || 129, 17, 1025), seed = o.seed >>> 0 || 7, rnd = seeded(seed), n = noise2(seed);
+    const size = o.size, res = clamp(Math.imul(o.res, 1) || 129, 17, 1025), seed = o.seed >>> 0 || 7, rnd = seeded(seed), n = noise2(seed);
     const base = o.base || 'leaf-litter', pathId = o.path || 'packed-dirt', places = o.places || [];
     const amount = { none: 0, light: 0.5, some: 1, lots: 1.8 }[o.patchiness || 'some'];
+    // the paths: each place joined to its nearest two (or the links given), each link a gently wandering line
     let links = o.links;
     if (!links) {
       const seen = new Set(); links = [];
@@ -172,6 +265,7 @@
       }
       return { from: i, to: j, width: 0.6 + 0.35 * rnd(), points: pts };
     });
+    // the patches, placed where they belong
     const patches = [], tries = Math.round(size * size / 30 * amount), pick = Object.keys(PATCHES);
     for (let t = 0; t < tries; t++) {
       const x = (rnd() - 0.5) * size, z = (rnd() - 0.5) * size, id = pick[Math.floor(rnd() * pick.length)], P = PATCHES[id];
@@ -184,12 +278,14 @@
       if (fits) patches.push({ id, x, z, r: (P.size[0] + rnd() * (P.size[1] - P.size[0])) / 2, turn: rnd() * Math.PI * 2 });
     }
     for (const q of places) if (q.kind === 'door' || q.kind === 'den' || q.kind === 'rest' || q.kind === 'clearing') patches.push({ id: 'trodden-yard', x: q.x, z: q.z, r: (q.r || 0.8) + 0.4, turn: rnd() * 6.28, worn: true });
+    // the surfaces in use: base, path, then the two most used patch surfaces
     const count = {}; for (const p of patches) { const s = PATCHES[p.id].surface; if (s !== base && s !== pathId) count[s] = (count[s] || 0) + 1; }
     const ids = [base, pathId].concat(Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 2));
     const slot = (s) => { const i = ids.indexOf(s); return i < 0 ? 1 : i; };
     const w = new Uint8Array(res * res * 4), cell = size / (res - 1), wl = [0, 0, 0, 0];
     for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) {
       const x = -size / 2 + i * cell, z = -size / 2 + j * cell; wl.fill(0); wl[0] = 1;
+      // a path: worn dirt in its middle fading out through its edges; the edge wanders
       let near = Infinity, pw = 0.6;
       for (const p of paths) for (let k = 1; k < p.points.length; k++) { const d = segDist(x, z, p.points[k - 1], p.points[k]); if (d < near) { near = d; pw = p.width; } }
       const edge = (n(x * 0.8, z * 0.8) - 0.5) * pw * 0.5 + (n(x * 3.1 + 9, z * 3.1) - 0.5) * pw * 0.35, onPath = 1 - smooth(pw * 0.22, pw * 0.62, near + edge);
@@ -205,6 +301,15 @@
     return { format: 'amazing3d-wear-1', size, res, seed, ids, w, paths, patches };
   }
 
+  /** The scatter: pieces per surface weight (and spilled along paths and patches), at the tier's density. */
+  /**
+   * A board's ground from its squares (Field and Rush). o.kinds: rows of surface ids, one a square (row 0 first);
+   * o.res: texels a square (8); o.edge: how far into a square its neighbours reach (0..0.5 of a square, 0.3). Each
+   * texel weighs the squares round it by how near it lies to each, so a square between two kinds is a real transition;
+   * the pair's own transition piece sets how far it reaches (its width against o.square, metres a square) when it has
+   * one. At most four surfaces: the four commonest, every other square drawn as its nearest kept kind. Returns { ids, w
+   * (RGBA 0..255, row 0 of texels at row 0 of squares), width, height } for weightsTexture() and material({ weights }).
+   */
   function gridWeights(o) {
     const kinds = o.kinds, rows = kinds.length, cols = rows ? kinds[0].length : 0, res = Math.max(2, o.res || 8), edge0 = o.edge != null ? o.edge : 0.3;
     const count = {};
@@ -213,7 +318,7 @@
     const slot = (k) => { const i = ids.indexOf(k); return i >= 0 ? i : 0; };
     const reach = (a, b) => {
       if (a === b || !o.square) return edge0;
-      const t = TRANSITIONS[[a, b].sort().join('|')];
+      const t = TRANSITIONS[[a, b].sort((a, b) => (a < b ? -1 : Number(a > b))).join('|')];
       return t ? Math.min(0.5, Math.max(0.02, t.width / o.square)) : edge0;
     };
     const width = cols * res, height = rows * res, w = new Uint8Array(width * height * 4);
@@ -238,6 +343,7 @@
     return { ids, w, width, height };
   }
 
+  /** gridWeights' or wearPlan's weights as a three.js texture for material({ weights }). */
   function weightsTexture(THREE, plan) {
     const n = plan.width || Math.round(Math.sqrt(plan.w.length / 4)), m = plan.height || n;
     const t = new THREE.DataTexture(plan.w, n, m, THREE.RGBAFormat);
@@ -245,6 +351,7 @@
     return t;
   }
 
+  // Plans the loose pieces that lie on each surface.
   function scatterPlan(plan, o = {}) {
     const tier = TIERS[o.tier || 'pc'], rnd = seeded((o.seed || plan.seed || 1) + 101), out = {}, res = plan.res, size = plan.size;
     const area = size * size, cell = size / (res - 1);
@@ -266,6 +373,7 @@
     return out;
   }
 
+  /** What one step sounds and looks like: surface times foot, heavier feet louder and lower. */
   function footstep(surfaceId, foot, kg = 60) {
     const S = SURFACES[surfaceId] || SURFACES['packed-dirt'], f = FEET.includes(foot) ? foot : 'bare';
     const hard = { shoe: 1, bare: 0.45, hoof: 1.15, claw: 0.6, slither: 0.3, wheel: 1.2 }[f];
@@ -275,6 +383,7 @@
       print: S.soft > 0.05 ? { shape: PRINT[f], depth: S.soft * (0.5 + 0.5 * w), life: S.fade } : null };
   }
 
+  /** Every rule an entry of the library breaks (empty = all good). The check runs this and the files it names. */
   function problems() {
     const bad = [];
     for (const [id, S] of Object.entries(SURFACES)) {
@@ -287,7 +396,7 @@
     }
     for (const [k, T] of Object.entries(TRANSITIONS)) {
       const [a, b] = k.split('|');
-      if (k !== [a, b].sort().join('|')) bad.push(`${k}: key not sorted`);
+      if (k !== [a, b].sort((a, b) => (a < b ? -1 : Number(a > b))).join('|')) bad.push(`${k}: key not sorted`);
       if (!SURFACES[a] || !SURFACES[b]) bad.push(`${k}: names a surface the library lacks`);
       if (T.top !== a && T.top !== b) bad.push(`${k}: top is neither side`);
       for (const [p] of T.spill) if (!PIECES[p]) bad.push(`${k}: spill piece ${p}`);
@@ -299,14 +408,25 @@
     return bad;
   }
 
+  // ---- three.js -----------------------------------------------------------------------------------------------------
 
+  /** Loads each surface's files at the tier's size (amazing3d/surfaces/<id>/). */
   function loadSet(THREE, ids, o = {}) {
     const base = (o.base || 'assets/amazing3d/surfaces/').replace(/\/?$/, '/'), tier = TIERS[o.tier || 'pc'], L = new THREE.TextureLoader();
-    const one = (url, colour) => new Promise((res) => L.load(url, (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (colour) t.colorSpace = THREE.SRGBColorSpace; res(t); }, undefined, () => res(null)));
+    const one = (url, colour) => new Promise((res) => L.load(url, (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (colour) { t.colorSpace = THREE.SRGBColorSpace; } res(t); }, undefined, () => res(null)));
     return Promise.all(ids.map((id) => Promise.all([one(`${base}${id}/${tier.tex >= 2048 ? 'color' : 'color-1k'}.webp`, true), one(`${base}${id}/normal.webp`), one(`${base}${id}/mask.webp`)])
       .then(([map, normal, mask]) => [id, { map, normal, mask }]))).then((rows) => Object.fromEntries(rows));
   }
 
+  /**
+   * One ground material for up to four surfaces. o.recolour { id: [r, g, b] (linear) }: that surface takes this colour
+   * and keeps the scan's light and shade (a painted scene's own stone colour on a real stone). The ground slides under
+   * a still player by mat.userData.uniforms.uShift (metres, x and z). o.weights: a THREE texture whose RGBA are the
+   * four surfaces' weights over the mesh's uv (wearPlan's w, or a Field board's tile weights), or nothing for one
+   * surface everywhere. Inside: each surface at its real size, sampled twice at turned scales so no copy repeats to the
+   * eye, the seam wandered by noise and settled by the height blend, roughness from the scan stretched into the
+   * surface's matte range, relief from its normal map, and the prints (o.prints, from tracks()) pressed into it.
+   */
   function material(THREE, o) {
     const ids = o.ids.slice(0, 4), tex = o.textures || {}, mpu = o.metresPerUnit || 1;
     const grey = new THREE.DataTexture(new Uint8Array([128, 120, 108, 255]), 1, 1); grey.needsUpdate = true;
@@ -314,9 +434,15 @@
     const midM = new THREE.DataTexture(new Uint8Array([220, 128, 255, 255]), 1, 1); midM.needsUpdate = true;
     const one = new THREE.DataTexture(new Uint8Array([255, 0, 0, 0]), 1, 1); one.needsUpdate = true;
     const none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); none.needsUpdate = true;
+    // o.unlit { dir: [x, y, z] toward the light, ambient 0..1 }: a scene drawn without lights (painted, baked) gets a
+    // plain material whose relief is shaded by that one light in the shader, so it reads as real without lighting the
+    // scene
     const unlit = o.unlit || null;
     const mat = unlit ? new THREE.MeshBasicMaterial({ color: 0xffffff }) : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, color: 0xffffff });
     const u = { uW: { value: o.weights || one }, uPrints: { value: o.prints || none }, uPrintRect: { value: new THREE.Vector4(-1e6, -1e6, 2e6, 2e6) }, uMpu: { value: mpu }, uShift: { value: new THREE.Vector2(0, 0) }, uWarp: { value: new THREE.Vector2((o.wander != null ? o.wander : 0.45) / (o.size || 16), o.size || 16) } };
+    // o.paint { map, metres (its tile's size; 0 = the mesh's own uv times the map's repeat), grain 0..1 }: a scene's
+    // own painting keeps its colour, and the first surface lends it only its real relief, sheen and a little of its
+    // grain (the detail layer)
     const paint = o.paint && o.paint.map ? o.paint : null;
     if (paint) { u.uPaint = { value: paint.map }; const rp = paint.map.repeat || { x: 1, y: 1 }; u.uPaintK = { value: new THREE.Vector4(paint.metres || 0, paint.grain != null ? paint.grain : 0.2, rp.x, rp.y) }; }
     if (unlit) { const L = new THREE.Vector3().fromArray(unlit.dir || [0.3, 0.8, 0.4]).normalize(); u.uLight = { value: new THREE.Vector4(L.x, L.y, L.z, unlit.ambient != null ? unlit.ambient : 0.55) }; }
@@ -340,6 +466,7 @@
       d.push('float sfH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
         'float sfV(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(sfH(i),sfH(i+vec2(1,0)),f.x),mix(sfH(i+vec2(0,1)),sfH(i+vec2(1,1)),f.x),f.y);}');
       let b = 'vec2 sfM = vSfP.xz * uMpu + uShift;\nvec2 sfWp = vec2(sfV(sfM * 0.9) + 0.5 * sfV(sfM * 2.7 + 3.1), sfV(sfM * 0.9 + 7.3) + 0.5 * sfV(sfM * 2.7 + 11.0)) - 0.75;\nvec4 sfw = texture2D(uW, vSfUv + sfWp * uWarp.x * 2.0);\n' +
+        // the seam wanders (two octaves of noise), then the height blend settles it
         'float sfn = sfV(sfM * 1.3) * 0.65 + sfV(sfM * 4.1) * 0.35;\nfloat sfWt[4]; sfWt[0]=sfw.r; sfWt[1]=sfw.g; sfWt[2]=sfw.b; sfWt[3]=sfw.a;\n' +
         'vec3 sfC[4]; vec3 sfNo[4]; float sfR[4]; float sfHt[4];\n';
       for (let i = 0; i < 4; i++) {
@@ -354,6 +481,7 @@
       }
       b += 'float sfTop = max(max(sfHt[0], sfHt[1]), max(sfHt[2], sfHt[3]));\nvec4 sfB = max(vec4(sfHt[0], sfHt[1], sfHt[2], sfHt[3]) - (sfTop - 0.1), 0.0); sfB /= (sfB.x + sfB.y + sfB.z + sfB.w + 1e-4);\n' +
         'vec3 sfCol = sfC[0]*sfB.x + sfC[1]*sfB.y + sfC[2]*sfB.z + sfC[3]*sfB.w;\nvec3 sfNor = sfNo[0]*sfB.x + sfNo[1]*sfB.y + sfNo[2]*sfB.z + sfNo[3]*sfB.w;\nfloat sfRough = sfR[0]*sfB.x + sfR[1]*sfB.y + sfR[2]*sfB.z + sfR[3]*sfB.w;\n' +
+        // the prints: R = how deep, pressed in (darker, a touch damper) with the slope of the print bending the light
         'vec2 sfPu = (vSfP.xz - uPrintRect.xy) / uPrintRect.zw; float sfPr = 0.0; vec2 sfPg = vec2(0.0);\n' +
         'if (sfPu.x > 0.0 && sfPu.y > 0.0 && sfPu.x < 1.0 && sfPu.y < 1.0) { float e = 1.0/512.0; sfPr = texture2D(uPrints, sfPu).r;\n' +
         '  sfPg = vec2(texture2D(uPrints, sfPu + vec2(e,0.0)).r - texture2D(uPrints, sfPu - vec2(e,0.0)).r, texture2D(uPrints, sfPu + vec2(0.0,e)).r - texture2D(uPrints, sfPu - vec2(0.0,e)).r) * 1.8; }\n' +
@@ -361,6 +489,7 @@
           'float gr = dot(sfCol, vec3(0.299,0.587,0.114)) / max(dot(av, vec3(0.299,0.587,0.114)), 0.02); sfCol = pc * mix(1.0, clamp(gr, 0.4, 1.8), uPaintK.y); }\n' : '') +
         'sfCol *= 1.0 - sfPr * 0.3; sfRough -= sfPr * 0.08; sfNor.xy += sfPg;\n' +
         'diffuseColor.rgb *= sfCol * (0.92 + 0.16 * sfn);\n' +
+        // no lights in the scene: the relief shaded here by the one light given (ambient + the rest by the slope)
         (unlit ? '{ vec3 sN = normalize(vSfN); vec3 sT = normalize(vec3(1.0,0.0,0.0) - sN * sN.x); vec3 sBt = cross(sN, sT);\n' +
           'vec3 sP = normalize(sT * sfNor.x - sBt * sfNor.y + sN * max(sfNor.z, 0.25)); float lit = max(dot(sP, uLight.xyz), 0.0) / max(dot(sN, uLight.xyz), 0.2);\n' +
           'diffuseColor.rgb *= uLight.w + (1.0 - uLight.w) * clamp(lit, 0.0, 1.6); }\n' : '');
@@ -374,6 +503,12 @@
     return mat;
   }
 
+  /**
+   * One surface's material in one call, its pictures loading as it draws (until they arrive it shows the surface's
+   * plain stand-ins): o is material()'s options plus base (the surfaces folder) and tier. Optional onTexture receives
+   * each loaded, configured texture for GPU warmup outside a frame. Disposal frees pictures and suppresses late
+   * callbacks.
+   */
   function surfaceMaterial(THREE, id, o = {}) {
     const base = (o.base || 'assets/amazing3d/surfaces/').replace(/\/?$/, '/'), tier = TIERS[o.tier || 'pc'] || TIERS.pc, L = new THREE.TextureLoader();
     let disposed = false;
@@ -384,20 +519,22 @@
       return texture;
     };
     const load = (file, colour) => configure(L.load(base + id + '/' + file, (texture) => {
+      // PZ-128: never resurrect GPU resources after a room has closed while its pictures were loading.
       if (!disposed && typeof o.onTexture === 'function') o.onTexture(configure(texture, colour));
     }), colour);
     const t = { map: load(tier.tex >= 2048 ? 'color.webp' : 'color-1k.webp', true), normal: load('normal.webp'), mask: load('mask.webp') };
     const m = material(THREE, Object.assign({}, o, { ids: [id], textures: { [id]: t } }));
     const keep = new Set([o.paint && o.paint.map, o.weights, o.prints].filter(Boolean)), plain = m.dispose.bind(m);
-    m.dispose = () => { disposed = true; for (const v of Object.values(m.userData.uniforms)) if (v.value && v.value.isTexture && !keep.has(v.value)) v.value.dispose(); plain(); };
+    m.dispose = () => { disposed = true; for (const v of Object.values(m.userData.uniforms)) { if (v.value && v.value.isTexture && !keep.has(v.value)) v.value.dispose(); } plain(); };
     return m;
   }
 
+  /** The scatter pieces as instanced meshes, one draw per kind, made in plain geometry (no picture files). */
   function scatter(THREE, plan, o = {}) {
     const mpu = o.metresPerUnit || 1, perUnit = 1 / mpu, pieces = scatterPlan(plan, o), group = new THREE.Group(), owned = [];
     const colours = { leaf: [0x8C6A32, 0xA27A3C, 0x6E5A2C, 0x7A4A26, 0x5E6A2A], needle: [0x7A5A30], twig: [0x5A4430], acorn: [0x7A5A2E], cone: [0x6A4A2A], pebble: [0x857C6E, 0x6E675C, 0x9A9284], tuft: [0x8AA848, 0x9CB850, 0xA8B858, 0xB4BC64], straw: [0xB8A060] };
     const geo = (k) => {
-      if (k === 'pebble' || k === 'acorn' || k === 'cone') { const g = new THREE.IcosahedronGeometry(0.5, k === 'pebble' ? 1 : 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (k === 'pebble' ? 0.55 : 0.8)); g.computeVertexNormals(); return g; }
+      if (k === 'pebble' || k === 'acorn' || k === 'cone') { const g = new THREE.IcosahedronGeometry(0.5, k === 'pebble' ? 1 : 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { p.setY(i, p.getY(i) * (k === 'pebble' ? 0.55 : 0.8)); } g.computeVertexNormals(); return g; }
       if (k === 'twig' || k === 'needle' || k === 'straw') { const g = new THREE.CylinderGeometry(0.04, 0.05, 1, 4); g.rotateZ(Math.PI / 2); return g; }
       if (k === 'tuft') { // seven thin blades leaning out from one root, each bent over at its tip
         const pos = [], col = [], r2 = seeded(77);
@@ -407,6 +544,7 @@
             const v = [P(t0, -1), P(t0, 1), P(t1, -1), P(t1, 1)], c0 = 0.45 + 0.55 * t0, c1 = 0.45 + 0.55 * t1;
             pos.push(...v[0], ...v[1], ...v[2], ...v[1], ...v[3], ...v[2]); col.push(c0, c0, c0, c0, c0, c0, c1, c1, c1, c0, c0, c0, c1, c1, c1, c1, c1, c1); } }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g; }
+      // a leaf: a curled oval, its tip and sides lifted so it never lies flat as paint
       const g = new THREE.PlaneGeometry(1, 0.62, 4, 2); g.rotateX(-Math.PI / 2); const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, 0.12 * x * x * 2 + 0.18 * z * z * 4); p.setZ(i, z * (1 - x * x * 0.9)); }
       g.computeVertexNormals(); return g;
@@ -427,12 +565,17 @@
     return { group, counts: Object.fromEntries(Object.entries(pieces).map(([k, a]) => [k, a.length / 4])), dispose() { for (const d of owned) d.dispose(); } };
   }
 
+  /**
+   * Tracks: a fixed pool of recent prints in a world rectangle, drawn into a small picture the ground material reads
+   * (R = depth). Each print fades over its surface's life; the oldest goes first when the pool is full. o.rect = [x, z,
+   * width, depth] in world units. step() takes the world point, heading (radians), foot and surface.
+   */
   function tracks(THREE, o) {
     const tier = TIERS[o.tier || 'pc'], N = tier.printTex, pool = [], max = tier.prints, rect = o.rect;
     const doc = o.document || (global && global.document), cv = doc.createElement('canvas'); cv.width = cv.height = N;
     const g = cv.getContext('2d'), texture = new THREE.CanvasTexture(cv); texture.magFilter = texture.minFilter = THREE.LinearFilter;
     let clock = 0, dirty = false, side = 1;
-    const shape = (k, d) => {
+    const shape = (k) => {
       g.beginPath();
       if (k === 'sole') { g.ellipse(0, -0.25, 0.32, 0.5, 0, 0, Math.PI * 2); g.ellipse(0, 0.55, 0.26, 0.3, 0, 0, Math.PI * 2); }
       else if (k === 'pad') { g.ellipse(0, 0.2, 0.36, 0.32, 0, 0, Math.PI * 2); for (let t = -1.5; t <= 1.5; t++) g.ellipse(t * 0.2, -0.32, 0.1, 0.13, 0, 0, Math.PI * 2); }
@@ -442,13 +585,14 @@
       else { g.rect(-0.45, -0.8, 0.9, 1.6); }
       g.fill();
     };
+    // Draws the tracks picture again from the recent prints.
     function redraw() {
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, N, N); g.globalCompositeOperation = 'lighter'; g.filter = 'blur(' + Math.max(1, N / 512) + 'px)'; // soft edges: pressed in, never a sticker
       for (const p of pool) {
         const life = 1 - (clock - p.t) / p.life; if (life <= 0) continue;
         const px = (p.x - rect[0]) / rect[2] * N, pz = (p.z - rect[1]) / rect[3] * N, sz = p.size / rect[2] * N;
         g.setTransform(sz, 0, 0, sz, px, pz); g.rotate(p.heading); const a = Math.round(255 * p.depth * Math.min(1, life * 1.5));
-        g.fillStyle = g.strokeStyle = `rgba(${Math.round(a * 0.6)},0,0,1)`; shape(p.shape, p.depth);
+        g.fillStyle = g.strokeStyle = `rgba(${Math.round(a * 0.6)},0,0,1)`; shape(p.shape);
       }
       texture.needsUpdate = true; dirty = false;
     }
@@ -458,7 +602,7 @@
         const f = footstep(surfaceId, foot); if (!f.print) return null;
         side = -side; const off = (size || 0.12) * 0.6 * side;
         const p = { x: x + Math.cos(heading) * off, z: z - Math.sin(heading) * off, heading, shape: f.print.shape, depth: clamp(f.print.depth, 0, 1), life: f.print.life, t: clock, size: (size || 0.25) };
-        pool.push(p); if (pool.length > max) pool.shift(); dirty = true; return p;
+        pool.push(p); if (pool.length > max) { pool.shift(); } dirty = true; return p;
       },
       tick(seconds) {
         const was = clock; clock = seconds;
@@ -470,6 +614,12 @@
     };
   }
 
+  /**
+   * Footsteps: our own synthesised sound, no audio files. Each family is shaped noise: leaves crunch (bright,
+   * crackly), stone clacks or pads, wood knocks, mud squelches, snow creaks, gravel grinds. The foot changes the attack
+   * (a boot is sharp, a paw is soft, a hoof rings) and weight lowers and loudens it. A little random in every step, so
+   * no two sound alike.
+   */
   function footsteps(ctx) {
     const len = Math.floor(ctx.sampleRate * 0.5), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
