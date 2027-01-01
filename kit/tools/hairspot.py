@@ -25,7 +25,10 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import find_objects, gaussian_filter, label
+from scipy.ndimage import find_objects, gaussian_filter, label, maximum_filter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from facebake import SOCKET
 
 KEEP_RINGS = (
     [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
@@ -37,6 +40,10 @@ KEEP_RINGS = (
 BEARD_RING = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454]
 BEARD_RING += [352, 280, 164, 50, 123]
 BEARD_GROW = 1.25
+NOSTRILS = [48, 115, 220, 45, 4, 275, 440, 344, 278, 294, 327, 326, 2, 97, 98, 64]
+NOSE_GROW, NOSE_REACH = 1.15, 0.12
+SMILE_LINES = ([203, 206, 216, 212], [423, 426, 436, 432])
+FOLD_WIDTH = 0.2
 FAR_SHARE = 0.004
 PATCH_MIN = 30
 EAR_SIDE = 0.95
@@ -77,6 +84,28 @@ def ear_mask(idx, T, V, F, N):
     return gaussian_filter((np.asarray(m) > 0).astype(np.float32), EAR_GROW * N / 4096.0) > 0.03
 
 
+def nose_and_folds(idx, first, T, N):
+    """The nostrils and the smile lines on the UV map (L1501): the nostrils' ring grown NOSE_GROW from its middle and
+    then by NOSE_REACH of the mouth's width, kept out of both tests (their shadows read far from the skin's colour);
+    each smile line a band FOLD_WIDTH of the mouth's width wide, kept out of the strand test only (a crease from the
+    nose's wing to the mouth's corner is a long dark line on any face that has one)."""
+
+    def uv(i):
+        """A face point's place on the UV map."""
+        t = T[first[int(idx[i])]]
+        return t[0] * N, (1 - t[1]) * N
+
+    mw = float(np.hypot(*np.subtract(uv(61), uv(291))))
+    nose, folds = Image.new('L', (N, N), 0), Image.new('L', (N, N), 0)
+    P = np.array([uv(i) for i in NOSTRILS])
+    c = P.mean(0)
+    ImageDraw.Draw(nose).polygon([tuple(c + (p - c) * NOSE_GROW) for p in P], fill=255)
+    for line in SMILE_LINES:
+        ImageDraw.Draw(folds).line([uv(i) for i in line], fill=255, width=max(1, round(FOLD_WIDTH * mw)))
+    r = max(1, round(NOSE_REACH * mw))
+    return maximum_filter(np.asarray(nose) > 0, size=2 * r + 1), np.asarray(folds) > 0
+
+
 def keep_mask(idx, first, T, N, beard=False):
     """The brows, eyes and mouth on the UV map, grown out and softened; with beard, the lower face too."""
     keep = Image.new('L', (N, N), 0)
@@ -99,9 +128,11 @@ def check(fitj, texp, outp, data, beard=False):
     N = tex.shape[0]
     s = N / 4096.0
     first, T, V, F = uv_of(data)
-    keep = keep_mask(idx, first, T, N, beard)
-    ears = ear_mask(idx, T, V, F, N)
+    nose, folds = nose_and_folds(idx, first, T, N)
+    keep = keep_mask(idx, first, T, N, beard) | nose
+    ears = ear_mask(idx, T, V, F, N) | folds
     a, rgb = tex[..., 3] / 255, tex[..., :3]
+    a = np.where((np.abs(rgb - SOCKET) < 1).all(-1), 0, a)
     L, red = rgb.mean(-1), (rgb[..., 0] - rgb[..., 1]) / np.maximum(rgb[..., 0], 1)
     skin = (gaussian_filter((a > 0.5).astype(np.float32), 8 * s) > 0.98) & ~keep
     dark = (gaussian_filter(L, 6 * s) - gaussian_filter(L, 1.2 * s)) > 7

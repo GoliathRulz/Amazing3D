@@ -2,8 +2,7 @@
  * js/avalon/avalon-ask.js - AVALON'S ASK BOX: the question box a project puts where a player reads its help. Generic,
  * like js/avalon/avalon.js beside it: it names no project, and `check:avalon` holds that.
  *
- * Why: the owner, 2026-12-09: a How to Play helper "available in all interfaces to help the end users with support where
- * they are at" (docs/AVALON.md).
+ * Why: every screen can carry the same helper, so a reader asks where they are (docs/AVALON.md).
  *
  *   Avalon.askBox({ asker, context, suggestions, onOpen, label, placeholder, empty, learner, doc }) -> element
  *     asker        an Avalon.Asker (its tier decides: 'standard' answers as the player types, 'lite' on Ask only)
@@ -28,13 +27,16 @@
  *   Avalon.mount(root, { entries, synonyms, context, tier, hints, memory, ...askBox options })
  *     -> { box, pack, asker, learner } | null: with `memory` ({ read(), write(object) }, the project's own store) the
  *     box learns (Avalon.Learner); without it, it learns nothing and stores nothing.
- *     STANDALONE (the owner, 2026-12-09 12:50Z: "I need this as standalone. Not reaching back to this server"): one call
+ *     STANDALONE: one call
  *     builds the pack from the entries, judges the device's tier, makes the box and puts it in `root`. Everything
  *     Avalon needs is in the page: any site or tool can carry js/avalon/ and its own entries and run with no server.
  *
  * Edges: builds elements and text nodes only, never innerHTML, so nothing in a pack runs as markup. No network, no
  * storage, no timers but one 150 ms pause while the player types (standard tier) and the 15 s limit on `explain`.
  * Styles: js/avalon/avalon.css (16 px text at the least, 44 px targets). Held by `check:avalon`.
+ * Flow: the reader types or presses Ask, the asker answers, the box lists the answers, and what the reader opens or
+ * marks is told to the learner.
+ * Works with: avalon.js (the engine), avalon.css (its styles), the page that mounts it.
  */
 (function (global) {
   'use strict';
@@ -44,10 +46,11 @@
   const TYPE_PAUSE_MS = 150;
   let made = 0;
 
+  // The SVG namespace.
   const SVG = 'http://www.w3.org/2000/svg';
-  // Avalon's logo, ECLIPSE GATE (the owner's pick, 2026-12-09 13:19Z): a gold A cutting a crescent moon inside a gold hex,
-  // the badge-size cut of the full mark (admin/partners/avalon.html has the large one). Shapes as [tag, attributes] on
-  // a 120 x 120 grid; flat colours, no gradient ids, so any number of boxes on one page never share an id.
+  // Avalon's logo, ECLIPSE GATE: a gold A cutting a crescent moon inside a gold hex, the badge-size cut of the full
+  // mark (admin/partners/avalon.html has the large one). Shapes as [tag, attributes] on a 120 x 120 grid; flat colours,
+  // no gradient ids, so any number of boxes on one page never share an id.
   const LOGO = [
     ['path', { d: 'M60 6 L106.8 33 V87 L60 114 L13.2 87 V33 Z', fill: '#0D0B17', stroke: '#D6B46A', 'stroke-width': 7 }],
     ['circle', { cx: 60, cy: 58, r: 30, fill: '#4B5BD6' }],
@@ -76,6 +79,7 @@
     return foot;
   }
 
+  // Makes an element with a class, text and attributes.
   function el(doc, tag, cls, text, attrs) {
     const node = doc.createElement(tag);
     if (cls) node.className = cls;
@@ -101,6 +105,7 @@
 
   /** "Explain this": asks the project's `explain` once, shows its plain text answer (or that there is none). */
   const EXPLAIN_WAIT_MS = 15000;
+  // The "Explain this" row under one answer.
   function explainRow(doc, o, entry, q) {
     const wrap = el(doc, 'div', 'avl__explain');
     const b = el(doc, 'button', 'avl__explain-btn', 'Explain this', { type: 'button', 'aria-label': `Explain ${entry.title}` });
@@ -119,7 +124,7 @@
       };
       wait = setTimeout(() => done(null), EXPLAIN_WAIT_MS);
       let asked;
-      try { asked = o.explain(entry, q); } catch (err) { asked = null; }
+      try { asked = o.explain(entry, q); } catch { asked = null; }
       Promise.resolve(asked).then(done, () => done(null));
     });
     wrap.appendChild(b);
@@ -189,6 +194,7 @@
     box.append(status, list, badge(doc));
 
     const learner = o.learner && typeof o.learner.miss === 'function' ? o.learner : null;
+    // Asks the question in the box and lists the answers.
     function run(asked) {
       const q = input.value.trim();
       list.replaceChildren();
@@ -224,7 +230,7 @@
         // entry with no ref, like a fact, has no page)
         if (typeof o.onOpen === 'function' && hit.entry.ref != null) {
           const open = el(doc, 'button', 'avl__open', 'Open this page', { type: 'button', 'aria-label': `Open ${hit.entry.title}` });
-          open.addEventListener('click', () => { if (learner) learner.picked(hit.entry.id); o.onOpen(hit.entry, q); });
+          open.addEventListener('click', () => { if (learner) { learner.picked(hit.entry.id); } o.onOpen(hit.entry, q); });
           item.appendChild(open);
         }
         // "Explain this" (only where the project gives `explain`, never on a fact: a number is shown as it is)

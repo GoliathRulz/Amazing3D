@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hair import strand_texture
 
 STEP = 0.006
-SIDES = 10
+SIDES = 14
 H_DEFAULT = 0.087
 BRAID_DEFAULT = {'tie': 0.44, 'length': 2.9, 'width': 0.47}
 CROSS = 3.0
@@ -57,7 +57,10 @@ BAND_LONG = 0.008
 TIE_UP = 2
 BAND_AIM = 6
 BAND_SIZE = 0.6
-TUFT_LOCKS, TUFT_SPREAD = 20, 0.12
+TUFT_LOCKS, TUFT_SPREAD = 36, 0.12
+TUFT_THIN = 0.6
+TOP_KEEP = 0.5
+TOP_IN = 0.25
 PULL_REACH = 0.07
 PULL_ABOVE = 0.03
 LAY = 0.5
@@ -69,13 +72,14 @@ FALL = 0.5
 BRAID_MATERIAL = 'hair.braid'
 BAND_MATERIAL = 'hair.band'
 COLOUR_OPTS = ('--root', '--tip', '--band')
-GAP_SHADE = 0.6
+GAP_SHADE = 0.8
 EMERGE = 1.2
 LOBE = (0.75, 0.25)
 SOFT = 6
 BAND_SHADE = 0.4
+GATHER_DEEP = 0.6
 GATHER = 1.1
-TUFT_LEN = (0.7, 1.0)
+TUFT_LEN = (0.45, 1.0)
 VOLUME = 0.12
 VOLUME_HOLD = 0.3
 VOLUME_FRONT = 0.6
@@ -284,6 +288,18 @@ def braid_line(tree, tie, length, keep):
     return P
 
 
+def settle_top(tree, line, width, keep):
+    """The braid's top laid nearer the head, TOP_KEEP of keep off the skin at the tie and keep EMERGE braid widths
+    down, where the strands have parted (L1456: the gathered bundle at full keep stood off the nape as a knob)."""
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+    e = np.clip(s / (EMERGE * width), 0, 1)
+    e = e * e * (3 - 2 * e)
+    out = line.copy()
+    for i in np.nonzero(e < 1)[0]:
+        out[i] = hug(tree, line[i], keep * (TOP_KEEP + (1 - TOP_KEEP) * e[i]))
+    return out
+
+
 def frames(line):
     """Each line point's tangent, its outward side (away from the body, toward +y) and its across side."""
     T = np.gradient(line, axis=0)
@@ -304,8 +320,9 @@ def strand_path(line, W, k):
     e = np.clip(s / (EMERGE * W[0]), 0, 1)
     e = e * e * (3 - 2 * e)
     P = line + (B * (SWING * W * np.sin(t))[:, None] + N * (LIFT * W * np.sin(2 * t))[:, None]) * e[:, None]
-    lobe = (LOBE[0] - LOBE[1] * np.cos(2 * t)) * e + GATHER * (1 - e)
-    return P, (STRAND_ACROSS * W * lobe, STRAND_DEPTH * W * lobe), (T, N, B)
+    lobe = LOBE[0] - LOBE[1] * np.cos(2 * t)
+    wide, deep = lobe * e + GATHER * (1 - e), lobe * e + GATHER_DEEP * (1 - e)
+    return P, (STRAND_ACROSS * W * wide, STRAND_DEPTH * W * deep), (T, N, B)
 
 
 def tube(P, size, axes, v_span=(1.0, 0.0)):
@@ -348,7 +365,7 @@ def tuft(line, W, at, rng):
     w0 = W[min(at, len(W) - 1)]
     x = np.linspace(0, 1, len(seg))
     swell = np.sin(math.pi * (0.25 + 0.75 * x))
-    r = (0.03 + 0.17 * swell) * w0
+    r = (0.03 + 0.17 * swell) * w0 * TUFT_THIN
     locks = []
     for _ in range(TUFT_LOCKS):
         a, spread = rng.uniform(0, 2 * math.pi), rng.uniform(0.2, 1.0) * TUFT_SPREAD
@@ -444,6 +461,7 @@ def braid_mesh(pieces, hair, made):
         M += [slot] * len(pf)
     me = bpy.data.meshes.new('braid')
     me.from_pydata([tuple(v) for v in V], [], F)
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     uvl = me.uv_layers.new(name=hair.data.uv_layers.active.name)
     for poly, uv, m in zip(me.polygons, UV, M):
         poly.material_index = m
@@ -485,10 +503,15 @@ def plait(line, width, snug=None):
     line keeps off it, lays the tie's band on the head (L1455: reaching straight up, it stood off it at the side)."""
     end = max(2, int(len(line) * BAND_AT))
     W = np.concatenate([width * (1 - (1 - NARROW) * np.linspace(0, 1, end)), np.full(len(line) - end, width * NARROW)])
-    pieces = [(tube(*strand_path(line[: end + 1], W[: end + 1], k)), 0) for k in range(3)]
     up = line[0] + (line[0] - line[1]) * np.arange(TIE_UP, 0, -1)[:, None]
+    n_in = max(1, int(TOP_IN * width / STEP))
+    into = line[0] + (line[0] - line[1]) * np.arange(n_in, 0, -1)[:, None]
     if snug:
         up = np.array([hug(snug[0], p, snug[1]) for p in up])
+        into = np.array([hug(snug[0], p, snug[1] * 0.3) for p in into])
+    top = np.vstack([into, line[: end + 1]])
+    Wt = np.concatenate([np.full(n_in, W[0]), W[: end + 1]])
+    pieces = [(tube(*strand_path(top, Wt, k)), 0) for k in range(3)]
     pieces += [(band(np.vstack([up, line]), np.concatenate([np.full(TIE_UP, W[0]), W]), TIE_UP), 1)]
     pieces += [(band(line, W, end - 1), 1)]
     return pieces + [(lock, 0) for lock in tuft(line, W, end, np.random.default_rng(5))]
@@ -514,6 +537,7 @@ def main():
         lift_cap(hair, eye, h, tie)
     even_cap(hair)
     line = braid_line(tree, tie, size['length'], keep)
+    line = settle_top(tree, line, size['width'], keep)
     art = (opt['--root'], opt['--tip']) if opt['--root'] and opt['--tip'] else None
     join(hair, braid_object(plait(line, size['width'], (tree, keep)), hair, arm, (out, art, opt['--band'])))
     print(

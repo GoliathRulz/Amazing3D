@@ -1,28 +1,90 @@
 // harness/amazing3d/studio/sky.js - GENERATED: the shared sky the weather draws in.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/sky.js - THE NIGHT SKY, SHARED: a whole sky round the player for any 3D or VR scene (three.js).
+ *
+ * Why: every night sky has its clouds and weather drifting, stars that turn with the hours and tonight's real moon
+ * phase, and one shared copy means each game gets the same sky.
+ *
+ * WHAT IS IN IT. A colour dome (its own top and low colours, the last of the dusk low in the west at the night's start
+ * and the first of the dawn in the east at its end, an optional milky way and optional northern lights), stars that
+ * turn round the pole as the hours go by, the moon at a phase (the real moon's by default: moonOn), rising in the east
+ * and crossing to the west as the real one does for its phase, and clouds drifting with the wind over all of it, thin
+ * on a clear night and heavy in a storm, lit by the moon and by any lightning.
+ *
+ * WHICH WAY IS WHICH. The player looks along -z (ahead) to the south, so the moon and the stars cross the sky in front
+ * of them; north (the pole, the northern lights) is behind, +z; east is to the left (-x), west to the right (+x).
+ *
+ * THREE.JS IS PASSED IN (THE 3D STANDARD, STUDIO-GUIDE.md: one vendored three.js), so this file imports nothing
+ * and every game hands it the copy it already loaded.
+ *
+ *   const sky = createSky(THREE, opts)   ->  { group, moonDir, update({ night, t, flash }), dispose() }
+ *     scene.add(sky.group); each frame sky.update({ night: 0..1 (dusk to dawn), t: seconds, flash: 0..1 lightning });
+ *     sky.moonDir (a THREE.Vector3, kept up to date) is where the moon is, for a water shader's moon path.
+ *     update's dawn (0..1) overrides the night's own: the stars and the moon fade out as it comes up. Nothing in the
+ *     sky changes faster than a slow drift (the lightning is the game's own flash, passed in).
+ *     sky.setColors({ top, low, cloudTint }) changes the colours (to match a painted horizon, say).
+ *     sky.stats() -> { stars, phase, name, lit, ready } for checks; sky.moonLight() 0..1 for the scene's light.
+ *   opts (all optional):
+ *     radius 300        the dome's size (the stars sit just inside it, the clouds inside them)
+ *     top, low          the sky's colours high and at the horizon (anything THREE.Color takes)
+ *     glow              the dusk and dawn colour, or null for none
+ *     milky, aurora     0..1, a milky way band and northern lights
+ *     cover             0..1, the clouds (0.2 a clear night, 0.6 fog, 0.75 rain, 0.9 a storm)
+ *     wind              [x, z], the clouds' drift a second (in the clouds' own units; [0.02, 0.006] is a breeze)
+ *     cloudTint         the clouds' colour
+ *     stars 1400        how many; starOpacity 0.85
+ *     moon              0..7 (0 new, 4 full); by default the real moon tonight, moonOn(Date.now())
+ *     moonImg           a picture of the full moon on black or clear (a game's own moon); null draws a plain one
+ *     moonOpacity 1     less in rain and storm
+ *     moonFix           { az, el } in radians to hold the moon in one place (az 0 ahead, plus to the right) instead of
+ *                       moving it with the night
+ *     rain 0..1         falling rain round the player (1 a storm), from `ground` up; mist 0..1 low banks drifting on
+ *                       the ground or water round them; ground 0 their height; rainColor, mistColor
+ *     hours 9           how many hours the night (0..1) lasts; the sky turns 15 degrees an hour
+ *     lat 0.7           the pole's height in radians (about 40 degrees)
+ *     seed 7            the stars' scatter
+ *     reduce false      Reduce Motion: the clouds and the northern lights hold still and the lightning does not light
+ *                       the sky (the hours still turn the stars)
+ *   pure, for checks: moonOn(ms), moonOf(ms), moonPhase(k), moonAt(k, night, hours, lat) -> {x, y, z}
+ * Flow: createSky() builds the dome, stars, moon and clouds once; the game calls update() each frame to move them.
+ * Works with: any 3D or VR scene that passes its own three.js in, and studio/weather.js.
+ */
+
+/** The real moon's phase on a day, 0 new to 4 full to 7 (the eighth of its month it falls in, rounded): the same
+ *  arithmetic as the lake game's own moonOn, so the sky's moon is the one outside. */
 const MOON_EPOCH = Date.UTC(2000, 0, 6, 18, 14);
 const MOON_DAYS = 29.530588853;
+// The moon's phase, 0 to 7, at a time in milliseconds.
 export function moonOn(ms) {
   const age = ((((Number(ms) - MOON_EPOCH) / 86400000) % MOON_DAYS) + MOON_DAYS) % MOON_DAYS;
   return Math.floor((age / MOON_DAYS) * 8 + 0.5) % 8;
 }
 const NAMES = ['new moon', 'waxing crescent', 'first quarter', 'waxing gibbous', 'full moon', 'waning gibbous', 'last quarter', 'waning crescent'];
+/** The real moon on a day (pure, no page needed): its age in days since new, the fraction lit, whether it is waxing,
+ *  its phase 0..7 and that phase's name. A mean month from a known new moon, so within about half a day of the true
+ *  phase (good for a sky; not an almanac). */
 export function moonOf(ms) {
   const age = ((((Number(ms) - MOON_EPOCH) / 86400000) % MOON_DAYS) + MOON_DAYS) % MOON_DAYS;
   const phase = Math.floor((age / MOON_DAYS) * 8 + 0.5) % 8;
   return { age, lit: (1 - Math.cos(age / MOON_DAYS * Math.PI * 2)) / 2, waxing: age < MOON_DAYS / 2, phase, name: NAMES[phase] };
 }
+/** The lit fraction of the moon's face and which side, for a phase 0..7. */
 export function moonPhase(k) {
-  const m = ((k | 0) % 8 + 8) % 8;
+  const m = (Math.imul(k, 1) % 8 + 8) % 8;
   return { lit: (1 - Math.cos(m / 8 * Math.PI * 2)) / 2, waxing: m < 4 };
 }
+/** Where the moon is (a unit direction) for its phase at a point of the night (0 dusk, 1 dawn). A first quarter is due
+ *  south at dusk, a full moon rising in the east, a last quarter rising at midnight: the moon's hour angle at dusk is
+ *  (2 - phase) eighths of a turn, and it moves 15 degrees an hour. y < 0 is under the horizon. */
 export function moonAt(k, night, hours, lat) {
-  const H = (2 - (((k | 0) % 8 + 8) % 8)) / 8 * Math.PI * 2 + (night || 0) * (hours || 9) * Math.PI / 12;
+  const H = (2 - ((Math.imul(k, 1) % 8 + 8) % 8)) / 8 * Math.PI * 2 + (night || 0) * (hours || 9) * Math.PI / 12;
   const L = lat == null ? 0.7 : lat;
   const E = -Math.sin(H), N = -Math.sin(L) * Math.cos(H), U = Math.cos(L) * Math.cos(H);
   return { x: -E, y: U, z: N };   // east to the left, north behind
 }
 
+// The shaders: the shared vertex step, then the sky's colours.
 const VS = `varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const SKY_FS = `
 uniform vec3 uTop; uniform vec3 uLow; uniform float uFlash; uniform vec3 uGlow; uniform vec3 uGlowDir; uniform float uAur;
@@ -50,6 +112,7 @@ void main() {
   c += vec3(0.75, 0.8, 1.0) * uFlash * (0.5 - 0.3 * k);
   gl_FragColor = vec4(c, 1.0);
 }`;
+// The shader that draws the drifting clouds and their lightning.
 const CLOUD_FS = `
 uniform float uT; uniform float uCover; uniform vec2 uWind; uniform vec3 uMoonDir; uniform float uMoon; uniform float uFlash;
 uniform vec3 uTint; varying vec3 vD;
@@ -68,14 +131,18 @@ void main() {
   gl_FragColor = vec4(c, a * 0.92);
 }`;
 
+// Makes a canvas, on the page or off it.
 function canvasOf(w, h) {
   if (typeof OffscreenCanvas !== 'undefined' && typeof document === 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
 }
+// A small seeded random generator, so a seed always scatters the same stars.
 function mulberry(a) {
   let t = a >>> 0;
   return () => { t += 0x6D2B79F5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
 }
+/** The moon's face at its phase: the picture (or a plain pale disc), its dark part masked with a curved terminator,
+ *  keeping a faint earthshine. */
 function moonCanvas(img, k) {
   const c = canvasOf(256, 256), g = c.getContext('2d');
   if (img) g.drawImage(img, 0, 0, 256, 256);
@@ -89,6 +156,8 @@ function moonCanvas(img, k) {
     const sh = canvasOf(256, 256), q = sh.getContext('2d');
     q.fillStyle = '#000';
     const R = 118, w = Math.abs(1 - 2 * lit) * R;
+    // the dark half (the left while waxing, seen from the north), and the terminator's ellipse added (a crescent) or
+    // taken away (a gibbous moon)
     q.beginPath(); q.arc(128, 128, R + 4, Math.PI / 2, Math.PI * 1.5, !waxing); q.closePath(); q.fill();
     q.beginPath(); q.ellipse(128, 128, w + 0.5, R + 4, 0, 0, Math.PI * 2);
     if (lit < 0.5) q.fill(); else { q.globalCompositeOperation = 'destination-out'; q.fill(); q.globalCompositeOperation = 'source-over'; }
@@ -99,6 +168,7 @@ function moonCanvas(img, k) {
   }
   return c;
 }
+// Draws the soft glow round the moon.
 function glowCanvas() {
   const c = canvasOf(128, 128), g = c.getContext('2d');
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -107,18 +177,20 @@ function glowCanvas() {
   return c;
 }
 
+// Builds a sky and returns its controls.
 export function createSky(THREE, opts) {
   const o = opts || {};
   const rad = o.radius || 300;
   const hours = o.hours || 9;
   const lat = o.lat == null ? 0.7 : o.lat;
-  const k = o.moon == null ? moonOn(Date.now()) : ((o.moon | 0) % 8 + 8) % 8;
+  const k = o.moon == null ? moonOn(Date.now()) : (Math.imul(o.moon, 1) % 8 + 8) % 8;
   const { lit } = moonPhase(k);
   const group = new THREE.Group();
   const owned = [];
   const keep = (x) => { owned.push(x); return x; };
   const moonDir = new THREE.Vector3(0, 0.5, -1).normalize();
 
+  // the dome
   const skyMat = keep(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { uTop: { value: new THREE.Color(o.top || '#070b1c') }, uLow: { value: new THREE.Color(o.low || '#1d2440') }, uFlash: { value: 0 },
       uGlow: { value: new THREE.Color(o.glow === null ? '#000000' : o.glow || '#4a2a3a') }, uGlowDir: { value: new THREE.Vector3(1, 0, 0) },
@@ -128,6 +200,7 @@ export function createSky(THREE, opts) {
   group.add(dome);
   const glowBase = skyMat.uniforms.uGlow.value.clone();
 
+  // the stars, scattered over the whole sky (those under the horizon come up as the night turns), round the pole
   const pole = new THREE.Vector3(0, Math.sin(lat), Math.cos(lat));
   const turn = new THREE.Group();
   const rnd = mulberry(o.seed || 7);
@@ -147,6 +220,7 @@ export function createSky(THREE, opts) {
   }
   group.add(turn);
 
+  // the moon (none at new moon), and its halo
   let moon = null, halo = null, ready = !o.moonImg;
   const mo = o.moonOpacity == null ? 1 : o.moonOpacity;
   if (k !== 0) {
@@ -167,10 +241,13 @@ export function createSky(THREE, opts) {
     }
   }
 
+  // the clouds
   const cloudMat = keep(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: CLOUD_FS, side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
     uniforms: { uT: { value: 0 }, uCover: { value: o.cover == null ? 0.2 : o.cover }, uWind: { value: new THREE.Vector2(...(o.wind || [0.02, 0.006])) },
       uMoonDir: { value: moonDir }, uMoon: { value: lit * (o.moonOpacity == null ? 1 : o.moonOpacity) }, uFlash: { value: 0 },
       uTint: { value: new THREE.Color(o.cloudTint || '#2a3148') } } }));
+  // the weather near by: rain falling round the player (two stacked layers of streaks sliding down, so it never
+  // runs out), and low mist banks drifting on the ground or the water
   const ground = o.ground || 0;
   let rainMesh = null;
   if (o.rain > 0) {
@@ -200,11 +277,14 @@ export function createSky(THREE, opts) {
   clouds.renderOrder = -7;
   group.add(clouds);
 
+  // Moves the sky to a point in the night.
   function update(st) {
     const s = st || {};
     const night = Math.max(0, Math.min(1, s.night || 0));
     const t = o.reduce ? 0 : (s.t || 0);
+    // the stars turn round the pole, 15 degrees an hour
     turn.quaternion.setFromAxisAngle(pole, -night * hours * Math.PI / 12);
+    // the dusk in the west fades over the first hour or so, the dawn in the east comes up over the last
     const dusk = Math.max(0, 1 - night * hours / 1.5);
     const dawn = s.dawn == null ? Math.max(0, 1 - (1 - night) * hours / 1.5) : Math.max(0, Math.min(1, s.dawn));
     skyMat.uniforms.uGlowDir.value.set(dusk >= dawn ? 1 : -1, 0, 0);
@@ -235,13 +315,15 @@ export function createSky(THREE, opts) {
 
   return {
     group, moonDir, update, phase: k,
+    /** how bright the moon is now (0 under the horizon or at new moon, to 1 full and high) */
     moonLight() { return moon && moon.visible ? lit * Math.min(1, moonDir.y * 4 + 0.2) : 0; },
+    /** new sky colours (a game matching its own painted horizon) */
     setColors(c) {
       if (c.top) skyMat.uniforms.uTop.value.set(c.top);
       if (c.low) skyMat.uniforms.uLow.value.set(c.low);
       if (c.cloudTint) cloudMat.uniforms.uTint.value.set(c.cloudTint);
     },
     stats() { return { stars: starMats.reduce((n, pm, i) => n + turn.children[i].geometry.attributes.position.count, 0), phase: k, name: NAMES[k], lit, clouds: cloudMat.uniforms.uCover.value, rain: rainMesh ? rainMesh.geometry.attributes.position.count / 4 : 0, mist: mist.length, ready }; },
-    dispose() { group.removeFromParent(); for (const x of owned) if (x.dispose) x.dispose(); owned.length = 0; },
+    dispose() { group.removeFromParent(); for (const x of owned) { if (x.dispose) x.dispose(); } owned.length = 0; },
   };
 }

@@ -5,14 +5,17 @@
 //   node harness/amazing3d/desk.mjs rule <id>                                                   one rule
 //   node harness/amazing3d/desk.mjs checklist                                                   the build checklist
 //   node harness/amazing3d/desk.mjs audit <audit.json>                                          the audit's verdict
-//   node harness/amazing3d/desk.mjs version                                                     where the rules came from
+//   node harness/amazing3d/desk.mjs version                                                where the rules came from
 //
 // The Admin's Amazing3D tile calls the same functions (harness/admin/server.mjs). npm run harness:3d runs this file.
+// Flow: the command names a function here; it reads rules.json once and prints its answer.
+// Works with: artaudit.mjs (the audit's verdict), rules.json and harness/admin/server.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { auditCheck, AUDIT_VIEWS, AUDIT_PARTS } from './artaudit.mjs';
 
+// This folder, and the largest audit it will read.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const AUDIT_MAX_BYTES = 128 * 1024;
 let cache = null;
@@ -29,7 +32,7 @@ export function source() { return JSON.parse(fs.readFileSync(path.join(HERE, 'so
 /** The areas, kinds and tags a search may name. */
 export function lists() {
   const r = load();
-  const set = (f) => [...new Set(r.rows.flatMap(f))].sort();
+  const set = (f) => [...new Set(r.rows.flatMap(f))].sort((a, b) => (a < b ? -1 : Number(a > b)));
   return { kinds: r.kinds, areas: set((x) => [x.area]), tags: set((x) => x.tags) };
 }
 
@@ -70,8 +73,10 @@ export function audit(input) {
   return { ok: true, result: r, views: AUDIT_VIEWS, parts: AUDIT_PARTS };
 }
 
+// One rule as a line of the list.
 function line(x) { return x.id + '  ' + x.title + '  [' + x.area + (x.held ? '; held by ' + x.held : '') + ']'; }
 
+// Runs the command and returns the exit code.
 export function main(argv = process.argv.slice(2)) {
   const [cmd, ...rest] = argv;
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };

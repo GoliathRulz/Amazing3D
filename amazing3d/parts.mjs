@@ -65,7 +65,7 @@ export function cutPiece(state, sculptor, partIndex, triangles, name) {
   const out = { json: { asset: { version: '2.0', generator: 'Amazing3D parts library' }, nodes: [{ name, mesh: 0 }], scenes: [{ nodes: [0] }], scene: 0, meshes: [], accessors: [], bufferViews: [], materials: [] }, bin: new Uint8Array() };
   const place = new Map();
   const index = new Uint32Array(triangles.length * 3);
-  triangles.forEach((triangle, t) => { for (let k = 0; k < 3; k++) { const point = sculptor.tri[triangle * 3 + k]; if (!place.has(point)) place.set(point, place.size); index[t * 3 + k] = place.get(point); } });
+  triangles.forEach((triangle, t) => { for (let k = 0; k < 3; k++) { const point = sculptor.tri[triangle * 3 + k]; if (!place.has(point)) { place.set(point, place.size); } index[t * 3 + k] = place.get(point); } });
   const points = [...place.keys()];
   const position = new Float32Array(points.length * 3);
   const normal = new Float32Array(points.length * 3);
@@ -90,16 +90,18 @@ export function cutPiece(state, sculptor, partIndex, triangles, name) {
     eachTexture(material, (slot) => {
       if (!textures.has(slot.index)) {
         const texture = copy(source.textures[slot.index]);
-        if (Number.isInteger(texture.sampler)) { if (!samplers.has(texture.sampler)) samplers.set(texture.sampler, (out.json.samplers ||= []).push(copy(source.samplers[texture.sampler])) - 1); texture.sampler = samplers.get(texture.sampler); }
+        if (Number.isInteger(texture.sampler)) { if (!samplers.has(texture.sampler)) { out.json.samplers ||= []; samplers.set(texture.sampler, out.json.samplers.push(copy(source.samplers[texture.sampler])) - 1); } texture.sampler = samplers.get(texture.sampler); }
         eachSource(texture, (holder) => {
           if (!images.has(holder.source)) {
             const image = copy(source.images[holder.source]);
             image.bufferView = addBytes(out, viewBytes(state, image.bufferView));
-            images.set(holder.source, (out.json.images ||= []).push(image) - 1);
+            out.json.images ||= [];
+            images.set(holder.source, out.json.images.push(image) - 1);
           }
           holder.source = images.get(holder.source);
         });
-        textures.set(slot.index, (out.json.textures ||= []).push(texture) - 1);
+        out.json.textures ||= [];
+        textures.set(slot.index, out.json.textures.push(texture) - 1);
       }
       slot.index = textures.get(slot.index);
     });
@@ -114,9 +116,9 @@ export function cutPiece(state, sculptor, partIndex, triangles, name) {
 /** List the extensions a file really uses, so a reader knows what it needs. */
 export function nameExtensions(json) {
   const used = new Set();
-  const walk = (value) => { if (!value || typeof value !== 'object') return; for (const [key, inner] of Object.entries(value)) { if (key === 'extensions') Object.keys(inner).forEach((name) => used.add(name)); walk(inner); } };
+  const walk = (value) => { if (!value || typeof value !== 'object') { return; } for (const [key, inner] of Object.entries(value)) { if (key === 'extensions') { Object.keys(inner).forEach((name) => used.add(name)); } walk(inner); } };
   walk({ ...json, extensionsUsed: null, extensionsRequired: null });
-  if (used.size) json.extensionsUsed = [...used].sort(); else delete json.extensionsUsed;
+  if (used.size) json.extensionsUsed = [...used].sort((a, b) => (a < b ? -1 : Number(a > b))); else delete json.extensionsUsed;
   const required = (json.extensionsRequired || []).filter((name) => used.has(name));
   if (required.length) json.extensionsRequired = required; else delete json.extensionsRequired;
 }
@@ -129,7 +131,7 @@ export function applyPart(state, part, name) {
   if (!(from.meshes || []).length) throw new Error('That file has no mesh to add as a part.');
   if (json.nodes.length + from.nodes.length + 1 > 10000) throw new Error('This working copy cannot hold that many more parts.');
   const base = {};
-  for (const list of ['nodes', 'meshes', 'accessors', 'bufferViews', 'materials', 'textures', 'images', 'samplers', 'skins']) base[list] = (json[list] ||= []).length;
+  for (const list of ['nodes', 'meshes', 'accessors', 'bufferViews', 'materials', 'textures', 'images', 'samplers', 'skins']) { json[list] ||= []; base[list] = json[list].length; }
   const move = (holder, key, list) => { if (Number.isInteger(holder?.[key])) holder[key] += base[list]; };
   const offset = Math.ceil(state.bin.length / 4) * 4;
   const joined = new Uint8Array(offset + part.bin.length);
@@ -149,12 +151,13 @@ export function applyPart(state, part, name) {
   for (const skin of from.skins || []) { move(skin, 'inverseBindMatrices', 'accessors'); move(skin, 'skeleton', 'nodes'); skin.joints = skin.joints.map((joint) => joint + base.nodes); }
   const children = new Set(from.nodes.flatMap((node) => node.children || []));
   const roots = (from.scenes?.[from.scene ?? 0]?.nodes || from.nodes.map((_, index) => index).filter((index) => !children.has(index))).map((index) => index + base.nodes);
-  for (const node of from.nodes) { if (node.children) node.children = node.children.map((child) => child + base.nodes); move(node, 'mesh', 'meshes'); move(node, 'skin', 'skins'); delete node.camera; }
+  for (const node of from.nodes) { if (node.children) { node.children = node.children.map((child) => child + base.nodes); } move(node, 'mesh', 'meshes'); move(node, 'skin', 'skins'); delete node.camera; }
   for (const list of Object.keys(base)) { json[list].push(...(from[list] || [])); if (!json[list].length) delete json[list]; }
   json.nodes.push({ name: name.trim(), children: roots });
   json.scenes ||= [{ nodes: [] }];
   json.scene ??= 0;
-  (json.scenes[json.scene].nodes ||= []).push(json.nodes.length - 1);
+  json.scenes[json.scene].nodes ||= [];
+  json.scenes[json.scene].nodes.push(json.nodes.length - 1);
   const required = new Set([...(json.extensionsRequired || []), ...(from.extensionsRequired || [])]);
   if (required.size) json.extensionsRequired = [...required];
   nameExtensions(json);
@@ -202,11 +205,14 @@ export function applyPicture(state, operation, picture) {
     // The picture now holds the surface's own colour, so the tint must not colour it twice.
     const surface = (material.pbrMetallicRoughness ||= {});
     surface.baseColorFactor = [1, 1, 1, surface.baseColorFactor?.[3] ?? 1];
-    image = (json.images ||= []).push({ name: 'Painted' }) - 1;
-    surface.baseColorTexture = { index: (json.textures ||= []).push({ source: image }) - 1 };
+    json.images ||= [];
+    image = json.images.push({ name: 'Painted' }) - 1;
+    json.textures ||= [];
+    surface.baseColorTexture = { index: json.textures.push({ source: image }) - 1 };
   }
   if (!json.images?.[image]) throw new Error('That picture is not in this model.');
-  (state.pictures ||= new Map()).set(image, picture);
+  state.pictures ||= new Map();
+  state.pictures.set(image, picture);
 }
 
 /** Put the painted pictures in the file and drop the ones they replaced. */

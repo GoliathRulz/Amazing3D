@@ -1,5 +1,7 @@
-/* harness/amazing3d/studio/author.css - GENERATED: the Author workspace's look.
-   Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md). */
+/*
+ * harness/amazing3d/studio/author.css - GENERATED: the Author workspace's look.
+ * Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+ */
 .a3d-author { padding: 14px 16px; color: var(--a3d-parch); }
 .a3d-author * { box-sizing: border-box; }
 .a3d-author .author-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 12px; }

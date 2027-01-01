@@ -36,6 +36,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import (
     binary_closing,
     binary_dilation,
@@ -59,11 +60,15 @@ KEEP_RINGS = (
 )
 ALBEDO = 165.0
 ALBEDO_GAIN = 1.22
+SHINE_FROM, SHINE_SPAN, SHINE_ROUND, SHINE_FILL, SHINE_PAD = 0.06, 0.12, 0.35, 0.05, 0.08
+SHINE_KEEP = ((33, 133, 159, 145), (362, 263, 386, 374), (61, 291, 0, 17))
+SHINE_GRAIN = (0.85, 1.15)
 SKIN_FOUND = 0.3
 SEAM_BAND = 1 / 128.0
 UNDER = 0.3
 MOUTH_KEEP = (0.15, 0.25)
 SIDE_DARK = 0.8
+SIDE_GROW = 0.15
 SIDE_BROW_RED = 0.04
 BROW = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336]
 FEATURE_SOFT = (
@@ -88,6 +93,11 @@ ART_CORNER = (0.05, 0.03, 0.6)
 MOUTH_SHIFT_MAX = 0.15
 MIRROR_DETAIL = 0.012
 NOSE_WING = ([48, 64, 98, 278, 294, 327], 0.07)
+EYE_MATCH = (33, 263, 133, 362)
+EYE_HELD = (1, 4, 98, 327, 61, 291, 152, 168, 234, 454, 10)
+EDGE_BAND, EDGE_FLOOR, EDGE_DROP = (0.03, 0.08), 0.03, 0.2
+BROW_PAD = 0.05
+BROW_REACH = (0.04, 0.09)
 HAIR_DEFAULT = np.array([90, 60, 40.0])
 
 
@@ -103,6 +113,7 @@ def parse(argv):
     p.add_argument('--side-x', type=float, default=0.3)
     p.add_argument('--tone', type=float, default=0.4)
     p.add_argument('--data')
+    p.add_argument('--brow-shift')
     return p.parse_args(argv)
 
 
@@ -176,7 +187,30 @@ def even_light(art, A, r):
     cheek[: int(A[1, 1] - 0.3 * r * 4)] = False
     cheek[int(A[13, 1]) :] = False
     own = np.median(flat[cheek].mean(1))
+    flat = unshine(flat, sk, A, r)
     return np.clip(flat * (min(ALBEDO, ALBEDO_GAIN * own) / own), 0, 255), sk, L
+
+
+def unshine(flat, sk, A, r):
+    """The art's painted shine taken out of the skin (L1479): a spot both lighter and less coloured than the skin
+    round it (SHINE_FROM brighter, its saturation lower) goes back to that skin's brightness, by how far it is past
+    each over SHINE_SPAN. The eyes and lips keep theirs. Painted as colour, a nose tip's shine rendered as a pale grey
+    spot once the render's own light lay over it."""
+    Lf = flat.mean(2)
+    sat = (flat.max(2) - flat.min(2)) / np.maximum(flat.max(2), 1)
+    near = gaussian_filter(sk.astype(np.float32), SHINE_FILL * r) > 0.3
+    for ids in SHINE_KEEP:
+        lo, hi = A[list(ids)].min(0) - SHINE_PAD * r, A[list(ids)].max(0) + SHINE_PAD * r
+        near[int(lo[1]) : int(hi[1]), int(lo[0]) : int(hi[0])] = False
+    wt = gaussian_filter(near.astype(np.float32), SHINE_ROUND * r) + 1e-3
+    round_L = gaussian_filter(Lf * near, SHINE_ROUND * r) / wt
+    round_sat = gaussian_filter(sat * near, SHINE_ROUND * r) / wt
+    w = np.clip((Lf / np.maximum(round_L, 1) - 1 - SHINE_FROM) / SHINE_SPAN, 0, 1)
+    w *= np.clip((round_sat - sat) / (SHINE_SPAN * np.maximum(round_sat, 1e-3)), 0, 1) * near
+    w = gaussian_filter(w, SHINE_FILL * r)[..., None]
+    skin = np.stack([gaussian_filter(flat[..., c] * near, SHINE_ROUND * r) / wt for c in range(3)], -1)
+    grain = np.clip(Lf / np.maximum(gaussian_filter(Lf, SHINE_FILL * r), 1), *SHINE_GRAIN)[..., None]
+    return flat * (1 - w) + skin * grain * w
 
 
 def masks(a, art, A, W, H, r):
@@ -215,7 +249,7 @@ def masks(a, art, A, W, H, r):
         dp.polygon(
             [tuple(c_ + (p_ - c_) * (1 + EYE_GUARD * wide / max(np.linalg.norm(p_ - c_), 1e-3))) for p_ in P], fill=255
         )
-    prot = np.asarray(prot) > 0
+    prot = (np.asarray(prot) > 0) | brow_guard(A, W, H)
     if a.hairseg:
         z = np.load(a.hairseg)
         gw = max(2.0, 0.012 * fh)
@@ -233,6 +267,16 @@ def masks(a, art, A, W, H, r):
         faceok, hseg = np.ones((H, W), bool), np.zeros((H, W), bool)
     strand &= ~(prot & ~hseg)
     return mk, fore, strand, faceok, prot & ~hseg
+
+
+def brow_guard(A, W, H):
+    """The brows themselves, kept from the strand rule (L1502): each brow ring drawn as it is and grown BROW_PAD eye
+    corner spans. The ring scaled from its middle missed an arched brow's underside halfway out and its tail, and the
+    dark brow there, by the hair, was taken for strands: a step under the brow and a clipped tail."""
+    browed = Image.new('L', (W, H), 0)
+    for grp in KEEP_RINGS[:2]:
+        ImageDraw.Draw(browed).polygon([tuple(A[i, :2]) for i in grp], fill=255)
+    return distance_transform_edt(np.asarray(browed) == 0) <= BROW_PAD * np.linalg.norm(A[33, :2] - A[263, :2])
 
 
 def lash_strands(flat, A):
@@ -384,7 +428,13 @@ def profile_shade(faceok, r, sideflat, skinmask):
     redder = (
         sideflat[..., 1] / np.maximum(sideflat[..., 0], 1) < near[..., 1] / np.maximum(near[..., 0], 1) - SIDE_BROW_RED
     )
-    return near, redder, side_dark
+    return near, grown(redder, r), grown(side_dark, r)
+
+
+def grown(mask, r):
+    """A profile mark grown by SIDE_GROW of r and feathered over the same width (L1473), 0 to 1."""
+    k = max(1, int(round(SIDE_GROW * r)))
+    return np.clip(gaussian_filter(binary_dilation(mask, iterations=k).astype(np.float32), k / 2) * 2, 0, 1)
 
 
 def view_weights(XE, a, corners, n, SD, P):
@@ -395,6 +445,18 @@ def view_weights(XE, a, corners, n, SD, P):
     far = np.linalg.norm(corners - P[:, :2].mean(0), axis=1).min()
     wsd *= float(np.clip((far - MOUTH_KEEP[0] * XE) / (MOUTH_KEEP[1] * XE), 0, 1))
     return wf, wsd
+
+
+def point_normals(V, tris):
+    """Each body point's own direction (L1506), so the front and the profile blend smoothly over the small faces round
+    it: one weight a triangle, from its own flat face, made whole triangles jump between the two paints, a jagged
+    edge where the nose meets the cheek, in front and in profile."""
+    f = np.array([v for v, _ in tris])
+    n = np.cross(V[f[:, 1]] - V[f[:, 0]], V[f[:, 2]] - V[f[:, 0]])
+    out = np.zeros_like(V)
+    for j in range(3):
+        np.add.at(out, f[:, j], n)
+    return out / (np.linalg.norm(out, axis=1)[:, None] + 1e-12)
 
 
 def front_paint(s, tri, b):
@@ -415,8 +477,8 @@ def side_paint(s, tri, b):
     sf_ = p.flat[qy, qx]
     vis = ((b @ tri.dx) >= p.near[qy, qx] - 0.02) & tri.okside[qy, qx] & s.faceok[qy, qx]
     vis &= (sf_[:, 1] > 0.62 * sf_[:, 0]) & (sf_[:, 0] - sf_[:, 2] < 110)
-    feat = p.dark[qy, qx] | (tri.inband & p.redder[qy, qx])
-    return np.where(feat[:, None], p.skin[qy, qx], sf_), vis
+    feat = np.maximum(p.dark[qy, qx], p.redder[qy, qx] * tri.inband)[:, None]
+    return feat * p.skin[qy, qx] + (1 - feat) * sf_, vis
 
 
 def paint_triangle(s, v, t):
@@ -426,10 +488,10 @@ def paint_triangle(s, v, t):
     U[:, 1] = N - U[:, 1]
     n = np.cross(P[1] - P[0], P[2] - P[0])
     n /= np.linalg.norm(n) + 1e-12
-    wf, wsd = view_weights(s.XE, s.a, s.corners, n, s.SD, P)
-    if wf + wsd < 1e-4:
+    each = np.array([view_weights(s.XE, s.a, s.corners, s.VN[i], s.SD, s.V[[i]]) for i in v])
+    if each.max(0).sum() < 1e-4:
         return
-    tri = SimpleNamespace(P=s.front.place(P), z=P[:, 2], dx=np.abs(P[:, 0]), wf=wf)
+    tri = SimpleNamespace(P=s.front.place(P), z=P[:, 2], dx=np.abs(P[:, 0]))
     tri.inband = s.band[0] < P[:, 1].mean() < s.band[1]
     tri.okside = s.skinmask if n[1] < -UNDER else s.sideok
     tri.Ps = s.side.place(P) if s.SD else None
@@ -439,11 +501,11 @@ def paint_triangle(s, v, t):
         k = (x >= 0) & (x < N) & (y >= 0) & (y < N)
         x, y, b = x[k], y[k], b[k]
         col, wt = np.zeros((len(x), 3)), np.zeros(len(x))
-        ws = np.full(len(x), wsd)
-        if wf > 0:
+        tri.wf, ws = (b @ each).T
+        if each[:, 0].max() > 0:
             col, wt, left = front_paint(s, tri, b)
             ws = ws * left
-        if wsd > 0:
+        if each[:, 1].max() > 0:
             sf_, vis = side_paint(s, tri, b)
             col += (vis * ws)[:, None] * sf_
             wt += vis * ws
@@ -492,10 +554,14 @@ def main(argv):
     moves *= np.minimum(1, MOUTH_SHIFT_MAX * mw / np.maximum(np.linalg.norm(moves, axis=1), 1e-9))[:, None]
     print('facebake: mouth corners read %s px off the straight fit' % np.round(moves, 1).tolist())
 
+    warp = eye_warp(to_art(V[idx[list(EYE_MATCH + EYE_HELD)]]), A)
+    brow = brow_field(json.load(open(a.brow_shift)), A) if a.brow_shift else None
+
     def to_front(p):
-        """A body point in the art's pixels, front view, with the mouth corners met."""
+        """A body point in the art's pixels, front view, with the mouth corners, the eye corners and the brows met."""
         q = to_art(p)
-        return q + corner_shift(q, ends, moves, MOUTH_REACH * mw)
+        q = q + corner_shift(q, ends, moves, MOUTH_REACH * mw) + warp(q.reshape(-1, 2)).reshape(q.shape)
+        return q if brow is None else q + brow(q)
 
     H, W = art.shape[:2]
     zb = depth(tris, V, to_front, lambda p: p[:, 2], W, H)
@@ -522,6 +588,7 @@ def main(argv):
     pf = np.clip(gaussian_filter(protok.astype(np.float32), FEATURE_SOFT * r) * 2, 0, 1)
     keepf = 1 - pf
     mk = np.maximum(mk, 255 * pf)
+    mk = cheek_edge(mk, A, pf, (H, W)) if SD else mk
     skinmask = gaussian_filter(sk.astype(np.float32), 2) > 0.5
     near, redder, side_dark = profile_shade(faceok, r, sideflat, skinmask)
     yb = V[idx[BROW], 1].mean()
@@ -532,6 +599,7 @@ def main(argv):
     side = SimpleNamespace(place=to_side, near=zs, flat=sideflat, dark=side_dark, redder=redder, skin=near)
     s = SimpleNamespace(a=a, V=V, T=T, N=N, W=W, H=H, SD=SD, XE=XE, corners=corners, band=band, tex=tex, share=share)
     s.faceok, s.protok, s.skinmask, s.sideok, s.front, s.side = faceok, protok, skinmask, sideok, front, side
+    s.VN = point_normals(V, tris)
     for v, t in tris:
         paint_triangle(s, v, t)
     if SD:
@@ -546,6 +614,21 @@ def main(argv):
     json.dump({'skin': [round(float(x)) for x in SKIN]}, open(a.out + '.json', 'w'))
     print('facebake: wrote %s, base skin %s' % (a.out, SKIN.round()))
     return 0
+
+
+def cheek_edge(mk, A, pf, shape):
+    """The front's keep eased down toward the face's outline below the eyes (L1500), the profile painting there: the
+    front picture's cheek edge holds the dark gap between cheek and ear, and its weight showed through as a dark patch
+    before each ear. Nothing of the front within EDGE_BAND[0] of the outline (shares of the face's width), all of it
+    from EDGE_BAND[1] in, never under EDGE_FLOOR; whole above the eye line, eased in over EDGE_DROP of the way to the
+    chin; the brows, eyes and mouth (pf) kept whole."""
+    im = Image.new('L', (shape[1], shape[0]), 0)
+    ImageDraw.Draw(im).polygon([tuple(A[i, :2]) for i in OVAL], fill=255)
+    d = distance_transform_edt(np.asarray(im) > 0) / abs(A[454, 0] - A[234, 0])
+    ease = np.clip((d - EDGE_BAND[0]) / (EDGE_BAND[1] - EDGE_BAND[0]), 0, 1)
+    top, low = A[[33, 263], 1].mean(), A[152, 1]
+    ease = np.maximum(ease, 1 - np.clip((np.arange(shape[0])[:, None] - top) / (EDGE_DROP * (low - top)), 0, 1))
+    return np.maximum(mk * np.maximum(ease, EDGE_FLOOR), 255 * pf)
 
 
 def art_corner(L, A, i, mw):
@@ -572,6 +655,45 @@ def art_corner(L, A, i, mw):
             if miss > 2:
                 break
     return last
+
+
+def eye_warp(at, A):
+    """The smooth move (L1490) taking the straight fit's eye corners (the first of at, EYE_MATCH) onto the art's,
+    the rest of at (EYE_HELD) kept still: a thin plate spline over art pixels."""
+    d = np.zeros_like(at)
+    n = len(EYE_MATCH)
+    d[:n, 0] = A[list(EYE_MATCH), 0] - at[:n, 0]
+    print('facebake: eye corners read %s px off the straight fit' % np.round(d[:n, 0], 1).tolist())
+    return RBFInterpolator(at, d, kernel='thin_plate_spline')
+
+
+def brow_field(sides, A):
+    """The brow step's move of the art lookup (L1497): at each of the art's brow line places (tools/browreach.py
+    moves(), in eye corner spans W) its move in art pixels, in full within BROW_REACH[0] W of a place and eased to
+    nothing at BROW_REACH[1], the places' moves averaged where they overlap; the lids and the hairline lie past it."""
+    W = float(np.linalg.norm(A[263] - A[33]))
+    u = (A[263] - A[33]) / W
+    v = np.array([u[1], -u[0]])
+    mid = (A[33] + A[263]) / 2
+    C, D = [], []
+    for side, s in zip((1, -1), sides):
+        o = -side * u
+        for x, h, dx, dy in zip(s['x'], s['h'], s['dx'], s['dy']):
+            C.append(mid + (x * o + h * v) * W)
+            D.append((dx * o + dy * v) * W)
+    C, D = np.array(C), np.array(D)
+    print('facebake: brow paint moved up to %.1f px' % np.abs(D).max())
+
+    def move(q):
+        """The lookup's move at art points q."""
+        flat = q.reshape(-1, 2)
+        dist = np.linalg.norm(flat[:, None] - C[None], axis=-1) / W
+        t = np.clip((BROW_REACH[1] - dist) / (BROW_REACH[1] - BROW_REACH[0]), 0, 1)
+        wt = t * t * (3 - 2 * t)
+        out = (wt[..., None] * D[None]).sum(1) / np.maximum(wt.sum(1), 1)[:, None]
+        return out.reshape(q.shape)
+
+    return move
 
 
 def corner_shift(P, anchors, moves, reach):

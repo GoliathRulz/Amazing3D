@@ -2,10 +2,14 @@
 each a GLB with its skin, its rig and every face shape it was built with (L1320).
 
     $BPY tools/persontiers.py <painted.blend> <best.json> <out_dir> [--name person] [--pc 60000] [--phone 20000]
+        [--pose pose.json]
 
 painted.blend is tools/facemake.py's built and painted body (work_dir/build/painted.blend), best.json the tuner's dials
 (work_dir/tune/best.json). The dials are set into the shape (each tune:<target> key folded into the basis and every
 other key, then taken out), the light dials are left out, and the expression is not set: the versions stand at rest.
+pose.json (work_dir/pose.json, L1518) is the resting face the gate scored: each of its values is folded into the basis
+too, the corrections (CORRECTIONS) dropped, and each expression key keeps the rest of its move, so at 1 it ends where
+it did; without it a version opened with the lids' own clearance and the art's squint off, a stare.
 
 The three versions (the kit's standing rule S46 and the device rule): the Original keeps every triangle; the PC and
 Phone versions are thinned to their budgets (PC_TRIS, PHONE_TRIS for a character) with the head kept as built: below
@@ -35,6 +39,9 @@ from mathutils import kdtree
 
 BASE_COLOUR = 'Base Color'
 TUNED = 'tune:'
+CORRECTIONS = ('lidclear', 'frontfit', 'cornerseal', 'wingcut')
+ROOT_SIDE, ROOT_OFF = 8, 0.0012
+NEAR_LASHES = 60
 
 
 PC_TRIS, PHONE_TRIS = 60000, 20000
@@ -77,14 +84,22 @@ def set_keys(o, keys):
     o.data.update()
 
 
-def fold_dials(o, best):
-    """Folds each tune:<target> key into the basis at its best value and drops every tune key."""
+def fold_dials(o, best, rest=None):
+    """Folds each tune:<target> key into the basis at its best value and drops every tune key; with rest (the pose,
+    L1518) each of its values too: a correction on at rest is dropped, and an expression key keeps (1 - v) of its move
+    at 0, so at 1 it ends where it did."""
     keys = keys_of(o)
     if not keys:
         return
-    base = keys[0][2]
+    base, rest = keys[0][2], rest or {}
     move = sum((best.get(name, 0.0) * (co - base) for name, _, co in keys if name.startswith(TUNED)), 0)
-    kept = [(name, value, co + move) for name, value, co in keys if not name.startswith(TUNED)]
+    move = move + sum((rest[name] * (co - base) for name, _, co in keys[1:] if rest.get(name)), 0)
+    kept = [(keys[0][0], keys[0][1], base + move)]
+    for name, value, co in keys[1:]:
+        v = rest.get(name, 0.0)
+        if name.startswith(TUNED) or (name in CORRECTIONS and v):
+            continue
+        kept.append((name, 0.0 if name in rest else value, base + move + (1 - v) * (co - base)))
     set_keys(o, kept)
 
 
@@ -192,18 +207,32 @@ def follow_lashes(P, lashes, ob, verts):
             ma.object = m.object
 
 
-def add_lash_card(ang, d, faces, q, uvs, verts):
-    edges = np.linspace(ang.min(), ang.max(), LASH_BINS + 2)
-    row0, row1 = [], []
-    for i in range(LASH_BINS + 1):
-        m = (ang >= edges[i]) & (ang <= edges[i + 1])
-        if m.sum() < 3:
-            continue
-        qq, dd = q[m], d[m]
-        row0.append(qq[dd <= np.quantile(dd, 0.1)].mean(0))
-        row1.append(qq[dd >= np.quantile(dd, 0.9)].mean(0))
-    k = len(verts)
-    n = len(row0)
+def strands_of(o, P):
+    """The point numbers of each lash strand: a strand is a loose piece of the mesh."""
+    own = np.arange(len(P))
+    E = np.array([e.vertices[:] for e in o.data.edges])
+    while True:
+        was = own.copy()
+        low = np.minimum(own[E[:, 0]], own[E[:, 1]])
+        np.minimum.at(own, E[:, 0], low)
+        np.minimum.at(own, E[:, 1], low)
+        own = own[own]
+        if (own == was).all():
+            return [np.flatnonzero(own == k) for k in np.unique(own)]
+
+
+def add_lash_card(roots, tips, faces, uvs, verts):
+    """One strip of lash along a lid, from its strands' roots to their tips (L1518)."""
+    order = np.argsort(roots[:, 0])
+    z = roots[order, 2]
+    mid = np.array([np.median(z[max(0, i - ROOT_SIDE) : i + ROOT_SIDE + 1]) for i in range(len(z))])
+    order = order[np.abs(z - mid) < ROOT_OFF]
+    parts = [p for p in np.array_split(order, LASH_BINS + 1) if len(p)]
+    row0 = [roots[p].mean(0) for p in parts]
+    row1 = [tips[p].mean(0) for p in parts]
+    for row, own in ((row0, roots), (row1, tips)):
+        row[0], row[-1] = own[order[:2]].mean(0), own[order[-2:]].mean(0)
+    k, n = len(verts), len(parts)
     for i in range(n):
         verts += [tuple(row0[i]), tuple(row1[i])]
     for i in range(n - 1):
@@ -211,7 +240,33 @@ def add_lash_card(ang, d, faces, q, uvs, verts):
         faces.append((a_, b_, b_ + 1, a_ + 1))
         u0, u1 = i / (n - 1), (i + 1) / (n - 1)
         uvs.append([(u0, 0), (u1, 0), (u1, 1), (u0, 1)])
-    return n, verts
+    return verts
+
+
+def lash_ends(lashes, P, pieces, c, side):
+    """Each strand on one side as (root, tip, its root's fall in a blink): the root is its point nearest the eye's
+    middle c, the tip its point farthest from the root."""
+    keys = {k: co for k, _, co in keys_of(lashes)}
+    drop = sum((keys[k] - P for k in ('eyeBlinkLeft', 'eyeBlinkRight') if k in keys), np.zeros_like(P))[:, 2]
+    ends = []
+    for g in pieces:
+        q = P[g]
+        if q[:, 0].mean() * side > 0:
+            a = int(np.argmin(np.linalg.norm(q - c, axis=1)))
+            b = int(np.argmax(np.linalg.norm(q - q[a], axis=1)))
+            ends.append((q[a], q[b], drop[g[a]]))
+    return ends
+
+
+def upper_lid(ends):
+    """Which strands are the upper lid's: a root that goes down in a blink, judged against its NEAR_LASHES neighbours
+    along the lid, since the lid falls less toward its corners (by which way a tip points, corner lashes went to the
+    wrong lid, L1518); by the tip's way only when no blink moves them."""
+    x = np.array([e[0][0] for e in ends])
+    fall = np.array([e[2] for e in ends])
+    if not fall.any():
+        return np.array([e[1][2] > e[0][2] for e in ends])
+    return np.array([fall[i] < 0.5 * fall[np.argsort(np.abs(x - x[i]))[:NEAR_LASHES]].min() for i in range(len(x))])
 
 
 def lash_cards(lashes, eyes, img):
@@ -221,17 +276,14 @@ def lash_cards(lashes, eyes, img):
     P = np.array([v.co[:] for v in lashes.data.vertices])
     E = np.array([v.co[:] for v in eyes.data.vertices])
     verts, faces, uvs = [], [], []
+    pieces = strands_of(lashes, P)
     for side in (1, -1):
-        e = E[E[:, 0] * side > 0]
-        c = e.mean(0)
-        own = P[P[:, 0] * side > 0]
-        for lid in (1, -1):
-            q = own[(own[:, 2] - c[2]) * lid > 0]
-            if len(q) < LASH_BINS * 4:
-                continue
-            ang = np.arctan2(q[:, 2] - c[2], (q[:, 0] - c[0]) * side)
-            d = np.linalg.norm(q - c, axis=1)
-            n, verts = add_lash_card(ang, d, faces, q, uvs, verts)
+        ends = lash_ends(lashes, P, pieces, E[E[:, 0] * side > 0].mean(0), side)
+        upper = upper_lid(ends)
+        for lid in (True, False):
+            own = [e for e, u in zip(ends, upper) if u == lid]
+            if len(own) >= LASH_BINS:
+                verts = add_lash_card(np.array([e[0] for e in own]), np.array([e[1] for e in own]), faces, uvs, verts)
     me = bpy.data.meshes.new('lash_cards')
     me.from_pydata(verts, [], faces)
     uv = me.uv_layers.new(name='UVMap')
@@ -348,6 +400,7 @@ def parse(argv):
         flag.get('--name', 'person'),
         int(flag.get('--pc', PC_TRIS)),
         int(flag.get('--phone', PHONE_TRIS)),
+        flag.get('--pose'),
     )
 
 
@@ -384,39 +437,48 @@ def make_tier(budget, meshes, name, out, rep, tier):
     print('persontiers: %s %d triangles%s' % (tier, total(), '' if not budget else ' (budget %d)' % budget))
 
 
+def faults(rep):
+    """Each version over its budget or with a head point moved, in words."""
+    V = rep['versions'].items()
+    fails = [
+        '%s: %d triangles over %d' % (t, r['triangles'], r['budget'])
+        for t, r in V
+        if r['budget'] and r['triangles'] > r['budget']
+    ]
+    return fails + [
+        '%s: a head point moved %.6f m' % (t, r['head_moved_m']) for t, r in V if r['head_moved_m'] > HEAD_EPS
+    ]
+
+
+def opened(blend, best, rest):
+    """The blend opened with its dials and resting face folded in, helpers hidden, the skin flattened: its meshes."""
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
+    bpy.ops.file.make_paths_absolute()
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    for o in meshes:
+        fold_dials(o, best, rest)
+    for o in meshes:
+        if not o.data.shape_keys:
+            o.hide_render = o.hide_viewport = True
+            o.hide_set(True)
+    flatten_skin()
+    return [o for o in meshes if o.data.shape_keys]
+
+
 def main(argv):
     """Makes and writes the three versions."""
-    blend, bestf, out, name, pc, phone = parse(argv)
-    for f in (blend, bestf):
+    blend, bestf, out, name, pc, phone, posef = parse(argv)
+    for f in (blend, bestf) + ((posef,) if posef else ()):
         if not os.path.exists(f):
             print('persontiers: no file %s' % f)
             return 2
     os.makedirs(out, exist_ok=True)
     best = {k: v for k, v in json.load(open(bestf)).items() if k.startswith(TUNED)}
+    rest = json.load(open(posef)) if posef else {}
     rep = {'versions': {}}
     for tier, budget in (('original', None), ('pc', pc), ('phone', phone)):
-        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
-        bpy.ops.file.make_paths_absolute()
-        meshes = [o for o in bpy.data.objects if o.type == 'MESH']
-        for o in meshes:
-            fold_dials(o, best)
-        for o in meshes:
-            if not o.data.shape_keys:
-                o.hide_render = o.hide_viewport = True
-                o.hide_set(True)
-        meshes = [o for o in meshes if o.data.shape_keys]
-        flatten_skin()
-        make_tier(budget, meshes, name, out, rep, tier)
-    fails = [
-        '%s: %d triangles over %d' % (t, r['triangles'], r['budget'])
-        for t, r in rep['versions'].items()
-        if r['budget'] and r['triangles'] > r['budget']
-    ]
-    fails += [
-        '%s: a head point moved %.6f m' % (t, r['head_moved_m'])
-        for t, r in rep['versions'].items()
-        if r['head_moved_m'] > HEAD_EPS
-    ]
+        make_tier(budget, opened(blend, best, rest), name, out, rep, tier)
+    fails = faults(rep)
     rep['pass'], rep['fails'] = not fails, fails
     json.dump(rep, open(os.path.join(out, name + '.tiers.json'), 'w'), indent=1)
     print('persontiers: %s' % ('PASS' if not fails else 'FAIL: ' + '; '.join(fails)))

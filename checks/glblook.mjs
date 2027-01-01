@@ -457,20 +457,37 @@ export function skinnedRide(acc, sk, e, rides) {
   }
   return rides;
 }
-export function faceRound(holders, c, r, n, q, nn) {
+function skinNear(holders, c, r) {
+  const out = [];
   for (const h of holders) {
     if (!h.N) continue;
     for (let v = 0; v < h.P.length; v += 3) {
       const dd = Math.sqrt((h.P[v] - c[0]) ** 2 + (h.P[v + 1] - c[1]) ** 2 + (h.P[v + 2] - c[2]) ** 2);
       if (dd < 1.05 * r || dd > 2 * r) continue;
-      n++;
-      for (let k = 0; k < 3; k++) {
-        q[k] += h.P[v + k];
-        nn[k] += h.N[v + k];
-      }
+      out.push([h.P[v], h.P[v + 1], h.P[v + 2], h.N[v], h.N[v + 1], h.N[v + 2]]);
+    }
+  }
+  return out;
+}
+export function faceRound(holders, c, r, n, q, nn) {
+  const near = skinNear(holders, c, r),
+    way = [0, 0, 0];
+  for (const p of near) for (let k = 0; k < 3; k++) way[k] += p[3 + k];
+  for (const p of near) {
+    if (p[3] * way[0] + p[4] * way[1] + p[5] * way[2] < 0) continue;
+    n++;
+    for (let k = 0; k < 3; k++) {
+      q[k] += p[k];
+      nn[k] += p[3 + k];
     }
   }
   return n;
+}
+export function outOfFace(c, r, n, q, nn) {
+  const L = Math.hypot(...nn) || 1;
+  return (
+    (((c[0] - q[0] / n) * nn[0]) / L + ((c[1] - q[1] / n) * nn[1]) / L + ((c[2] - q[2] / n) * nn[2]) / L + r) / (2 * r)
+  );
 }
 export function growWay(up) {
   if (up > 0.6) return '; the gap is above and below it: make the eye taller (its height radius)';

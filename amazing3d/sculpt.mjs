@@ -456,7 +456,7 @@ export class Sculptor {
     const { json, bin } = state;
     const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
     const layouts = new Map();
-    const layout = (index) => { if (!layouts.has(index)) layouts.set(index, layoutOf(json, bin, index)); return layouts.get(index); };
+    const layout = (index) => { if (!layouts.has(index)) { layouts.set(index, layoutOf(json, bin, index)); } return layouts.get(index); };
     const changed = new Set();
     for (const group of lit) {
       const before = this.face.slice(group * 3, group * 3 + 3);

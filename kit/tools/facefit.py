@@ -30,6 +30,7 @@ profile further by rendering), rig/human.py (builds the spec).
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -146,9 +147,17 @@ def tie_points(rest, verts, cam, marks):
 EDGE_SHARE = 0.5
 
 
+def own_art(side):
+    """The profile's picture, opened only when it is still the one the person's side.json was made from (L1513): a
+    saved face folder refitted later read the app's shared work picture, by then another person's, without a word."""
+    if side.get('sha') and hashlib.sha256(open(side['art'], 'rb').read()).hexdigest() != side['sha']:
+        sys.exit('facefit: %s is no longer the picture side.json was made from; write side.json again' % side['art'])
+    return Image.open(side['art'])
+
+
 def profile_rows(side):
     """The art's profile, row by row: the furthest figure pixel on the face's side, from alpha or a green screen."""
-    im = Image.open(side['art'])
+    im = own_art(side)
     a = np.asarray(im.convert('RGBA')).astype(int)
     if (a[..., 3] < 13).mean() > 0.01:
         figure = a[..., 3] > 128

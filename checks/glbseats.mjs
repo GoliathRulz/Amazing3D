@@ -11,6 +11,7 @@ import {
   boneUnder,
   countJawSkin,
   faceRound,
+  outOfFace,
   growWay,
   lidMouth,
   lidParts,
@@ -77,9 +78,7 @@ function socketGap({ F, info, holders, e, c, r, nn, L, cmp }) {
 }
 function eyeOutAndSocket({ F, info, opts, say, holders, e, c, r, n, q, nn }) {
   const L = Math.hypot(...nn) || 1,
-    out =
-      (((c[0] - q[0] / n) * nn[0]) / L + ((c[1] - q[1] / n) * nn[1]) / L + ((c[2] - q[2] / n) * nn[2]) / L + r) /
-      (2 * r);
+    out = outOfFace(c, r, n, q, nn);
   const cmp = opts.eyes === 'compound',
     lim = cmp ? EYE_OUT_COMPOUND : EYE_OUT;
   e.out = +out.toFixed(2);

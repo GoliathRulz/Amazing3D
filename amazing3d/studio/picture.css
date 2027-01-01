@@ -1,5 +1,7 @@
-/* harness/amazing3d/studio/picture.css - GENERATED: the From a picture workspace's look.
-   Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md). */
+/*
+ * harness/amazing3d/studio/picture.css - GENERATED: the From a picture workspace's look.
+ * Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+ */
 .a3d-pic { margin-top: 16px; }
 .a3d-pic-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; align-items: end; }
 .a3d-pic-form label { display: grid; gap: 4px; font-size: 13px; color: var(--a3d-muted); }

@@ -1,4 +1,5 @@
-// harness/amazing3d/cues-data.js - GENERATED: the cue book: sound and effect presets, each kind's defaults, a cue file's faults.
+// harness/amazing3d/cues-data.js - GENERATED: the cue book: sound and effect presets, each kind's defaults, a cue
+// file's faults.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/SOUND-AND-FX.md).
 /**
  * THE AMAZING3D CUE BOOK: what a model sounds like and what it throws off as it moves, kept with the model, played the
@@ -8,7 +9,7 @@
  *   { "format": "amazing3d-cues/1", "id": "fire-ogre", "attack": "smash", "power": "roar", "tone": "fire",
  *     "clips": { "<clip>": [ { "at": 0.5, "sound": "stomp", "fx": "crack", "where": "front", "scale": 1 } ] },
  *     "sounds": { "<own id>": { "recipe": [[...ZzFX numbers]], "gain": 1 } | { "wav": "<base64 WAV>" } } }
- * `attack` and `power` name the model's signature and power kinds (docs/amazing3d/SIGNATURE-ATTACKS.md) and `tone` its
+ * `attack` and `power` name the model's signature and power kinds (SIGNATURE-ATTACKS.md) and `tone` its
  * element; any clip with no list of its own gets the DEFAULTS for its kind, so a file with no `clips` at all already
  * sounds and looks right. `at` is a fraction of the clip (0 to 1), so a cue stays on its beat when a clip is rebaked
  * longer or shorter. A cue's `sound` is a preset here (SOUNDS) or one of the file's own `sounds`; its `fx` an effect
@@ -16,9 +17,10 @@
  *
  * Flow: the player reads a model's cue file, checks it with faults(), and asks cuesForClip() what a clip plays; the
  * studio edits the same file with the same checks.
- * Works with: the cue player, the studio's Sound and FX panel, docs/amazing3d/SOUND-AND-FX.md.
+ * Works with: the cue player, the studio's Sound and FX panel, SOUND-AND-FX.md.
  */
 
+// The format name every cue file carries.
 export const FORMAT = 'amazing3d-cues/1';
 
 // where a cue happens: on the mover's body, at its feet, at its mouth, a little in front of it, or on the foe it hits
@@ -60,7 +62,7 @@ export function glowAt(age) {
   return f <= 0 ? 1 : (1 - f) * (1 - f);
 }
 
-// ---- THE EFFECTS: particle presets for three.quarks (js/amazing3d-cues.js builds each one). `kind` is the recipe,
+// ---- THE EFFECTS: particle presets for three.quarks (cues.js builds each one). `kind` is the recipe,
 // `count` the particles, `life` and `speed` their ranges, `size` in body heights, `gravity` (body heights a second
 // squared) pulls them down, `ring` adds a flat shockwave ring on the ground, `lamp` lights what is near with the lamp a
 // page lends the player (candela at full glow, and its reach in body heights), falling off with the square of distance.
@@ -188,5 +190,5 @@ export function faults(file) {
 
 /** The path of a model's cue file from any of its GLB paths (Original, PC or Phone) (pure). */
 export function cuePathFor(glbUrl) {
-  return String(glbUrl || '').replace(/[?#].*$/, '').replace(/(?:\.pc|\.phone)?\.glb$/i, '.cues.json');
+  return String(glbUrl || '').replace(/[?#].*/, '').replace(/(?:\.pc|\.phone)?\.glb$/i, '.cues.json');
 }

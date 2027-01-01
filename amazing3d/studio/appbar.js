@@ -6,8 +6,8 @@
  * version are in the menus.
  *
  * On top of the studio shell (studio/studio.js, which runs first): a title and menu bar (File, Edit, View, Model,
- * Animate, Queue, Window, Help), icon toolbars that View, Toolbars shows or hides (remembered in this browser, for each of
- * phone, tablet and PC), panels that View, Panels shows or hides, inspector sections that fold, a status bar and the
+ * Animate, Queue, Window, Help), icon toolbars that View, Toolbars shows or hides (remembered in this browser, for each
+ * of phone, tablet and PC), panels that View, Panels shows or hides, inspector sections that fold, a status bar and the
  * keyboard shortcuts. A phone gets one Menu button and a sheet instead of the bar.
  * A right click on a toolbar shows or hides toolbars and puts one along the top, along the bottom or floating (its grip
  * drags it, the arrow keys move it), kept per device; a right click on a menu command adds it to My tools, a toolbar
@@ -17,7 +17,7 @@
  * what a command does stays in one place (studio/amazing3d.js and its modules). It adds no 3D and moves no canvas
  * (PZ-89/PZ-91). Only the Light picker and the weather controls move, into the View and Weather toolbars; they keep
  * their ids. Nothing is saved but the layout, in this browser.
- * Works with: studio/studio.js (A3DStudio), studio/amazing3d.js (the controls), docs/amazing3d/STUDIO-GUIDE.md,
+ * Works with: studio/studio.js (A3DStudio), studio/amazing3d.js (the controls), STUDIO-GUIDE.md,
  * tools/verify-amazing3d.mjs (holds it).
  */
 (function (global) {
@@ -29,7 +29,7 @@
   // the studio's own release (its date): the About box shows it beside the Rig Kit and three.js versions
   const RELEASE = '2026.12.09';
   const $ = (id) => doc.getElementById(id);
-  const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; };
   const isMac = /Mac|iPhone|iPad/.test(global.navigator.platform || '');
   const CTRL = isMac ? 'Cmd' : 'Ctrl', ALT = isMac ? 'Option' : 'Alt';
   const store = { get(k) { try { return JSON.parse(global.localStorage.getItem(k) || 'null'); } catch { return null; } }, set(k, v) { try { global.localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: not kept */ } } };
@@ -63,6 +63,7 @@
     walk: 'M13 4a2 2 0 110 4 2 2 0 010-4zM10 21l2-6 3 3v3M8 12l3-3 3 2 3 1M12 15l-1-5',
   };
   const SVG = 'http://www.w3.org/2000/svg';
+  // Draws a toolbar picture by its name.
   function icon(name) {
     const svg = doc.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
     const p = doc.createElementNS(SVG, 'path'); p.setAttribute('d', ICON[name] || ICON.fit); svg.appendChild(p); return svg;
@@ -70,7 +71,7 @@
 
   // ---- the commands: one place for each, used by the menus, the toolbars and the keys ----
   function status(text) { say.textContent = text || ''; if (text) { clearTimeout(status.t); status.t = setTimeout(() => { say.textContent = ''; }, 6000); } }
-  const view = (id) => $(id);
+  // The button that saves where the person is, or null.
   function saveTarget() {
     if (authorOn()) return A() && A().has() ? $('au-save') : null;
     const order = ws() === 'animate' ? ['sfx-keep', 'body-save', 'phys-save', 'land-save'] : ['body-save', 'phys-save', 'land-save', 'sfx-keep'];
@@ -78,25 +79,36 @@
     return null;
   }
   const SAVE_SAYS = { 'au-save': 'Saved the editable project (a download).', 'body-save': 'Saved the body settings.', 'phys-save': 'Saved the physics.', 'land-save': 'Saved the land file (a download).', 'sfx-keep': 'Kept the cue file in this browser.' };
+  // Saves, or says there is nothing to save here.
   function doSave() {
     const t = saveTarget();
     if (!t) { status(authorOn() ? 'Nothing to save yet: import or open a working copy first.' : 'Nothing to save here: open a piece and change it first.'); return; }
     t.click(); status(SAVE_SAYS[t.id] || 'Saved.');
   }
   const dl = (fmt) => doc.querySelector('#insp-dl button[data-format="' + fmt + '"]');
+  // The button that exports this format where the person is, or null.
   function exportTarget(fmt) {
     if (authorOn()) return fmt === 'glb' && A() && A().has() ? $('au-export') : null;
     if (fmt === 'glb' && !$('land-box').hidden) return $('land-glb');
     return dl(fmt);
   }
+  // Exports, or says the open piece has no such file.
   function doExport(fmt) { const t = exportTarget(fmt); if (!press(t)) status('No ' + fmt.toUpperCase() + ' to export here: open a piece that has one.'); }
+  // Opens the Library with its search box ready.
   function openLibrary() { S.setWorkspace('library'); const f = $('find'); if (f) { f.focus(); f.select(); } }
+  // Starts an empty working copy in the Author workspace.
   function newCopy() { S.setWorkspace('author'); press($('au-new-scene')); }
+  // Asks for a model file for the Author workspace.
   function importFile() { S.setWorkspace('author'); const i = $('au-original'); if (i) i.click(); }
+  // Undoes the last edit in the Author workspace.
   function undo() { if (authorOn() && A()) press($('au-undo')) || status('Nothing to undo.'); else status('Undo and Redo work in Author, on a working copy.'); }
+  // Does the undone edit again in the Author workspace.
   function redo() { if (authorOn() && A()) press($('au-redo')) || status('Nothing to redo.'); else status('Undo and Redo work in Author, on a working copy.'); }
+  // Fits the piece in the view.
   function fitView() { if (authorOn()) press($('au-fit')); else press($('btn-fit')); }
-  function moveButton(re) { for (const b of all('#moves-list [data-move]')) if (re.test(b.textContent.trim())) return b; return null; }
+  // Presses the first move whose name matches.
+  function moveButton(re) { for (const b of all('#moves-list [data-move]')) { if (re.test(b.textContent.trim())) return b; } return null; }
+  // Plays the move or the clip, or stops the one playing.
   function playOrStop() {
     if (authorOn()) { press($('au-play')); return; }
     if (usable($('move-stop')) && $('moves-ctl') && !$('moves-ctl').hidden) { $('move-stop').click(); return; }
@@ -104,9 +116,13 @@
     const first = sel || all('#moves-list [data-move]')[0];
     if (!press(first)) status('This piece has no moves to play.');
   }
+  // The panel a workspace shows at the side.
   function paneOf(w) { return { library: '.a3d-lib', build: '.a3d-insp', rig: '.a3s-panel[data-ws="rig"]', animate: '.a3d-moves', fit: '.a3s-panel[data-ws="fit"]', versions: '.a3s-panel[data-ws="versions"]', queue: '#queue', picture: '#pic' }[w] || null; }
+  // Opens the current workspace's panel in a window of its own.
   function popCurrent() { const p = paneOf(ws()); if (!p || !S.canPop) { status(S.canPop ? 'This workspace has no pane to pop out: Author keeps its own view.' : 'Pop-out windows need a computer browser.'); return; } S.popOut(p); }
+  // Scrolls a section into sight.
   function scrollTo(id) { const el = $(id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }
+  // Opens a workspace at one of its sections.
   function goSection(w, id) { S.setWorkspace(w); setTimeout(() => scrollTo(id), 0); }
 
   // ---- the layout kept for this device: toolbars, panels and folded sections ----
@@ -119,9 +135,12 @@
   };
   const KEY = 'a3d:app:v1';
   let saved = store.get(KEY) || {};
+  // The bars shown on this kind of screen, with the person's own choices over the usual ones.
   function lay() { const l = layout(); const d = DEFAULT[l] || DEFAULT.pc; const s = saved[l] || {}; return { bars: Object.assign({}, d.bars, s.bars), off: Object.assign({}, s.off) }; }
+  // Changes this screen's choices and keeps them.
   function keep(fn) { const l = layout(); const cur = lay(); fn(cur); saved[l] = cur; store.set(KEY, saved); applyLayout(); }
   const folds = () => saved.folds || { 'inspector:tags': true, 'inspector:materials': true, 'inspector:files': true };
+  // Folds or opens a section and keeps the choice.
   function setFold(key, on) { const f = Object.assign({}, folds()); f[key] = on; saved.folds = f; store.set(KEY, saved); }
 
   // ---- the top: title and menu bar, then the toolbars, then the studio's workspace tabs ----
@@ -146,8 +165,10 @@
 
   // the toolbars: each a row of icon buttons; a button presses the studio's own control
   const bars = {};
+  // Makes a toolbar with its name for a screen reader.
   function toolbar(id, label) { const t = h('div', 'a3m-bar'); t.setAttribute('role', 'toolbar'); t.setAttribute('aria-label', label); t.dataset.bar = id; bars[id] = t; top.appendChild(t); return t; }
   const proxies = [];   // [button, () => target element or null, pressedToo]
+  // Adds a picture button that presses the studio's own button.
   function ib(bar, name, label, run, target, pressed) {
     const b = h('button', 'a3m-ib'); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.appendChild(icon(name));
     b.addEventListener('click', () => { run(); refreshSoon(); }); bar.appendChild(b);
@@ -187,6 +208,7 @@
   const moveLab = h('label', 'a3m-field'); moveLab.append(h('span', null, 'Move')); const movePick = h('select'); movePick.id = 'a3m-move'; moveLab.appendChild(movePick); movesBar.appendChild(moveLab);
   ib(movesBar, 'play', 'Play the move (Space)', () => { const b = all('#moves-list [data-move]').find((x) => x.dataset.move === movePick.value); if (!press(b)) status('Pick a move first.'); }, () => all('#moves-list [data-move]')[0] || null);
   ib(movesBar, 'stop', 'Stop the move', () => press($('move-stop')), () => ($('moves-ctl') && !$('moves-ctl').hidden ? $('move-stop') : null));
+  // Fills the move picker from the moves the piece can play.
   function drawMoves() {
     const list = all('#moves-list [data-move]'); const was = movePick.value;
     const sig = list.map((b) => b.dataset.move).join('|'); if (movePick.dataset.sig === sig) { syncMove(list); return; }
@@ -195,9 +217,11 @@
     if (list.some((b) => b.dataset.move === was)) movePick.value = was;
     syncMove(list);
   }
+  // Shows the playing move in the picker.
   function syncMove(list) { const on = list.find((b) => b.getAttribute('aria-pressed') === 'true'); if (on) movePick.value = on.dataset.move; }
 
   const brushBar = toolbar('brushes', 'Brushes');
+  // The brushes in the toolbar, each with its name.
   const BRUSH = [['look', 'Look'], ['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['paint', 'Paint']];
   for (const [id, name] of BRUSH) { const t = () => doc.querySelector('[data-land-tool="' + id + '"]'); ib(brushBar, id, name + ' brush', () => press(t()), t, true); }
   sep(brushBar);
@@ -346,13 +370,15 @@
     b.addEventListener('click', () => (openAt === i ? closeMenu(true) : openMenu(i, false)));
     b.addEventListener('mouseenter', () => { if (openAt >= 0 && openAt !== i) openMenu(i, false); });
     b.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = (i + (e.key === 'ArrowRight' ? 1 : MENUS.length - 1)) % MENUS.length; if (openAt >= 0) openMenu(n, true); else focusBar(n); e.preventDefault(); }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = (i + (e.key === 'ArrowRight' ? 1 : MENUS.length - 1)) % MENUS.length; if (openAt >= 0) { openMenu(n, true); } else { focusBar(n); } e.preventDefault(); }
       else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { openMenu(i, true); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { openMenu(i, true, true); e.preventDefault(); }
     });
     menus.appendChild(b); menuBtns.push(b);
   });
+  // Moves the focus along the menu bar.
   function focusBar(i) { menuBtns.forEach((b, j) => { b.tabIndex = j === i ? 0 : -1; }); menuBtns[i].focus(); }
+  // Fills an open menu, or a part of the phone menu, with its items.
   function drawItems(box, list, after, row) {
     box.textContent = '';
     for (const it of list) {
@@ -364,10 +390,11 @@
       if (it.off) b.setAttribute('aria-disabled', 'true');
       b.tabIndex = -1;
       b.append(h('span', 'a3m-tick', it.check && it.on ? (it.radio ? '●' : '✓') : ''), h('span', 'a3m-ml', it.label), h('span', 'a3m-mk', it.key || ''));
-      b.addEventListener('click', () => { if (it.off) return; if (!it.keep) after(); it.run(); refreshSoon(); if (it.keep) after(true); });
+      b.addEventListener('click', () => { if (it.off) { return; } if (!it.keep) { after(); } it.run(); refreshSoon(); if (it.keep) after(true); });
       box.appendChild(b);
     }
   }
+  // Opens a menu and puts the focus in it when asked.
   function openMenu(i, focus, last) {
     closeMenu(false);
     openAt = i; const b = menuBtns[i]; b.setAttribute('aria-expanded', 'true'); focusBar(i);
@@ -377,12 +404,14 @@
     placeMenu();
     if (focus) { const items = [...pop.querySelectorAll('.a3m-mi')]; const t = last ? items[items.length - 1] : items[0]; if (t) t.focus(); }
   }
+  // Puts the open menu under its button, inside the screen.
   function placeMenu() {
     const r = menuBtns[openAt].getBoundingClientRect();
     pop.style.left = Math.max(6, Math.min(global.innerWidth - pop.offsetWidth - 6, r.left)) + 'px';
     pop.style.top = (r.bottom + 4) + 'px';
     pop.style.maxHeight = Math.max(160, global.innerHeight - r.bottom - 16) + 'px';
   }
+  // Closes the open menu, and may give the focus back.
   function closeMenu(refocus) {
     if (openAt < 0) return;
     const b = menuBtns[openAt]; b.setAttribute('aria-expanded', 'false'); pop.hidden = true; pop.textContent = ''; openAt = -1;
@@ -434,7 +463,7 @@
     });
     grip.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 40 : 10, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (!d) return; e.preventDefault();
+      if (!d) { return; } e.preventDefault();
       f.style.left = (parseFloat(f.style.left) + d[0]) + 'px'; f.style.top = (parseFloat(f.style.top) + d[1]) + 'px'; keepAt();
     });
     f.appendChild(grip); doc.body.appendChild(f); floats[id] = f;
@@ -446,7 +475,7 @@
     for (const [id, label] of BARS) {
       const b = bars[id]; if (!b) continue;
       const p = placeOf(id);
-      if (p === 'float') { const f = floatHolder(id, label); if (b.parentElement !== f) f.appendChild(b); clampFloat(f); }
+      if (p === 'float') { const f = floatHolder(id, label); if (b.parentElement !== f) { f.appendChild(b); } clampFloat(f); }
       else if (p === 'bottom') bottomDock.appendChild(b);
       else top.insertBefore(b, tabs && tabs.parentElement === top ? tabs : null);
     }
@@ -467,7 +496,7 @@
   /** Redraws the My tools buttons when the kept list has changed. */
   function drawMine() {
     const bar = bars.mine; if (!bar) return;
-    const sig = JSON.stringify(mine()); if (bar.dataset.sig === sig) return; bar.dataset.sig = sig;
+    const sig = JSON.stringify(mine()); if (bar.dataset.sig === sig) { return; } bar.dataset.sig = sig;
     bar.textContent = '';
     for (const [menu, label] of mine()) {
       const b = h('button', 'a3m-tb', label); b.type = 'button'; b.title = menu + ', ' + label + '. Right-click to remove it.';
@@ -487,10 +516,9 @@
 
   // the right-click menu: a menu of its own at the pointer, with the same items and keys as the menu bar's
   const ctx = h('div', 'a3m-menu a3m-ctx'); ctx.setAttribute('role', 'menu'); ctx.setAttribute('aria-label', 'Toolbars'); ctx.hidden = true; doc.body.appendChild(ctx);
-  let ctxList = null, ctxAt = null;
   /** Opens the right-click menu at the pointer, kept on the screen. */
   function openCtx(x, y, list) {
-    closeMenu(false); ctxList = list; ctxAt = [x, y];
+    closeMenu(false); 
     drawItems(ctx, list(), (stay) => { if (stay) openCtx(x, y, list); else closeCtx(); });
     ctx.hidden = false;
     ctx.style.left = Math.max(6, Math.min(global.innerWidth - ctx.offsetWidth - 6, x)) + 'px';
@@ -498,7 +526,7 @@
     const first = ctx.querySelector('.a3m-mi:not([aria-disabled])'); if (first) first.focus();
   }
   /** Closes the right-click menu and empties its items. */
-  function closeCtx() { ctx.hidden = true; ctx.textContent = ''; ctxList = null; }
+  function closeCtx() { ctx.hidden = true; ctx.textContent = ''; }
   ctx.addEventListener('keydown', (e) => {
     const items = [...ctx.querySelectorAll('.a3m-mi')], at = items.indexOf(doc.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; items[n].focus(); e.preventDefault(); }
@@ -541,10 +569,11 @@
   const sheetBody = h('div', 'a3m-sheet-body'); const sheetClose = h('button', 'a3m-sheet-close', 'Close'); sheetClose.type = 'button';
   sheetClose.addEventListener('click', () => sheet.close()); sheet.append(sheetClose, sheetBody); doc.body.appendChild(sheet);
   let sheetOpen = null;
+  // Fills the phone menu, one level at a time.
   function drawSheet() {
     sheetBody.textContent = '';
     for (const [name, list] of MENUS) {
-      const d = h('details'); if (sheetOpen === name) d.open = true; d.addEventListener('toggle', () => { if (d.open) sheetOpen = name; });
+      const d = h('details'); if (sheetOpen === name) { d.open = true; } d.addEventListener('toggle', () => { if (d.open) sheetOpen = name; });
       d.appendChild(h('summary', null, name)); const box = h('div', 'a3m-sheet-items'); box.setAttribute('role', 'menu'); box.setAttribute('aria-label', name);
       drawItems(box, list(), (stay) => { if (stay) drawSheet(); else sheet.close(); }); d.appendChild(box); sheetBody.appendChild(d);
     }
@@ -562,7 +591,7 @@
     const d = h('dialog', 'a3m-box ' + cls); const t = h('h2', null, title); t.id = 'a3m-' + cls + '-title'; d.setAttribute('aria-labelledby', t.id); d.appendChild(t);
     const body = h('div', 'a3m-box-body'); d.appendChild(body);
     const close = h('button', 'a3m-box-close', 'Close'); close.type = 'button'; close.addEventListener('click', () => d.close()); d.appendChild(close);
-    doc.body.appendChild(d); return () => { body.textContent = ''; fill(body); if (!d.open) d.showModal(); close.focus(); };
+    doc.body.appendChild(d); return () => { body.textContent = ''; fill(body); if (!d.open) { d.showModal(); } close.focus(); };
   }
   const KEYS = [
     ['File', [[CTRL + ' ' + ALT + ' N', 'New working copy (in Author)'], [CTRL + ' O', 'Open from the library (the library search)'], [CTRL + ' Shift O', 'Import a GLB into Author'], [CTRL + ' S', 'Save what this workspace edits'], [CTRL + ' E', 'Export the open piece as GLB']]],
@@ -586,8 +615,9 @@
     'On a phone, one Menu button opens every menu as a sheet.',
     'From a picture asks for the image set up front: seven views on two sheets, made by your own AI from our prompts (Copy prompt), checked as you drop them. Top and bottom, and the clothes-off base body, are optional. A full set needs no paid AI.',
     'How to Use is the whole guide: every topic with Try this examples, and an Ask box (Powered by Avalon) that answers in the page, with nothing sent anywhere.',
+    'A Realism toolbar: twelve effects, from ACES tone and soft shadows to reflections, caustics, volumetric fog and bloom. Realism turns on the ones that fit what is open; For picks PC, Phone or Slow device and keeps each in its budget.',
   ];
-  const openNews = box('news', 'What’s new in Amazing3D ' + RELEASE, (b) => { const ul = h('ul'); for (const t of NEWS) ul.appendChild(h('li', null, t)); b.appendChild(ul); });
+  const openNews = box('news', 'What’s new in Amazing3D ' + RELEASE, (b) => { const ul = h('ul'); for (const t of NEWS) { ul.appendChild(h('li', null, t)); } b.appendChild(ul); });
   const openAbout = box('about', 'About Amazing3D', (b) => {
     const v = M() && M().versions ? M().versions() : {};
     b.appendChild(h('p', 'a3m-about-word', 'Amazing 3D At Your Fingertips'));
@@ -605,7 +635,9 @@
 
   // ---- folding inspector sections: the heading or its arrow folds what follows it, remembered here ----
   const SECS = [];
+  // The name a section's fold is kept under.
   function secKey(h3) { const owner = h3.parentElement && h3.parentElement.closest('[id]'); return ((owner && owner.id) || 'page') + ':' + h3.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
+  // Turns the inspector's headings into sections that fold.
   function makeSections() {
     const root = $('inspector'); if (!root) return;
     for (const h3 of root.querySelectorAll('h3')) {
@@ -618,11 +650,13 @@
       wrap.dataset.key = key; SECS.push({ wrap, arrow, key, h3 });
     }
   }
+  // Everything between one heading and the next.
   function sectionBody(wrap) {
     const out = []; let n = wrap.nextElementSibling;
     while (n && !n.classList.contains('a3m-sec') && !n.querySelector('.a3m-sec')) { out.push(n); n = n.nextElementSibling; }
     return out;
   }
+  // Shows or hides each section as it was left.
   function applyFolds() {
     const f = folds();
     for (const s of SECS) {
@@ -632,7 +666,9 @@
       for (const el of sectionBody(s.wrap)) if (el.classList.contains('a3m-folded') !== shut) el.classList.toggle('a3m-folded', shut);
     }
   }
-  function foldAll(on) { const f = {}; for (const s of SECS) f[s.key] = on; saved.folds = f; store.set(KEY, saved); applyFolds(); }
+  // Folds or opens every section.
+  function foldAll(on) { const f = {}; for (const s of SECS) { f[s.key] = on; } saved.folds = f; store.set(KEY, saved); applyFolds(); }
+  // Opens a section and scrolls to it.
   function openSection(key) { setFold(key, false); applyFolds(); const s = SECS.find((x) => x.key === key); if (s) s.wrap.scrollIntoView({ block: 'nearest' }); }
 
   // ---- applying the layout and keeping the bars true to the controls ----
@@ -652,6 +688,7 @@
     for (const [id, b] of Object.entries(bars)) setHidden(b, !show[id]);
     for (const [id, f] of Object.entries(floats)) setHidden(f, main.hidden || placeOf(id) !== 'float' || !show[id]);
   }
+  // Brings every bar and menu in step with the studio.
   function refresh() {
     rafAt = 0;
     drawMine(); applyLayout(); drawMoves();
@@ -671,6 +708,7 @@
     makeSections(); applyFolds();
   }
   let rafAt = 0;
+  // Refreshes the bars once, before the next frame.
   function refreshSoon() { if (!rafAt) rafAt = (global.requestAnimationFrame || setTimeout)(refresh); }
   if (typeof global.MutationObserver === 'function') {
     // the bars' and the status bar's own changes never wake it (they would wake it for ever)

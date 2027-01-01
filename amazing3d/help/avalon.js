@@ -2,11 +2,8 @@
  * js/avalon/avalon.js - AVALON'S ENGINE: answers a player's question from a project's own written knowledge, in the
  * place the player is, scaled to what the player's device can really do. No model, no network, no storage.
  *
- * Why: the owner, 2026-12-09: "a mini AI engine on the platform ... a How to Play chatbot that can be available in all
- * interfaces to help the end users with support where they are at", then "Let's call it Avalon as the component that
- * serves as a project-centric SLM. Kit it is the goal after we have it built", and "I want it to scale up or down
- * depending on the device the player is on and the processing capabilities". The plan he approved:
- * its rules are in docs/AVALON.md.
+ * Why: a reader gets help where they are, on any device, with nothing to pay and nothing that can be made up: every
+ * answer is a passage the project wrote. docs/AVALON.md holds the rules.
  *
  * THIS FILE IS THE GENERIC ENGINE. It never names a project, a game, a room or a character: a project hands it a
  * PACK (its entries, its words and its rooms) and it answers from that. `check:avalon` fails any project word here,
@@ -14,18 +11,18 @@
  *
  *   Avalon.build(entries, { synonyms }) -> pack
  *       entries [{ id, title, text, context?, keywords?, tryThis?, ref? }]: one per thing a player can read; `tryThis`
-       is a list of short examples to try, shown under the answer. `context` is the
- *       place (or places) it belongs to; `ref` is the project's own pointer back to it, handed back untouched.
+ *       is a list of short examples to try, shown under the answer. `context` is the place (or places) it belongs to;
+ *       `ref` is the project's own pointer back to it, handed back untouched.
  *       synonyms { word: [words] }: a player's word and the words the pack uses for it ("hp": ["health"]).
  *   Avalon.ask(pack, question, { context, limit }) -> [{ entry, score, matched, snippet }]
  *       The entries that answer the question, best first. Question words ("how do i") are dropped, a word matches the
  *       start of a pack word ("heal" finds "healing"), synonyms count as the word, and an entry for the place the
  *       player is in ranks above the same answer elsewhere. An entry must match at least half the question's words.
- *   Avalon.facts(list) -> entries: FACTS (2026-12-09, the owner: "load as much as far as like dimensions or facts or
- *       whatever we need" so it works "without assistance"). list [{ id, name, value, unit?, about?, context?,
- *       keywords?, tryThis?, ref? }]: one number or measure each (a price, a size, a time). Each becomes an entry whose
- *       title is its name and whose text says "name: value unit." then `about`; the entry keeps `fact: { value, unit, note }`
- *       so the box can show the value plainly, then the note. A fact with no value is left out, never shown blank or guessed.
+ *   Avalon.facts(list) -> entries: what a player asks a number for, answered plainly.
+ *       list [{ id, name, value, unit?, about?, context?, keywords?, tryThis?, ref? }]: one number or measure each (a
+ *       price, a size, a time). Each becomes an entry whose title is its name and whose text says "name: value unit."
+ *       then `about`; the entry keeps `fact: { value, unit, note }` so the box can show the value plainly, then the
+ *       note. A fact with no value is left out, never shown blank or guessed.
  *   Avalon.suggest(pack, context, n) -> entries: the first `n` entries for a place, for "Ask about" buttons.
  *   Avalon.snippet(text, question, max) -> string: the sentence or two of `text` that best fits the question.
  *   Avalon.tier({ nav, hints }) -> { tier, reasons }: 'lite' or 'standard' for this device (below).
@@ -35,18 +32,22 @@
  *       self-improving part (see Learner below): it proposes, a person approves, and only then does it count.
  *   Avalon.TIERS: what each tier does (the widget and the project read it).
  *
- * DEVICE TIERS (the owner, 2026-12-09 06:39Z). Judged from what the device reports, never from the browser's name:
+ * DEVICE TIERS. Judged from what the device reports, never from the browser's name:
  *   lite      a project hint says the device is slow (its own graphics pick), Save-Data or a 2G/3G connection, 2 cores
  *             or fewer, or 1 GB or less where the browser reports memory (Safari and Firefox do not: a missing value
  *             never counts either way). Answers come on Ask only, 3 at most, so an old tablet does no work per key.
  *   standard  everything else: answers as the player types, 5 at most.
  *   plus      reserved for an on-device small model. NOT returned by this version: it ships only after it is
- *             measured on real devices and the owner approves it (the plan's "Plus is not promised yet").
+ *             measured on real devices and approved (the plan's "Plus is not promised yet").
  *   A 'standard' Asker whose answer takes longer than SLOW_MS steps down to 'lite' for the rest of the session.
  *
  * Edges: pure functions over the pack it is given. Reads `navigator` only when tier() is not handed one. Builds no
  * markup (js/avalon/avalon-ask.js makes elements and text nodes, never innerHTML). Works in node for its check.
  * Held by `check:avalon` (tools/verify-avalon.mjs).
+ * Flow: a project's entries become a pack, a question is cut to its meaningful words, each entry is scored on the words
+ * it holds, and the best come back with a snippet.
+ * Works with: avalon-ask.js (the box), avalon-brain.js (behaviour trees), tools/avalon-kit/sync.mjs (which copies all
+ * three into the kit).
  */
 (function (global) {
   'use strict';
@@ -77,6 +78,7 @@
 
   const fold = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  // The words of a text, folded, without a trailing 's.
   function words(s) { return (fold(s).match(WORD) || []).map((w) => w.replace(/'s$/, '')); }
   // A plural's last letter goes so "eggs" asks for "egg" (which, as a start, still finds "eggs").
   function root(w) { return w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w; }
@@ -129,7 +131,9 @@
     return { entries: list, synonyms };
   }
 
-  /** Entries for a project's facts (see the header): one a fact, in the order given; a fact with no value is left out. */
+  /**
+   * Entries for a project's facts (see the header): one a fact, in the order given; a fact with no value is left out.
+   */
   function facts(list) {
     const out = [];
     for (const f of Array.isArray(list) ? list : []) {
@@ -167,7 +171,7 @@
     });
     let out = '';
     for (let i = best; i < sentences.length && (out + sentences[i]).length <= limit; i++) out += sentences[i];
-    if (!out) out = sentences[best].slice(0, limit).replace(/\s+\S*$/, '') + '...';
+    if (!out) out = sentences[best].slice(0, limit).replace(/\s\S*$/, '').trimEnd() + '...';
     return (best > 0 ? '...' : '') + out.trim();
   }
 
@@ -241,12 +245,11 @@
    * steps the session down to 'lite' for good. `now` is a clock in ms (performance.now in the page).
    */
   /**
-   * THE LEARNER (the owner, 2026-12-09 13:32Z: self-improving "as a requirement"; 13:33Z he approved that a person OKs
-   * before anything new counts). It watches the box, never the person: a question that found nothing followed by an
-   * answer opened (or marked helpful) proposes the question's new words as words for that entry; "Did this help?"
-   * proposes a small nudge up or down. Proposals change nothing until approve(); only approved learning reaches
-   * ask() (Asker's `learned`). Facts and answer text are never learned. Bounded: at most MAX_PROPOSALS kept (the
-   * least seen go first) and words of MIN_WORD to 24 letters.
+   * THE LEARNER: it gets better only through a person, who approves each thing before it counts. It watches the box,
+   * never the person: a question that found nothing followed by an answer opened (or marked helpful) proposes the
+   * question's new words as words for that entry; "Did this help?" proposes a small nudge up or down. Proposals change
+   * nothing until approve(); only approved learning reaches ask() (Asker's `learned`). Facts and answer text are never
+   * learned. Bounded: at most MAX_PROPOSALS kept (the least seen go first) and words of MIN_WORD to 24 letters.
    * `memory` is the project's own store, { read() -> object|null, write(object) }: the engine stores nothing itself.
    */
   function Learner(pack, opts) {
@@ -255,8 +258,8 @@
     const now = typeof o.now === 'function' ? o.now : () => Date.now();
     const fresh = () => ({ v: 1, proposals: {}, approved: { links: {}, nudges: {} }, rejected: {} });
     let state = fresh();
-    try { const d = memory && memory.read(); if (d && d.v === 1 && d.proposals && d.approved) state = Object.assign(fresh(), d); } catch (err) { /* a fresh start */ }
-    const save = () => { try { if (memory) memory.write(state); } catch (err) { /* the store refused: learning waits */ } };
+    try { const d = memory && memory.read(); if (d && d.v === 1 && d.proposals && d.approved) state = Object.assign(fresh(), d); } catch { /* a fresh start */ }
+    const save = () => { try { if (memory) memory.write(state); } catch { /* the store refused: learning waits */ } };
     let vocab = null;
     const known = (forms) => {
       if (!vocab) { vocab = new Set(); for (const e of pack.entries) for (const part of ['title', 'keyword', 'text']) for (const w of e.words[part]) vocab.add(w); }
@@ -265,6 +268,7 @@
     };
     const has = (id) => pack.entries.some((e) => e.id === id && !e.fact);
     let lastMiss = null;
+    // Notes one proposal: this word, or this nudge, for this entry.
     function propose(kind, word, id) {
       if (!word || word.length > 24 || !has(id)) return;
       const key = `${kind}:${word}>${id}`;
@@ -308,7 +312,7 @@
         if (!p) return false;
         const L = state.approved.links, N = state.approved.nudges;
         if (p.kind === 'link') L[p.word] = (own(L, p.word) && Array.isArray(L[p.word]) ? L[p.word] : []).concat(p.id);
-        else (N[p.id] = own(N, p.id) ? N[p.id] : {})[p.word] = p.kind === 'up' ? 1 : -1;
+        else { N[p.id] = own(N, p.id) ? N[p.id] : {}; N[p.id][p.word] = p.kind === 'up' ? 1 : -1; }
         delete state.proposals[key];
         save();
         return true;
@@ -328,6 +332,7 @@
     };
   }
 
+  // An asker for one session, with the tier's limits and what was learned.
   function Asker(pack, opts) {
     const o = opts || {};
     let current = TIERS[o.tier] ? o.tier : 'standard';

@@ -12,11 +12,13 @@
  * once, each window titled and reopened where it was left), a seven-step walkthrough (first visit, or from the help
  * button; skip any time; steady under reduced motion) and the How to Use guide.
  *
- * Flow: the page loads it after studio/amazing3d.js; it builds the workspace tabs and panels, then follows the open piece
+ * Flow: the page loads it after studio/amazing3d.js; it builds the workspace tabs and panels, then follows the open
+ * piece
  * (a3d:open-piece) and the device size. Inside the Amazing3D app (a same-origin message from the page holding it),
  * Fit to Art and the Queue point to the app's Models window.
- * Works with: studio/amazing3d.js (the page's own buttons and events), studio/appbar.js (the menus, which run after it),
- * docs/amazing3d/STUDIO-GUIDE.md (says the same), tools/verify-amazing3d-studio.mjs (holds it). Nothing is saved but
+ * Works with: studio/amazing3d.js (the page's own buttons and events), studio/appbar.js (the menus, which run after
+ * it),
+ * STUDIO-GUIDE.md (says the same), tools/verify-amazing3d-studio.mjs (holds it). Nothing is saved but
  * the walkthrough seen, the last workspace and the pop-out places, in this browser.
  */
 (function (global) {
@@ -24,7 +26,7 @@
   const doc = global.document;
   if (!doc || !doc.getElementById('a3d')) return;
   const $ = (id) => doc.getElementById(id);
-  const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; };
   const store = { get(k) { try { return global.localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { global.localStorage.setItem(k, v); } catch { /* private mode: not kept */ } } };
   const reduceMotion = typeof global.matchMedia === 'function' && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -36,6 +38,7 @@
     if (width <= 1180 || coarse) return 'tablet';
     return 'pc';
   }
+  // Notes which kind of screen this is.
   function setLayout() {
     const coarse = typeof global.matchMedia === 'function' && global.matchMedia('(pointer: coarse)').matches;
     doc.documentElement.dataset.a3dLayout = layoutFor(global.innerWidth, global.innerHeight, coarse);
@@ -85,6 +88,7 @@
 
   // the studio's own panels: Animate (beside the moves), Fit to Art and Versions, in the grid's right column
   const grid = main.querySelector('.a3d-grid');
+  // Makes a workspace's panel with its heading.
   function panel(ws, title) {
     const s = h('section', 'a3d-frame a3s-panel'); s.dataset.ws = ws; s.setAttribute('aria-labelledby', 'a3s-' + ws + '-title');
     const head = h('div', 'a3s-row'); const t = h('h2', null, title); t.id = 'a3s-' + ws + '-title'; head.appendChild(t); s.appendChild(head);
@@ -144,6 +148,7 @@
   for (const [text, fn] of [['Search', () => openPalette()], ['Walkthrough', () => startTour()], ['How to Use', () => openHelp()]]) { const b = h('button', null, text); b.type = 'button'; b.addEventListener('click', () => { more.hidden = true; fn(); }); more.appendChild(b); }
   doc.body.append(nav, more);
 
+  // Opens a workspace and remembers it.
   function setWorkspace(id) {
     const w = WORKSPACES.find((x) => x.id === id) || WORKSPACES[0];
     state.ws = w.id; main.dataset.a3dWs = w.id; store.set('a3d:studio:ws', w.id);
@@ -153,12 +158,14 @@
     drawFit(); drawVersions();
     global.dispatchEvent(new Event('resize'));   // the view measures its new size (amazing3d.js watches the canvas too)
   }
+  // Picks a kind of work, and may open its shelf.
   function setKind(id, open) {
     const k = KINDS.find((x) => x.id === id) || KINDS[0];
     state.kind = k.id; main.dataset.a3dKind = k.id; store.set('a3d:studio:kind', k.id);
     for (const b of kinds.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === k.id));
     $('a3s-tab-build').title = k.build;
-    // the entry screen's own door opens the studio on that kind (studio/amazing3d.js enter(): Landscapes opens the lands)
+    // the entry screen's own door opens the studio on that kind (studio/amazing3d.js enter(): Landscapes opens the
+    // lands)
     if (open) { const door = doc.querySelector('[data-door="' + k.id + '"]'); if (door) door.click(); }
     drawFit(); drawVersions();
   }
@@ -170,6 +177,7 @@
   const filesTpl = doc.getElementById('a3d-files');
   const libLink = filesTpl && filesTpl.content ? filesTpl.content.querySelector('a[data-file="library"]') : null;
   if (libLink && typeof global.fetch === 'function') global.fetch(libLink.getAttribute('href'), { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((lib) => { state.lib = lib && Array.isArray(lib.items) ? lib : null; pieceChanged(); }).catch(() => { state.lib = null; });
+  // Notes the piece now open and redraws what depends on it.
   function pieceChanged() {
     const name = ($('insp-name') && !$('inspector').hidden) ? $('insp-name').textContent.trim() : '';
     const it = state.lib && name ? state.lib.items.find((x) => x.name === name) || null : null;
@@ -178,11 +186,15 @@
   }
   if ($('insp-name') && typeof global.MutationObserver === 'function') new global.MutationObserver(pieceChanged).observe($('insp-name'), { childList: true, characterData: true, subtree: true });
 
-  /** The self-run line for a piece and stage (pure): the art files are named by the piece's id, as the queue's sheets are. */
+  /**
+   * The self-run line for a piece and stage (pure): the art files are named by the piece's id, as the queue's sheets
+   * are.
+   */
   function selfRunLine(id, stage) {
     const p = id || '<piece>';
     return 'npm run harness:selfrun -- --piece ' + p + ' --stage ' + stage + ' --model <path to ' + p + '.glb>' + (stage === 'fit' ? ' --front <front.png> --side <side.png> --back <back.png>' : '');
   }
+  // Says how well the open piece fits the kind of work picked.
   function drawFit() {
     const k = KINDS.find((x) => x.id === state.kind) || KINDS[0], p = state.piece;
     fitPiece.textContent = p ? 'Open: ' + p.name + (p.id ? ' (' + p.id + ')' : '') + '.' : 'Open a piece in the Library to run it here.';
@@ -194,10 +206,12 @@
     fitCopy.hidden = !k.stages.length; fitSay.textContent = '';
   }
   const tierCache = new Map();
+  // Whether a file is there, asked once.
   function exists(url) {
     if (!tierCache.has(url)) tierCache.set(url, global.fetch(url, { method: 'HEAD', credentials: 'same-origin' }).then((r) => r.ok, () => null));
     return tierCache.get(url);
   }
+  // Shows which of the open piece's versions there are.
   function drawVersions() {
     const k = KINDS.find((x) => x.id === state.kind) || KINDS[0], p = state.piece;
     verRule.textContent = 'For ' + k.tiers + '.';
@@ -211,6 +225,7 @@
       exists(url).then((ok) => { mark.dataset.state = ok ? 'yes' : ok === false ? 'no' : 'wait'; mark.textContent = ok ? 'Made' : ok === false ? 'Not made yet' : 'Not read'; });
     }
   }
+  // Copies text and says so.
   function copy(text, say) {
     (global.navigator.clipboard ? global.navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')))
       .then(() => { say.textContent = 'Copied.'; }, () => { say.textContent = 'Select the text and copy it by hand.'; });
@@ -228,8 +243,8 @@
   const popped = new Map();   // section -> { win, holder, timer }
   /** While panes live in their own windows, the page's own lookups by id still find what is in them. */
   const byId = doc.getElementById.bind(doc), one = doc.querySelector.bind(doc);
-  doc.getElementById = (id) => { const e = byId(id); if (e) return e; for (const p of popped.values()) { const f = p.win.document.getElementById(id); if (f) return f; } return null; };
-  doc.querySelector = (sel) => { const e = one(sel); if (e) return e; for (const p of popped.values()) { const f = p.win.document.querySelector(sel); if (f) return f; } return null; };
+  doc.getElementById = (id) => { const e = byId(id); if (e) { return e; } for (const p of popped.values()) { const f = p.win.document.getElementById(id); if (f) return f; } return null; };
+  doc.querySelector = (sel) => { const e = one(sel); if (e) { return e; } for (const p of popped.values()) { const f = p.win.document.querySelector(sel); if (f) return f; } return null; };
   // where each pane's window was last (left, top, width, height on the whole desktop), kept in this browser, so a pane
   // opens again where it was put: on the second screen too where the browser allows it (Window, Let panes open on my
   // other screens asks for Chrome's and Edge's window management; without it the browser may keep it on this screen)
@@ -245,6 +260,7 @@
       places[title] = at; global.localStorage.setItem(PLACE_KEY, JSON.stringify(places));
     } catch { /* private mode or a closed window: not kept */ }
   }
+  // Puts a section back from its own window.
   function putBack(section) {
     const p = popped.get(section); if (!p) return;
     notePlace(p.title, p.win);
@@ -252,6 +268,7 @@
     p.holder.replaceWith(section);
     if (!p.win.closed) p.win.close();
   }
+  // Moves a section into a window of its own.
   function popOut(section, title, button) {
     if (popped.has(section)) { popped.get(section).win.focus(); return; }
     const r = section.getBoundingClientRect();
@@ -295,7 +312,8 @@
     const b = h('button', 'a3s-pop', 'Pop out'); b.type = 'button'; b.title = 'Open ' + title + ' in its own window, to drag to another screen'; b.hidden = !canPop;
     b.addEventListener('click', () => popOut(section, title, b));
     b.classList.add('a3s-pop-top');
-    // at the top, beside the pane's heading, where it is seen (the first build put it after the corner rivets, at the bottom)
+    // at the top, beside the pane's heading, where it is seen (the first build put it after the corner rivets, at the
+    // bottom)
     const head = section.querySelector(':scope > h2, :scope > h3, :scope > header');
     section.insertBefore(b, head || section.firstElementChild);
   }
@@ -316,6 +334,7 @@
   const palIn = h('input'); palIn.type = 'search'; palIn.placeholder = 'Search pieces, workspaces and tools...'; palIn.setAttribute('aria-label', 'Search');
   const palList = h('ul'); palList.setAttribute('role', 'listbox'); const palNone = h('p', null, 'Nothing matches.'); palNone.hidden = true;
   pal.append(palIn, palList, palNone); doc.body.appendChild(pal);
+  // Everything the palette can find: workspaces, pieces and actions.
   function commands() {
     const out = WORKSPACES.map((w) => ({ name: w.name, hint: 'Workspace', run: () => setWorkspace(w.id) }))
       .concat(KINDS.map((k) => ({ name: k.name, hint: 'Kind of work', run: () => setKind(k.id, true) })))
@@ -333,6 +352,7 @@
       .sort((a, b) => (words.length && a.name.toLowerCase().startsWith(words[0]) ? 0 : 1) - (words.length && b.name.toLowerCase().startsWith(words[0]) ? 0 : 1)).slice(0, 40);
   }
   let palItems = [], palAt = 0;
+  // Lists what matches the words typed.
   function drawPalette() {
     palItems = match(commands(), palIn.value); palList.textContent = ''; palNone.hidden = palItems.length > 0; palAt = Math.min(palAt, Math.max(0, palItems.length - 1));
     palItems.forEach((c, i) => { const li = h('li'); const b = h('button'); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === palAt));
@@ -343,7 +363,8 @@
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { palAt = (palAt + (e.key === 'ArrowDown' ? 1 : palItems.length - 1)) % Math.max(1, palItems.length); drawPalette(); e.preventDefault(); }
     else if (e.key === 'Enter' && palItems[palAt]) { const c = palItems[palAt]; pal.close(); c.run(); e.preventDefault(); }
   });
-  function openPalette() { palIn.value = ''; palAt = 0; drawPalette(); if (!pal.open) pal.showModal(); palIn.focus(); }
+  // Opens the palette with nothing typed.
+  function openPalette() { palIn.value = ''; palAt = 0; drawPalette(); if (!pal.open) { pal.showModal(); } palIn.focus(); }
   doc.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === 'k' && !main.hidden) { e.preventDefault(); openPalette(); }
   });
@@ -361,15 +382,17 @@
     { at: app('.a3m-find', tools), title: 'Search and help', text: 'Ctrl K (Cmd K on a Mac) finds any piece or tool. This walkthrough, How to Use and the keyboard shortcuts are in the Help menu.' },
   ];
   let tour = null;
+  // Starts the walkthrough at its first step.
   function startTour() {
     endTour(); const layer = h('div', 'a3s-tour'); const ring = h('div', 'a3s-tour-ring'); const card = h('div', 'a3s-tour-card'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-live', 'polite');
     layer.append(ring, card); doc.body.appendChild(layer); tour = { layer, ring, card, i: 0, back: state.ws }; showStep(0);
   }
+  // Shows one step of the walkthrough beside what it is about.
   function showStep(i) {
-    if (!tour) return; tour.i = i; const s = STEPS[i];
+    if (!tour) { return; } tour.i = i; const s = STEPS[i];
     if (s.ws) setWorkspace(s.ws); else if (state.ws !== tour.back && i < 3) setWorkspace(tour.back || 'library');
     const el = s.at(); const r = el && el.getBoundingClientRect && el.offsetParent !== null ? el.getBoundingClientRect() : null;
-    if (r) { if (!reduceMotion) el.scrollIntoView({ block: 'nearest' }); const q = el.getBoundingClientRect(); Object.assign(tour.ring.style, { left: q.left - 6 + 'px', top: q.top - 6 + 'px', width: q.width + 12 + 'px', height: q.height + 12 + 'px', display: '' }); }
+    if (r) { if (!reduceMotion) { el.scrollIntoView({ block: 'nearest' }); } const q = el.getBoundingClientRect(); Object.assign(tour.ring.style, { left: q.left - 6 + 'px', top: q.top - 6 + 'px', width: q.width + 12 + 'px', height: q.height + 12 + 'px', display: '' }); }
     else tour.ring.style.display = 'none';
     tour.card.textContent = '';
     const head = h('h3', null, s.title), body = h('p', null, s.text), row = h('div', 'a3s-row'), count = h('small', null, (i + 1) + ' of ' + STEPS.length);
@@ -384,10 +407,11 @@
     Object.assign(tour.card.style, { left: x + 'px', top: y + 'px' });
     next.focus();
   }
-  function endTour(seen) { if (!tour) return; tour.layer.remove(); const back = tour.back; tour = null; if (seen) store.set('a3d:tour:v1', 'seen'); if (back && back !== state.ws) setWorkspace(back); }
+  // Ends the walkthrough and gives the focus back.
+  function endTour(seen) { if (!tour) { return; } tour.layer.remove(); const back = tour.back; tour = null; if (seen) { store.set('a3d:tour:v1', 'seen'); } if (back && back !== state.ws) setWorkspace(back); }
   doc.addEventListener('keydown', (e) => { if (tour && e.key === 'Escape') endTour(true); });
 
-  // ---- HOW TO USE: the box; studio/help.js fills it with every topic of docs/amazing3d/STUDIO-GUIDE.md and the
+  // ---- HOW TO USE: the box; studio/help.js fills it with every topic of STUDIO-GUIDE.md and the
   // Ask box (Avalon), from amazing3d-help-pack.js. One source: the guide. ----
   const help = h('dialog', 'a3s-help'); help.setAttribute('aria-labelledby', 'a3s-help-title');
   const helpT = h('h2', null, 'How to Use Amazing3D'); helpT.id = 'a3s-help-title'; help.appendChild(helpT);
@@ -397,6 +421,7 @@
   const helpRow = h('div', 'a3s-row'); const helpTour = h('button', null, 'Start the walkthrough'); helpTour.type = 'button'; helpTour.addEventListener('click', () => { help.close(); startTour(); });
   const helpClose = h('button', null, 'Close'); helpClose.type = 'button'; helpClose.addEventListener('click', () => help.close()); helpRow.append(helpTour, helpClose); help.appendChild(helpRow);
   doc.body.appendChild(help);
+  // Opens How to Use at a topic.
   function openHelp(topic) { if (global.A3DHelp) { global.A3DHelp.open(topic); return; } if (!help.open) help.showModal(); }
 
   // ---- start: the layout now and on every resize; the workspace and kind as last left; the walkthrough once ----
@@ -412,5 +437,5 @@
     openPalette, startTour, openHelp, authorCopy, popOut: (sel) => { const p = PANES.find(([s0]) => s0 === sel); const sec = p && (main.querySelector(sel) || doc.querySelector(sel)); const b = sec && sec.querySelector(':scope > .a3s-pop'); if (b) b.click(); },
     putBackAll: () => { for (const sec of [...popped.keys()]) putBack(sec); }, PANES,
     /** Every match on the page and in the panes popped into their own windows. */
-    queryAll: (sel) => { const out = [...doc.querySelectorAll(sel)]; for (const p of popped.values()) if (!p.win.closed) out.push(...p.win.document.querySelectorAll(sel)); return out; } };
+    queryAll: (sel) => { const out = [...doc.querySelectorAll(sel)]; for (const p of popped.values()) { if (!p.win.closed) out.push(...p.win.document.querySelectorAll(sel)); } return out; } };
 })(typeof window !== 'undefined' ? window : globalThis);

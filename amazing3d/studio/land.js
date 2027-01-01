@@ -1,30 +1,71 @@
 // harness/amazing3d/studio/land.js - GENERATED: the Landscapes workspace.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/land.js - AMAZING3D'S LANDSCAPES: make, sculpt, paint, water and walk a real landscape,
+ * flat or in VR, and save it as a land file a board loads with studio/land-core.js.
+ *
+ * Why: a board can have real depth without a paid tool. Everything here runs in the admin's own browser:
+ * no AI, no server, no paid service.
+ *
+ * What is in it:
+ *   The Lands shelf: the six ready lands (field, rolling hills, pond, river valley, swamp, mountain pass) and Open a
+ *   land file. Opening one builds it from its seed (studio/land-core.js) and draws it under the view's own sky and
+ *   weather,
+ *   with haze always in the air (the real-air rule, IM-12).
+ *   The Land box in the inspector: New seed, the brushes (Look, Raise, Lower, Smooth, Flatten, Paint and its ground),
+ *   brush size and strength, Water (on, level), Grass and Pieces (on or off), Walk (eyes 1.7 m above the ground: WASD
+ *   or the arrows, drag to look, the view's buttons step), Enter VR (a headset: stand on the land at its real size,
+ *   point at the ground and pinch or pull the trigger to go there), Save land file, Open land file, and Download GLB
+ *   (the ground with its painted colours baked into one picture, and the water).
+ *   The pieces: trees, pines, bushes and rocks are the land's own (landPieces), at real sizes and in the
+ *   colours the words asked for; ferns and reeds are our library's Poly Haven fern. Grass is the land's own too
+ *   (grassMesh), thick round the eye and grown wherever the ground is painted grass.
+ *
+ *   createLandStudio(api) -> { PRESETS, item(name), open(name | land), close(), active(), moving(), tick(t, flash),
+ *     air(), pointer events of its own on the view's canvas }
+ *   api: { THREE, scene, camera, controls, canvas, renderer, sun, hemi, weather, draw, loop, status, save, packGlb,
+ *     loadPiece(id) -> Promise<Group|null>, h, $, reduce, phone, light() -> 'day' | 'dusk' | 'night' }
+ *
+ * Its edges: it reads the ground pictures under /amazing3d/ground/ (CC0, CREDITS.md there) and our library's
+ * fern; it writes only files the admin saves. Every GL object a land made is freed when another
+ * opens or the view goes back to a piece (PZ-9). Held by check:amazing3d.
+ * Flow: a ready land, a described one or a file becomes a land, its ground, water and pieces are built, the brushes
+ * change it in place, and it leaves as a land file or a GLB.
+ * Works with: studio/land-core.js (the land itself), studio/amazing3d.js (the view and the inspector),
+ * studio/weather.js.
+ */
 import { LAYERS, GROUND, PRESETS, makePreset, describeLand, landPieces, buildLand, brush, heightAt, packLand, unpackLand, checkLand, newLand, autoPaint, scatterPlan, LAND_VERSION } from './land-core.js';
 import { SKY_LIGHT, windOf } from './weather.js';
 
+// Where the ground pictures are.
 const GROUND_DIR = '/amazing3d/ground/';
 
 export { PRESETS };
 
+// Makes the Landscapes workspace over the studio's own view.
 export function createLandStudio(api) {
   const { THREE, scene, camera, controls, canvas, h, $ } = api;
   const st = { land: null, built: null, textures: null, tool: 'look', layer: 'grass', size: 10, strength: 0.5, grass: true, pieces: true, walk: null, stroke: null, makers: null, haze: null };
 
+  /** A ready land or a file, as a library-like item the page's list and inspector show. */
   function item(name) {
     const P = PRESETS[name];
     return { id: 'land-' + name, name: P.name, category: 'scenery', kind: 'Landscape', usedIn: [], source: 'Made in Amazing3D from a seed', tags: ['landscape', 'land', name], files: [], notes: P.about, land: name };
   }
 
+  // ---- the ground pictures, loaded once and kept while the page lives ----
   function loadTextures() {
     if (st.textures) return st.textures;
     const loader = new THREE.TextureLoader(), maxAniso = api.renderer ? api.renderer.capabilities.getMaxAnisotropy() : 1;
-    const one = (url, srgb) => loader.loadAsync(url).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, maxAniso); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }).catch(() => null);
+    const one = (url, srgb) => loader.loadAsync(url).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, maxAniso); if (srgb) { t.colorSpace = THREE.SRGBColorSpace; } return t; }).catch(() => null);
     st.textures = Promise.all(LAYERS.map((l) => Promise.all([one(GROUND_DIR + l + '.webp', true), one(GROUND_DIR + l + '-normal.webp', false)])))
       .then((pairs) => { const out = {}; LAYERS.forEach((l, i) => { out[l] = { map: pairs[i][0], normal: pairs[i][1] }; }); return out; });
     return st.textures;
   }
 
+  // ---- the pieces: our own trees, pines, bushes and rocks at real sizes (studio/land-core.js landPieces), coloured as
+  // the
+  //      land asks; ferns and reeds from our library's Poly Haven fern (CC0) ----
   async function makers() {
     const leaves = (st.land && st.land.look && st.land.look.leaves) || '';
     if (st.makers && st.makersFor === leaves) return st.makers;
@@ -34,6 +75,7 @@ export function createLandStudio(api) {
     const out = { tree: st.own.tree, pine: st.own.pine, bush: st.own.bush, rock: st.own.rock };
     const fern = await api.loadPiece('ph-fern-02').catch(() => null);
     if (fern) {
+      // a colour asked for the leaves tints the fern too (its own copy: the library's stays as it is)
       const tf = leaves ? fern.clone(true) : fern;
       if (leaves) { const col = new THREE.Color(leaves); tf.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.color = m.material.color.clone().multiply(col).multiplyScalar(2.2); } }); }
       out.fern = () => tf;
@@ -43,6 +85,7 @@ export function createLandStudio(api) {
     return out;
   }
 
+  // ---- open and close ----
   function close() {
     endWalk();
     if (st.built) { scene.remove(st.built.group); st.built.dispose(); }
@@ -53,6 +96,7 @@ export function createLandStudio(api) {
     st.haze = null;
     camera.near = 0.1;
   }
+  // Builds a land and shows it; a newer open wins over a slower older one.
   async function open(what, ticket) {
     close();
     const land = typeof what === 'string' ? makePreset(what, (Math.random() * 1e9) >>> 0, { res: api.phone ? 129 : undefined }) : what;
@@ -72,6 +116,7 @@ export function createLandStudio(api) {
     return st.built.group;
   }
   const L0z = (land) => land.size * 0.15;
+  // Puts the scattered pieces on the ground.
   async function placePieces() {
     if (!st.built) return 0;
     const m = st.pieces ? await makers() : {};
@@ -80,6 +125,7 @@ export function createLandStudio(api) {
     $('land-note').textContent = missing.length ? 'Not drawn yet: ' + missing.join(', ') + '.' : '';
     return n;
   }
+  /** The camera on the land's south edge, looking in and down across it, the sun's shadows near where it looks. */
   function frame() {
     const L = st.land, r = L.size / 2;
     const y = heightAt(L, 0, r * 0.7);
@@ -90,6 +136,7 @@ export function createLandStudio(api) {
     api.weather.fit(new THREE.Vector3(0, 0, 0), r, Math.min(...[0, r / 2, -r / 2].map((x) => heightAt(L, x, 0))) - 2);
     shade();
   }
+  /** The sun's shadow box: 120 m round what the camera looks at (a whole land's shadow in one map would be a blur). */
   function shade() {
     if (!st.land) return;
     const t = st.walk ? camera.position : controls.target, s = api.sun, R = 70;
@@ -99,6 +146,7 @@ export function createLandStudio(api) {
   }
   if (controls) controls.addEventListener('change', () => { if (st.land && !st.walk) shade(); });
 
+  /** Haze always (real air, IM-12): thin in clear weather, the weather's own fog when it is thicker. */
   function air() {
     if (!st.land) return;
     const L = SKY_LIGHT[api.light()] || SKY_LIGHT.day;
@@ -109,7 +157,9 @@ export function createLandStudio(api) {
     st.sky = sky;
   }
 
+  // ---- the brushes ----
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  // Where the pointer meets the ground.
   function hit(e) {
     const b = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
@@ -117,6 +167,7 @@ export function createLandStudio(api) {
     const got = ray.intersectObject(st.built.terrain, false)[0];
     return got ? got.point : null;
   }
+  // One touch of the brush at a point.
   function stroke(p) {
     const L = st.land, b = { tool: st.tool, x: p.x, z: p.z, r: st.size };
     if (st.tool === 'raise' || st.tool === 'lower') b.strength = st.strength * 0.35;
@@ -152,6 +203,7 @@ export function createLandStudio(api) {
     if (!st.stroke || (e && e.pointerId !== st.stroke.id)) return;
     st.stroke = null;
     controls.enabled = true;
+    // the grass and the pieces stand on the ground as it is now
     if (st.grass) st.built.setGrass(true);
     st.built.scatter(st.makers || {});
     if (st.land.water.on) st.built.setWater();
@@ -160,7 +212,9 @@ export function createLandStudio(api) {
   canvas.addEventListener('pointerup', endStroke);
   canvas.addEventListener('pointercancel', endStroke);
 
+  // ---- walking: eyes 1.7 m above the ground, never through it ----
   const keys = new Set();
+  // Starts the walk at eye height.
   function startWalk() {
     if (!st.land) return;
     const p = controls.target.clone();
@@ -170,6 +224,7 @@ export function createLandStudio(api) {
     placeEye(); api.loop(); report();
     canvas.focus();
   }
+  // Ends the walk and gives the view back.
   function endWalk() {
     if (!st.walk) return;
     st.walk = null; keys.clear();
@@ -178,6 +233,7 @@ export function createLandStudio(api) {
     if (st.land) { frame(); }
     api.loop(); report();
   }
+  // Puts the eyes above the ground, inside the land's edge.
   function placeEye() {
     const w = st.walk, half = st.land.size / 2 - 1;
     w.x = Math.max(-half, Math.min(half, w.x)); w.z = Math.max(-half, Math.min(half, w.z));
@@ -188,6 +244,7 @@ export function createLandStudio(api) {
     camera.updateMatrixWorld();
     shade();
   }
+  // Turns the head as the pointer drags.
   function look(e) {
     const w = st.walk, d = w.drag;
     w.yaw = d.yaw - (e.clientX - d.x) * 0.005;
@@ -198,6 +255,9 @@ export function createLandStudio(api) {
   canvas.addEventListener('keydown', (e) => { if (st.walk && /^(Arrow|Key[WASD]$)/.test(e.code)) { keys.add(e.code); e.preventDefault(); } if (st.walk && e.code === 'Escape') endWalk(); });
   canvas.addEventListener('keyup', (e) => keys.delete(e.code));
   canvas.addEventListener('blur', () => keys.clear());
+  /**
+   * One step of walking for the view's buttons (in, out, left, right turn; up, down look). Gives true if it was used.
+   */
   function navStep(how) {
     if (!st.walk) return false;
     const w = st.walk;
@@ -208,6 +268,7 @@ export function createLandStudio(api) {
     placeEye(); api.draw(); canvas.dataset.nav = how;
     return true;
   }
+  // One frame of the walk: the keys move the feet.
   function walkTick() {
     const w = st.walk, now = performance.now(), dt = Math.min(0.1, (now - w.last) / 1000);
     w.last = now;
@@ -225,7 +286,9 @@ export function createLandStudio(api) {
     placeEye();
   }
 
+  // ---- the loop's part: the water, the wind in the grass, walking ----
   function moving() { return !!st.land && (!api.reduce || !!st.walk); }
+  // One frame of the land: water, grass and the walk.
   function tick(t) {
     if (!st.built) return;
     if (st.walk) walkTick();
@@ -234,6 +297,7 @@ export function createLandStudio(api) {
     st.built.tick(api.reduce ? 0 : t, sunDir, st.sky, [wx * 0.8, wz * 0.8]);
   }
 
+  // ---- VR: the shared VR pieces (the project's own VR pieces): stand on the land at its real size ----
   function vrOpen() {
     const VR = window.ShadowsVR;
     if (!VR || !st.land) return;
@@ -269,24 +333,30 @@ export function createLandStudio(api) {
       press(id) { if (id && id.startsWith('go:') && sky) { const [x, z] = id.slice(3).split(',').map(Number); sky.go(x, z); } },
     });
   }
+  // Shows Enter VR when this browser can.
   function vrCheck() {
     const b = $('land-vr');
     b.hidden = true;
     if (window.ShadowsVR && window.ShadowsVR.supported) window.ShadowsVR.supported().then((ok) => { b.hidden = !ok; }).catch(() => { b.hidden = true; });
   }
 
+  // ---- files: the land file and a GLB of the ground ----
   function fileName() { return (st.land.name || 'land').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'land'; }
+  // Saves the land as a file.
   function saveLand() {
     if (!st.land) return;
     api.save(new TextEncoder().encode(JSON.stringify(packLand(st.land)) + '\n'), fileName() + '.land.json', 'application/json');
   }
+  // Opens a land file, or says what is wrong with it.
   async function openFile(file) {
     let obj;
-    try { obj = JSON.parse(await file.text()); } catch (err) { api.status('That file is not a land file (it is not JSON).', 'bad'); return; }
+    try { obj = JSON.parse(await file.text()); } catch { api.status('That file is not a land file (it is not JSON).', 'bad'); return; }
     const bad = checkLand(obj);
     if (bad.length) { api.status('That land file was refused: ' + bad[0] + '.', 'bad'); return; }
     api.openLand(unpackLand(obj));
   }
+  /** The ground as a GLB: its shape, a picture of its painted colours (each layer's average colour, weighted, with the
+   *  ground's own light baked in by slope), and the water as a sheet at its level. */
   async function glb() {
     const L = st.land, N = L.res, tex = await loadTextures(), avg = {};
     for (const l of LAYERS) avg[l] = averageColour(tex[l].map) || [0.5, 0.5, 0.45];
@@ -335,6 +405,7 @@ export function createLandStudio(api) {
     }
     return api.packGlb(json, [bin], { 'ground.png': png });
   }
+  // A picture's average colour, for the ground seen from afar.
   function averageColour(t) {
     const im = t && t.image;
     if (!im) return null;
@@ -343,15 +414,20 @@ export function createLandStudio(api) {
     const d = g.getImageData(0, 0, 16, 16).data; let r = 0, gg = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
     const n = d.length / 4 * 255;
+    // the pictures are sRGB: the bake is too, so the average stays in sRGB
     return [r / n, gg / n, b / n];
   }
 
+  /**
+   * A land from words, no AI (studio/land-core.js describeLand): what it understood and what it did not, for the page.
+   */
   function describe(text) {
     const r = describeLand(text, (Math.random() * 1e9) >>> 0, { res: api.phone ? 129 : undefined });
     r.land.described = text;
     return r;
   }
 
+  // ---- the Land box ----
   function drawBox() {
     const L = st.land;
     $('land-box').hidden = !L;
@@ -359,7 +435,7 @@ export function createLandStudio(api) {
     $('land-seed').textContent = L.preset ? 'Seed ' + L.seed : L.described ? 'From words, seed ' + L.seed : 'From a file';
     $('land-water').checked = L.water.on;
     const lv = $('land-level');
-    let lo = Infinity, hi = -Infinity; for (const v of L.h) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    let lo = Infinity, hi = -Infinity; for (const v of L.h) { if (v < lo) { lo = v; } if (v > hi) hi = v; }
     lv.min = String(Math.floor(lo)); lv.max = String(Math.ceil(hi)); lv.step = '0.1'; lv.value = String(L.water.on ? L.water.level : (lo + (hi - lo) * 0.25));
     lv.disabled = !L.water.on;
     $('land-level-out').textContent = Number(lv.value).toFixed(1) + ' m';
@@ -368,6 +444,7 @@ export function createLandStudio(api) {
     $('land-layer').disabled = st.tool !== 'paint';
     vrCheck();
   }
+  // Picks a brush and shows which one is in use.
   function setTool(t) {
     st.tool = t;
     if (t !== 'look' && st.walk) endWalk();
@@ -375,6 +452,7 @@ export function createLandStudio(api) {
     canvas.style.cursor = t === 'look' ? '' : 'crosshair';
     canvas.dataset.landTool = t;
   }
+  // Writes what the land holds on the canvas, for the page's check.
   function report() {
     if (!st.built) { canvas.dataset.land = ''; return; }
     const s = st.built.stats();
@@ -383,6 +461,7 @@ export function createLandStudio(api) {
     canvas.dataset.landWalk = st.walk ? 'on' : 'off';
     canvas.dataset.landFog = scene.fog ? scene.fog.density.toFixed(5) : '0';
   }
+  // the box's controls, made once
   {
     const sel = $('land-layer');
     for (const l of LAYERS) { const o = h('option', null, GROUND[l].name); o.value = l; sel.appendChild(o); }
@@ -395,7 +474,7 @@ export function createLandStudio(api) {
       if (!st.land) return;
       st.land.water.on = e.target.checked;
       if (st.land.water.on) st.land.water.level = Number($('land-level').value);
-      st.built.setWater(); autoPaint(st.land); st.built.refresh(); if (st.grass) st.built.setGrass(true); st.built.scatter(st.makers || {});
+      st.built.setWater(); autoPaint(st.land); st.built.refresh(); if (st.grass) { st.built.setGrass(true); } st.built.scatter(st.makers || {});
       drawBox(); api.draw(); report();
     });
     $('land-level').addEventListener('input', (e) => {
@@ -404,16 +483,16 @@ export function createLandStudio(api) {
       $('land-level-out').textContent = st.land.water.level.toFixed(1) + ' m';
       st.built.setWater(); api.draw();
     });
-    $('land-level').addEventListener('change', () => { if (!st.land) return; autoPaint(st.land); st.built.refresh(); if (st.grass) st.built.setGrass(true); st.built.scatter(st.makers || {}); api.draw(); report(); });
+    $('land-level').addEventListener('change', () => { if (!st.land) { return; } autoPaint(st.land); st.built.refresh(); if (st.grass) { st.built.setGrass(true); } st.built.scatter(st.makers || {}); api.draw(); report(); });
     $('land-grass').addEventListener('change', (e) => { st.grass = e.target.checked; if (st.built) { st.built.setGrass(st.grass); api.draw(); report(); } });
     $('land-pieces').addEventListener('change', async (e) => { st.pieces = e.target.checked; if (st.built) { await placePieces(); api.draw(); report(); } });
-    $('land-repaint').addEventListener('click', () => { if (!st.land) return; autoPaint(st.land); st.built.refresh(); if (st.grass) st.built.setGrass(true); api.draw(); report(); });
-    $('land-replant').addEventListener('click', async () => { const rules = st.land && (st.land.preset ? PRESETS[st.land.preset].scatter : st.land.rules); if (!rules) return; st.land.scatter = scatterPlan(st.land, rules, (Math.random() * 1e9) >>> 0); await placePieces(); api.draw(); report(); });
+    $('land-repaint').addEventListener('click', () => { if (!st.land) { return; } autoPaint(st.land); st.built.refresh(); if (st.grass) { st.built.setGrass(true); } api.draw(); report(); });
+    $('land-replant').addEventListener('click', async () => { const rules = st.land && (st.land.preset ? PRESETS[st.land.preset].scatter : st.land.rules); if (!rules) { return; } st.land.scatter = scatterPlan(st.land, rules, (Math.random() * 1e9) >>> 0); await placePieces(); api.draw(); report(); });
     $('land-new').addEventListener('click', () => { if (st.land && st.land.preset) api.openLand(st.land.preset); else if (st.land && st.land.described) api.describeLand(st.land.described); });
     $('land-walk').addEventListener('click', () => (st.walk ? endWalk() : startWalk()));
     $('land-vr').addEventListener('click', vrOpen);
     $('land-save').addEventListener('click', saveLand);
-    $('land-open').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
+    $('land-open').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) void openFile(f); });
     $('land-glb').addEventListener('click', async (e) => {
       if (!st.land) return;
       const b = e.currentTarget; b.disabled = true;
@@ -425,6 +504,7 @@ export function createLandStudio(api) {
   return {
     PRESETS, item, open, close, describe, air, tick, moving, navStep, report, glb, frame,
     active: () => !!st.land, land: () => st.land, built: () => st.built, walking: () => !!st.walk,
+    // for check:amazing3d: a brush stroke at a point, as a drag would make it
     testStroke(tool, x, z, extra) { st.stroke = { level: heightAt(st.land, x, z), n: 0 }; const was = st.tool; st.tool = tool; Object.assign(st, extra || {}); stroke({ x, z, y: 0 }); st.tool = was; endStroke(); return st.stroke === null; },
     newLand,
   };

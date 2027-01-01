@@ -1,15 +1,26 @@
 // harness/amazing3d/project.mjs - GENERATED: the native GLB reader and writer the loop edits with (no Blender, no AI).
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/SELF-RUN.md).
+// native, replayable GLB authoring without Blender or external AI.
+// Preserve Originals, edit working copies and export real geometry. NativeProject owns immutable source bytes and a
+// bounded undo journal. Imports are data, never scripts or URLs. Supports node/joint transforms, vertex edits, brush
+// strokes, paint, parts and PBR surface edits; retains skins/clips. This is authoring, not model acceptance. Rig, tier,
+// art and game checks remain required before publication.
+// Flow: readNativeGlb() opens a model; NativeProject applies each edit and journals it; writeNativeGlb() saves the
+// working copy.
+// Works with: sculpt.mjs, parts.mjs (the edits) and studio/author.js (the workspace).
 import { applySculpt } from './sculpt.mjs';
 import { applyPart, applyPicture, finish } from './parts.mjs';
 
 const LIMIT = 128 * 1024 * 1024; // Bound imported working copies before parsing or allocating their geometry.
+// The most edits one journal holds; brush strokes add up faster than typed edits do.
 const maxEdits = 1000;
+// The most bytes of earlier states kept in memory, so an undo need not replay the whole journal.
 const keptBytes = 192 * 1024 * 1024;
 const copy = value => JSON.parse(JSON.stringify(value));
 const vector = (value, size, max = 100000) => Array.isArray(value) && value.length === size && value.every(n => Number.isFinite(n) && Math.abs(n) <= max);
 const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n < max;
 
+/** Read one self-contained GLB. Refuse remote resources, oversized files and malformed chunk boundaries. */
 export function readNativeGlb(input) {
   const bytes = new Uint8Array(input);
   if (bytes.length < 28 || bytes.length > LIMIT) throw new Error('Choose a GLB between 28 bytes and 128 MB.');
@@ -40,6 +51,8 @@ export function readNativeGlb(input) {
   for (let index = 0; index < roots.length; index++) for (const child of json.nodes[roots[index]].children || []) if (--parents[child] === 0) roots.push(child);
   if (roots.length !== json.nodes.length) throw new Error('Cyclic scene hierarchy is not supported.');
   if ((json.buffers || []).length > 1 || (json.buffers || []).some(b => b.uri || !Number.isSafeInteger(b.byteLength) || b.byteLength < 0 || b.byteLength > bin.length) || (json.images || []).some(image => image.uri)) throw new Error('Use a self-contained GLB with embedded images and one buffer.');
+  // Compression and vendor extensions can hide network references or geometry our editor cannot replay.
+  // These material extensions reference embedded texture indices, not external URLs; each is in our pinned loader.
   const supported = new Set(['EXT_texture_webp', 'KHR_texture_transform', 'KHR_materials_unlit',
     'KHR_materials_clearcoat', 'KHR_materials_emissive_strength', 'KHR_materials_specular', 'KHR_materials_ior',
     'KHR_materials_sheen', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_iridescence',
@@ -49,8 +62,10 @@ export function readNativeGlb(input) {
   return { json, bin };
 }
 
+/** Pack the authored JSON and buffer without external references or changes to unrelated binary content. */
 export function writeNativeGlb(json, bin) {
   const metadata = copy(json);
+  // glTF buffer.byteLength has minimum 1. A scene without geometry needs no buffer or BIN chunk.
   if (bin.length) metadata.buffers = [{ byteLength: bin.length }];
   else delete metadata.buffers;
   const encoded = new TextEncoder().encode(JSON.stringify(metadata));
@@ -70,6 +85,7 @@ export function writeNativeGlb(json, bin) {
   return output;
 }
 
+// Finds where one accessor's positions sit in the binary, refusing a layout it cannot edit.
 function positionLayout(json, bin, index) {
   const accessor = json.accessors?.[index];
   const buffer = json.bufferViews?.[accessor?.bufferView];
@@ -80,6 +96,7 @@ function positionLayout(json, bin, index) {
   return { accessor, start, stride };
 }
 
+// Fixed bounded tessellation makes primitive recipes reproducible across browser and command line exports.
 function roundPrimitive(shape) {
   const positions = [], normals = [], uv = [], indices = [];
   const segments = 32;
@@ -104,6 +121,7 @@ function roundPrimitive(shape) {
       for (const y of [-0.5, 0.5]) { positions.push(x * 0.5, y, z * 0.5); normals.push(x, 0, z); uv.push(column / segments, y + 0.5); }
       if (column < segments) { const a = column * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
+    // Separate cap vertices preserve hard rims and independent planar UVs.
     for (const side of [-1, 1]) {
       const center = positions.length / 3;
       positions.push(0, side * 0.5, 0); normals.push(0, side, 0); uv.push(0.5, 0.5);
@@ -118,18 +136,23 @@ function roundPrimitive(shape) {
   return { positions, normals, uv, indices };
 }
 
+/** The names of the files an edit brought along: one part, or one painted picture for each texture it touched. */
 const filesOf = operation => [operation, ...(Array.isArray(operation.pictures) ? operation.pictures : [])].map(one => one?.asset).filter(Boolean);
 
+/** A copy of a state that later edits may change freely. */
 const detach = state => ({ json: copy(state.json), bin: state.bin.slice(), ...(state.pictures ? { pictures: new Map(state.pictures) } : {}) });
 
+/** Bytes as base64 text, for a journal file. */
 const toText = bytes => {
   let text = '';
   for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(text);
 };
 
+/** Base64 text from a journal file, back as bytes. */
 const fromText = text => Uint8Array.from(atob(text), letter => letter.charCodeAt(0));
 
+// Applies one edit of any kind to the open model.
 function applyOperation(state, operation, assets) {
   const { json, bin } = state;
   if (!operation || typeof operation !== 'object') throw new Error('Invalid edit.');
@@ -161,6 +184,7 @@ function applyOperation(state, operation, assets) {
     }
     layout.accessor.min = min; layout.accessor.max = max;
   } else if (operation.type === 'material') {
+    // Clone only the selected primitive's material so a shared source material cannot recolor unrelated parts.
     const node = json.nodes[operation.node];
     const mesh = json.meshes?.[node?.mesh];
     const primitive = mesh?.primitives?.[operation.primitive];
@@ -171,11 +195,13 @@ function applyOperation(state, operation, assets) {
     json.materials ||= [];
     const materialIndex = json.materials.length;
     json.materials.push(replacement);
+    // Nodes may also instance one mesh; isolate that instance before assigning its material.
     const isolatedMesh = copy(mesh);
     isolatedMesh.primitives[operation.primitive].material = materialIndex;
     node.mesh = json.meshes.length;
     json.meshes.push(isolatedMesh);
   } else if (operation.type === 'animation') {
+    // A bounded sampled action is portable glTF data, not an executable recipe or an external model call.
     const { name, times, tracks } = operation;
     if (typeof name !== 'string' || !name.trim() || name.length > 80 || (json.animations || []).some(clip => clip.name === name)) throw new Error('Choose a unique action name of 1 to 80 characters.');
     if (!Array.isArray(times) || times.length < 2 || times.length > 2048 || times[0] !== 0 || times.some((time, index) => !Number.isFinite(time) || time < 0 || time > 60 || (index && Math.fround(time) <= Math.fround(times[index - 1])))) throw new Error('Action times must start at zero and increase, with 2 to 2048 samples within 60 seconds.');
@@ -246,6 +272,7 @@ function applyOperation(state, operation, assets) {
   } else throw new Error('Unsupported edit type.');
 }
 
+/** Immutable-original editing with deterministic replay, atomic failed edits, bounded history and portable projects. */
 export class NativeProject {
   #original;
   #operations = [];
@@ -256,14 +283,18 @@ export class NativeProject {
   get sourceHash() { return this.#sourceHash; }
   get operations() { return copy(this.#operations); }
   get cursor() { return this.#cursor; }
+  /** A short text that changes with every edit, undo and redo, for telling saved work from unsaved. */
   get stamp() { return this.#cursor + JSON.stringify(this.#operations); }
+  /** Copy a validated Original; callers retain their own bytes and provide its SHA-256 identity. */
   constructor(bytes, sourceHash) {
     if (!/^[a-f0-9]{64}$/.test(sourceHash)) throw new Error('A source SHA-256 is required.');
     this.#sourceHash = sourceHash;
     this.#original = new Uint8Array(bytes).slice();
     readNativeGlb(this.#original);
   }
+  /** Return detached scene data by replaying edits; validation never mutates the Original or journal. */
   current() { return finish(this.#replay(this.#cursor)); }
+  /** The state after so many edits, from the nearest kept one. */
   #replay(count) {
     const near = this.#kept.filter(kept => kept.count <= count).at(-1);
     const state = near ? detach(near.state) : readNativeGlb(this.#original);
@@ -271,6 +302,7 @@ export class NativeProject {
     if (count && near?.count !== count) this.#keep(count, detach(state));
     return state;
   }
+  /** Keep a state for later undo and redo, letting the oldest go once they take too much memory. */
   #keep(count, state) {
     this.#kept = this.#kept.filter(kept => kept.count !== count).concat({ count, state }).sort((a, b) => a.count - b.count);
     let bytes = this.#kept.reduce((sum, kept) => sum + kept.state.bin.length, 0);
@@ -279,6 +311,10 @@ export class NativeProject {
       bytes -= gone.state.bin.length;
     }
   }
+  /**
+   * Validate and append one edit atomically, discarding only the redo branch after the cursor. An added part or
+   * painted pictures bring their files along, in order; the journal keeps each once and names it in the edit.
+   */
   edit(operation, files = []) {
     if (this.#cursor >= maxEdits) throw new Error('Export this working copy before adding more than ' + maxEdits + ' edits.');
     const own = copy(operation);
@@ -298,15 +334,21 @@ export class NativeProject {
     this.#kept = this.#kept.filter(kept => kept.count < this.#cursor);
     this.#keep(this.#cursor, state);
   }
+  /** Move back one edit without deleting the redo history. */
   undo() { if (this.#cursor) this.#cursor--; }
+  /** Reapply the next validated edit, if present. */
   redo() { if (this.#cursor < this.#operations.length) this.#cursor++; }
+  /** Export a detached working GLB; the stored Original remains byte-for-byte intact. */
   exportGlb() { const state = this.current(); return writeNativeGlb(state.json, state.bin); }
+  /** Download the exact source, including a newly created scene, for later journal replay. */
   exportOriginal() { return this.#original.slice(); }
+  /** Return a portable detached journal, bound to this Original's hash, with the pictures and parts it added. */
   save() {
     const project = { format: 'amazing3d-native-project', version: 1, sourceHash: this.#sourceHash, operations: copy(this.#operations), cursor: this.#cursor };
     if (this.#assets.size) project.assets = Object.fromEntries([...this.#assets].map(([id, bytes]) => [id, toText(bytes)]));
     return project;
   }
+  /** Replace history only after every loaded operation and the source identity validate. */
   load(project) {
     if (project?.format !== 'amazing3d-native-project' || project.version !== 1 || project.sourceHash !== this.#sourceHash || !Array.isArray(project.operations) || project.operations.length > maxEdits || !Number.isInteger(project.cursor) || project.cursor < 0 || project.cursor > project.operations.length) throw new Error('This project does not match this Original, or its history is invalid.');
     const before = [this.#operations, this.#assets, this.#kept, this.#cursor];

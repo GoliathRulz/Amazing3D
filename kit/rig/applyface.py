@@ -8,7 +8,7 @@ face.png is tools/facebake.py's paint with face.png.json ({"skin": [r, g, b]}) b
 tools/irispaint.py's texture.
 Flow: open the blend; on every material named skin*, the paint's colour and alpha mix over the base skin colour into
 the principled shader's base colour (any old link there removed); on every material named eyes*, each image node takes
-the new iris picture and loses its shine (L1391); save as out.blend.
+the new iris picture and loses its shine (L1391), its painted catchlight lit from within (L1478); save as out.blend.
 
 Works with: tools/facebake.py, tools/irispaint.py, rig/human.py (builds the blend), rig/tunerender.py (renders it).
 """
@@ -20,10 +20,13 @@ import sys
 import bpy
 import numpy as np
 
+GLINT_FILE = '-glint.png'
+GLINT_GLOW = 1.0
 EYE_SHINE = 0.0
 SOCKET_SEED = (0.129, 0.590)
-SOCKET = (205, 196, 190)
-SOCKET_GLOW, SOCKET_GLOW_STRENGTH = (0.55, 0.32, 0.30), 0.6
+SOCKET = (205, 165, 155)
+SOCKET_GLOW, SOCKET_GLOW_STRENGTH = (0.55, 0.32, 0.30), 0.22
+CORNER_RINGS, CORNER_FROM = 2, 0.8
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, tex, out = a[:3]
@@ -37,6 +40,28 @@ skin = json.load(open(tex + '.json'))['skin']
 def lin(c):
     """An sRGB channel 0..255 as Blender's linear value."""
     return ((c / 255 + 0.055) / 1.055) ** 2.4 if c / 255 > 0.04045 else c / 255 / 12.92
+
+
+def glow(nt, bsdf, path):
+    """Lights the painted catchlight from within (L1478): the texture's colour as the shader's emission, as strong as
+    GLINT_GLOW where tools/irispaint.py's map at path says the catchlight is. Lit only by the face's light, a painted
+    white spot rendered about 120 of 255 and under the lid 87, so no check could see it."""
+    if not os.path.exists(path):
+        return
+    tex = next((n for n in nt.nodes if n.type == 'TEX_IMAGE'), None)
+    if tex is None:
+        return
+    mask = nt.nodes.new('ShaderNodeTexImage')
+    mask.image = bpy.data.images.load(path)
+    mask.image.colorspace_settings.name = 'Non-Color'
+    if tex.inputs[0].links:
+        nt.links.new(tex.inputs[0].links[0].from_socket, mask.inputs[0])
+    gain = nt.nodes.new('ShaderNodeMath')
+    gain.operation = 'MULTIPLY'
+    gain.inputs[1].default_value = GLINT_GLOW
+    nt.links.new(mask.outputs['Color'], gain.inputs[0])
+    nt.links.new(tex.outputs['Color'], bsdf.inputs['Emission Color'])
+    nt.links.new(gain.outputs[0], bsdf.inputs['Emission Strength'])
 
 
 for m in bpy.data.materials:
@@ -68,6 +93,7 @@ for m in bpy.data.materials:
         for n in nt.nodes:
             if n.type == 'BSDF_PRINCIPLED':
                 n.inputs['Specular IOR Level'].default_value = EYE_SHINE
+                glow(nt, n, os.path.splitext(eye)[0] + GLINT_FILE)
 
 
 def flooder(by_key, corner):
@@ -114,10 +140,32 @@ def socket_faces(me):
     return one | (flood(other[0]) if other else set())
 
 
+def corner_faces(me, hit):
+    """The faces of CORNER_RINGS rings round the socket faces hit (neighbours across an edge) that lie at each eye's
+    outer corner: their centre's distance from the middle past CORNER_FROM of the way from the least to the most."""
+    by_edge = {}
+    for p in me.polygons:
+        for e in p.edge_keys:
+            by_edge.setdefault(e, []).append(p.index)
+    got, rings = set(hit), set()
+    for _ in range(CORNER_RINGS):
+        ring = {q for i in got for e in me.polygons[i].edge_keys for q in by_edge[e]} - got
+        rings |= ring
+        got |= ring
+    keep = set()
+    for side in (1, -1):
+        x = {i: side * me.polygons[i].center.x for i in rings if side * me.polygons[i].center.x > 0}
+        if x:
+            lo, hi = min(x.values()), max(x.values())
+            keep |= {i for i, v in x.items() if v >= lo + CORNER_FROM * (hi - lo)}
+    return keep
+
+
 body = bpy.data.objects.get('body')
 if body is not None and body.data.uv_layers.active:
     hit = socket_faces(body.data)
     if hit:
+        hit |= corner_faces(body.data, hit)
         sm = bpy.data.materials.new('socket')
         sm.use_nodes = True
         bs = [n for n in sm.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]

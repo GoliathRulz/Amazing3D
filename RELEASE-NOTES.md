@@ -2,6 +2,33 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.56 (2027-01-01)
+
+- Rules from Character Rig Kit commit e037c5c: 1331 rules. 1.17.55 below was never tagged on its own; its changes
+  ship here.
+  - Make a person: a face is fitted only to its own picture. The side fit records the front picture's SHA-256 and the
+    fit stops when it reads another one (L1513).
+  - Make a person: face tracking's look shapes turn the eye truly about its ball, and the lids follow them (L1514).
+  - Make a person: the eye's colour is read inside the lid ring only, so lid skin no longer turns an iris pink; only
+    grey light counts as a catchlight (L1515).
+  - Make a person: the catchlight is laid over the pupil, smaller and softer at its edge (L1516).
+  - Make a person: a later settling round is kept only when it is better by a clear margin (L1517).
+  - Make a person: the PC and Phone versions keep the person's resting face: the pose's lid and brow values are
+    folded in and the fitting corrections dropped, and the Phone lash cards follow the lid (L1518).
+  - Make a person: the pupil is painted for the person's own render size, measured against the art (L1519).
+  - Make a person: a brow's inner end is raised to the art's height over the eye (L1520).
+  - Make a person: the cheek's edge is kept in the paint and the brow guard keeps arched brows whole (L1500, L1502).
+  - Checks: an eye's depth is measured from outward facing skin only (L1356).
+
+## 1.17.55 (2026-12-30)
+
+- Rules from Character Rig Kit commit 670b6a4: 1271 rules.
+  - Make a person: the braid's top lies on the head and starts inside the cap, so no open end or knob shows; its
+    strands are smooth, the tip keeps its colour, and the tuft ends in fine uneven points (L1456).
+  - Make a person: person.json takes an optional "band" colour, r, g, b of 0 to 255, for the braid's tie (L1457).
+  - Make a person: the braid's tie colour is read from the side picture, as a strip darker than the hair on both
+    sides of it, when person.json gives none (L1458).
+
 ## 1.17.54 (2026-12-30)
 
 - Rules from Character Rig Kit commit 7b62820: 1268 rules.

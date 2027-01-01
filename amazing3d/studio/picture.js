@@ -4,14 +4,17 @@
 // model to them. Nothing is uploaded, nothing is stored, and no picture is ever made from words: your own AI image tool
 // makes the sheets from a picture you already have (harness/amazing3d/STUDIO-GUIDE.md, "From a picture"). Needs
 // window.A3DViewSet (viewset.js) loaded first.
+// Flow: the prompts are shown; the person adds each sheet; build() checks it, cuts it and shows the command to run.
+// Works with: viewset.js (the views, prompts and pixel readers) and selfrun.mjs (the command it gives).
 (function () {
   'use strict';
   const VS = window.A3DViewSet;
   const $ = (id) => document.getElementById(id);
-  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; };
   const MAX_CHECK = 1600;   // pictures are read at most this wide for the check; the check counts figures, not detail
-  const idOf = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'my-character';
+  const idOf = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|(?<!-)-+$/g, '').slice(0, 60) || 'my-character';
 
+  // Reads a picture file's pixels, small for a check or full size.
   async function pixels(file, full) {
     const bmp = await createImageBitmap(file);
     const scale = full ? 1 : Math.min(1, MAX_CHECK / bmp.width);
@@ -33,7 +36,7 @@
     return figs.map((f, i) => {
       const pad = Math.round(p.w * 0.01), x0 = Math.max(0, f.from - pad), x1 = Math.min(p.w - 1, f.to + pad);
       let y0 = p.h, y1 = -1;
-      for (let y = 0; y < p.h; y++) for (let x = x0; x <= x1; x++) { const k = (y * p.w + x) * 4; if (lean(p.rgba[k], p.rgba[k + 1], p.rgba[k + 2]) < 40) { if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+      for (let y = 0; y < p.h; y++) for (let x = x0; x <= x1; x++) { const k = (y * p.w + x) * 4; if (lean(p.rgba[k], p.rgba[k + 1], p.rgba[k + 2]) < 40) { if (y < y0) { y0 = y; } if (y > y1) y1 = y; } }
       if (y1 < 0) return null;
       y0 = Math.max(0, y0 - pad); y1 = Math.min(p.h - 1, y1 + pad);
       const w = x1 - x0 + 1, hh = y1 - y0 + 1;
@@ -49,6 +52,7 @@
     });
   }
 
+  // A button that copies a text and says so.
   function copyButton(label, text, say) {
     const b = h('button', null, label); b.type = 'button';
     b.addEventListener('click', () => {
@@ -59,6 +63,7 @@
     return b;
   }
 
+  // Builds the whole workspace in its place on the page.
   function build(root) {
     if (!VS || !root) return;
     const state = { key: 'green', picked: {} };
@@ -121,6 +126,7 @@
       sheets.appendChild(box);
     }
 
+    // Shows each sheet's prompt for the chosen key colour.
     function show() {
       for (const [pre, id] of prompts) pre.textContent = VS.prompt(id, state.key);
       const id = idOf(name.value);

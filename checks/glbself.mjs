@@ -1,6 +1,21 @@
 import { pictureSize } from './glbread.mjs';
 import { checkModel } from './glbbasics.mjs';
 import { headCheck } from './glbhead.mjs';
+import { EYE_OUT, faceRound, outOfFace } from './glblook.mjs';
+
+function eyeOnFace(up, roof) {
+  const P = [],
+    N = [];
+  const sheet = (z, way) => {
+    for (let x = -2; x <= 2; x += 0.25) for (let y = -2; y <= 2; y += 0.25) (P.push(x, y, z), N.push(0, 0, way));
+  };
+  sheet(0, 1);
+  if (roof) sheet(up - 1.2, -0.5);
+  const q = [0, 0, 0],
+    nn = [0, 0, 0],
+    n = faceRound([{ P, N }], [0, 0, up], 1, 0, q, nn);
+  return outOfFace([0, 0, up], 1, n, q, nn);
+}
 
 export function tinyModel({
   tris = 1,
@@ -370,6 +385,9 @@ export function selfTest() {
     'a limb of any other name on the head is still head width (L1306)',
     headOf('crest.L').fails.some((f) => f.includes('flat front panel')),
   );
+  t('S141: a sunk eye over the roof of a mouth passes (L1356)', eyeOnFace(-0.3, true) <= EYE_OUT);
+  t('S141: an eye set on the skin still fails', eyeOnFace(0, false) > EYE_OUT);
+  t('S141: an eye set on the skin over the roof of a mouth still fails', eyeOnFace(0, true) > EYE_OUT);
   t(
     'deep: a head with no built eyes fails S141',
     (() => {

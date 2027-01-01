@@ -1,13 +1,37 @@
-// harness/amazing3d/selfrun-report.mjs - GENERATED: the self-run loop's performance dashboard, read from its own ledgers.
+// harness/amazing3d/selfrun-report.mjs - GENERATED: the self-run loop's performance dashboard, read from its own
+// ledgers.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/SELF-RUN.md).
+// selfrun-report.mjs - THE PERFORMANCE DASHBOARD: how well Amazing3D's self-run loop does its work,
+// read from its own ledgers (selfrun.mjs, SELF-RUN.md).
+//
+// It answers how many runs a piece of work takes and how well the loop is doing. It reads only the loop's own files, so
+// any harness that runs the loop can use it: the Harness Kit carries it (tools/kit-amazing3d.mjs). Our AI and Blender
+// share is another dashboard, ours alone (server/amazing3d-ai-share.js).
+//
+//   npm run amazing3d:selfrun-report [-- --work <dir>] [--out <dir>] [--json]
+//
+// It reads <work>/<piece>/<stage>/ledger.jsonl and <work>/learned.jsonl (work: --work, AMAZING3D_WORK, else
+// .harness/amazing3d-selfrun) and writes <out>/report.json and <out>/report.html (out: --out, else <work>/report).
+// The page is one file with no script and no outside address: open it in any browser. With --json it prints the report.
+//
+// THE MEASURES. A run is one source (a model and what it is measured against) of one stage of one piece; it ends in a
+// pass, a hand-off (escalate) or is still open. For each run: measured attempts (the loop's own count: 0 means the
+// model already met the bar), attempts not counted (same output, a measure that broke), refused settings, time per
+// attempt, and whether a learned setting carried the pass. Summed for all runs, by stage, by family, by "measured
+// against art" (the run compared the model with art) or "no art" (a model measured against itself, like the PC and
+// Phone cuts), and week by week; with the latest runs listed.
+// Flow: the ledgers are read into runs; report() sums them; main() writes the page and its data.
+// Works with: selfrun.mjs, which writes the ledgers.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// What counts as a picture in the evidence, and one day in milliseconds.
 const IMAGE = /\.(png|jpe?g|webp)$/i;
 const DAY = 86400000;
 
+// Reads a file of JSON lines, skipping any line that does not parse.
 function readLines(file) {
   if (!fs.existsSync(file)) return [];
   const out = [];
@@ -18,6 +42,7 @@ function readLines(file) {
   return out;
 }
 
+/** The runs in one ledger (its lines in order): one a source. Pure. */
 export function runsOf(lines, piece, stage) {
   const runs = [];
   let run = null;
@@ -31,7 +56,7 @@ export function runsOf(lines, piece, stage) {
     if (!run) continue;
     if (r.event === 'start') run.startScore = typeof r.scores === 'object' && r.scores ? minScore(r.scores) : null;
     else if (r.event === 'attempt') {
-      if (r.counted) { run.attempts = Math.max(run.attempts, Number(r.attempt) || run.attempts + 1); if (Number.isFinite(r.ms)) run.ms.push(r.ms); if (r.learned) run.lastLearned = true; else run.lastLearned = false; }
+      if (r.counted) { run.attempts = Math.max(run.attempts, Number(r.attempt) || run.attempts + 1); if (Number.isFinite(r.ms)) { run.ms.push(r.ms); } if (r.learned) run.lastLearned = true; else run.lastLearned = false; }
       else run.uncounted++;
     } else if (r.event === 'refused') run.refused++;
     else if (r.event === 'pass' || r.event === 'escalate') {
@@ -45,8 +70,10 @@ export function runsOf(lines, piece, stage) {
   for (const x of runs) delete x.lastLearned;
   return runs;
 }
+// The lowest score of an attempt, or null when it has none.
 function minScore(scores) { const v = Object.values(scores).filter(Number.isFinite); return v.length ? Math.min(...v) : null; }
 
+/** Every run under a work folder. */
 export function readRuns(work) {
   const runs = [];
   if (!fs.existsSync(work)) return runs;
@@ -63,9 +90,10 @@ export function readRuns(work) {
 
 const round = (v, n = 1) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
 const pct = (a, b) => (b ? round((a / b) * 100) : null);
-const median = (v) => { if (!v.length) return null; const s = v.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const median = (v) => { if (!v.length) { return null; } const s = v.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const avg = (v) => (v.length ? v.reduce((s, x) => s + x, 0) / v.length : null);
 
+/** The measures over a set of runs. Pure. */
 export function summarise(runs) {
   const decided = runs.filter((r) => r.verdict !== 'open');
   const passed = runs.filter((r) => r.verdict === 'pass');
@@ -84,9 +112,12 @@ export function summarise(runs) {
     secondsPerAttempt: round(avg(ms) == null ? null : avg(ms) / 1000),
   };
 }
-function groupBy(runs, key) { const m = {}; for (const r of runs) (m[r[key]] || (m[r[key]] = [])).push(r); return Object.fromEntries(Object.entries(m).sort().map(([k, v]) => [k, summarise(v)])); }
+// Sums the runs for each value of one field.
+function groupBy(runs, key) { const m = {}; for (const r of runs) { (m[r[key]] || (m[r[key]] = [])).push(r); } return Object.fromEntries(Object.entries(m).sort((a, b) => (a < b ? -1 : Number(a > b))).map(([k, v]) => [k, summarise(v)])); }
+// The Monday that starts the week of a time.
 function weekOf(ms) { const d = new Date(ms); const day = (d.getUTCDay() + 6) % 7; return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10); }
 
+/** The whole report from a list of runs. Pure. */
 export function reportOf(runs, { now = Date.now(), weeks = 12, learned = [] } = {}) {
   const series = [];
   for (let i = weeks - 1; i >= 0; i--) series.push({ week: weekOf(now - i * 7 * DAY) });
@@ -103,9 +134,11 @@ export function reportOf(runs, { now = Date.now(), weeks = 12, learned = [] } = 
   };
 }
 
+// ---- the page: one file, no script, no outside address --------------------------------------------------------------
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const show = (v, unit = '') => (v == null ? 'none yet' : v + unit);
 
+// Draws the summary tiles at the top of the page.
 function tiles(s) {
   const t = [
     ['Pass rate', show(s.passRate, '%'), `${s.passed} passed, ${s.handedOff} handed off of ${s.runs - s.open} decided`],
@@ -117,6 +150,7 @@ function tiles(s) {
   ];
   return '<div class="tiles">' + t.map(([k, v, n]) => `<div class="tile"><p class="k">${escHtml(k)}</p><p class="v">${escHtml(v)}</p><p class="n">${escHtml(n)}</p></div>`).join('') + '</div>';
 }
+// Draws one table of summed runs.
 function table(title, groups, label) {
   const rows = Object.entries(groups);
   if (!rows.length) return '';
@@ -124,6 +158,7 @@ function table(title, groups, label) {
     rows.map(([k, s]) => `<tr><td>${escHtml(k)}</td><td>${s.runs}</td><td>${escHtml(show(s.passRate, '%'))}${bar(s.passRate)}</td><td>${escHtml(show(s.attemptsToPass.average))}</td><td>${escHtml(show(s.firstTryRate, '%'))}</td><td>${s.handedOff}</td></tr>`).join('') + '</tbody></table>';
 }
 const bar = (p) => (p == null ? '' : `<span class="bar" role="img" aria-label="${p}%"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></span>`);
+// Draws the weekly trend as a small line chart.
 function trend(series) {
   const W = 640, H = 180, L = 46, B = 24, T = 12, R = 22;
   const pts = series.map((w, i) => ({ x: L + (i * (W - L - R)) / Math.max(1, series.length - 1), y: w.passRate == null ? null : T + (1 - w.passRate / 100) * (H - T - B), w }));
@@ -136,6 +171,7 @@ function trend(series) {
     series.filter((w) => w.runs).map((w) => `<tr><td>${escHtml(w.week)}</td><td>${w.runs}</td><td>${w.passed}</td><td>${w.handedOff}</td><td>${escHtml(show(w.passRate, '%'))}</td><td>${escHtml(show(w.attemptsToPass))}</td></tr>`).join('') + '</tbody></table>';
 }
 
+/** The page for a report. Pure. */
 export function htmlOf(rep) {
   const latest = rep.latest.length ? '<h2>Latest runs</h2><table><thead><tr><th>Piece</th><th>Stage</th><th>Family</th><th>Against</th><th>Result</th><th>Tries</th><th>Start</th><th>Best</th><th>When</th></tr></thead><tbody>' +
     rep.latest.map((r) => `<tr><td>${escHtml(r.piece)}</td><td>${escHtml(r.stage)}</td><td>${escHtml(r.family)}</td><td>${escHtml(r.against)}</td><td class="${r.verdict}">${escHtml(r.verdict === 'escalate' ? 'handed off' : r.verdict)}${r.learned ? ' (learned)' : ''}${r.reason ? `<br><small>${escHtml(r.reason)}</small>` : ''}</td><td>${r.attempts}${r.uncounted ? ` (+${r.uncounted})` : ''}</td><td>${escHtml(show(r.start))}</td><td>${escHtml(show(r.best))}</td><td>${escHtml(String(r.when || '').slice(0, 16).replace('T', ' '))}</td></tr>`).join('') + '</tbody></table>' : '<p>No runs yet: run the self-run loop (SELF-RUN.md) and build this report again.</p>';
@@ -143,7 +179,8 @@ export function htmlOf(rep) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>Amazing3D performance</title><style>
 :root{color-scheme:dark;--bg:#0b1233;--panel:#121a45;--ink:#fbf3e7;--muted:#b7b3d6;--line:rgba(255,255,255,.14);--good:#00a888;--accent:#338ced;--warn:#e76624}
-*{box-sizing:border-box}body{margin:0;padding:24px clamp(14px,3vw,32px);background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;padding:24px clamp(14px,3vw,32px);background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
 h1{margin:0 0 4px;font-size:24px}h2{margin:28px 0 10px;font-size:17px}p{margin:0}.sub{color:var(--muted);font-size:14px}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}.k{color:var(--muted);font-size:13px}.v{font-size:28px;font-weight:700;margin:2px 0}.n{color:var(--muted);font-size:13px}
@@ -165,6 +202,7 @@ ${latest}
 `;
 }
 
+// Reads the arguments, builds the report and writes it.
 async function main(argv) {
   const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const work = path.resolve(arg('--work') || process.env.AMAZING3D_WORK || path.join(root, '../.harness/amazing3d-selfrun'));

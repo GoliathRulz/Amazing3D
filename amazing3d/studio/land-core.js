@@ -1,10 +1,69 @@
 // harness/amazing3d/studio/land-core.js - GENERATED: landscapes from a seed: layers, ground, painting and scatter.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/land-core.js - LANDSCAPES, SHARED: real ground in metres for any three.js scene, flat or VR.
+ *
+ * Why: boards and scenes need real ground with depth, built from open source parts we can shape ourselves. Amazing3D
+ * makes and sculpts the land (studio/land.js); a board loads the same land file with this module
+ * and draws it the same way.
+ *
+ * FORKED, WITH THANKS (MIT, the notices are in amazing3d/ground/CREDITS.md):
+ *   - THREE.Terrain 3.1.1 by Isaac Sukin (https://github.com/IceCreamYou/THREE.Terrain, MIT): the Diamond-Square,
+ *     Fault and Hill generators, the feature shapes (hill, mesa, dome, volcano, valley, hole) and the 3 by 3 smooth,
+ *     rewritten for a square grid in metres with a seeded random (theirs used Math.random), so a seed always gives the
+ *     same land.
+ *   - Simplex noise by Stefan Gustavson (public domain, via THREE.Terrain's noise.js and simplex-noise 4.0.3, MIT),
+ *     with a seeded permutation.
+ *   - three.js r186's Water (examples/jsm/objects/Water.js, MIT): the mirror water, here with our own wave normals
+ *     (made from noise, no picture file), shallows that fade and foam at the shore, and a cheap mode with no mirror for
+ *     phones.
+ * Our own: ridged noise for mountains, thermal erosion, the basin and river carving, the painted ground (six CC0 Poly
+ * Haven surfaces at their real sizes, blended by weights a brush paints), the paint rules (rock on slopes, sand or mud
+ * at the water, snow up high, dirt in patches) and the scatter planner.
+ *
+ * THE LAND (a plain object, saved as JSON by packLand):
+ *   { format: 'amazing3d-land-1', name, size (metres a side), res (points a side), seed, h (Float32Array res*res
+ *   heights in
+ *     metres), w (Uint8Array res*res*8: the weight of each ground layer, 0..255, LAYERS order, two spare),
+ *     water: { on, level, colour }, snowline (metres, or null), style ('meadow' or 'swamp'), scatter: [{ kind, x, z,
+ *     s, r }], preset }
+ *   Point (i, j) stands at x = -size/2 + i*cell, z = -size/2 + j*cell; y is up. The land's middle is (0, 0).
+ *
+ *   PURE (Node runs them in check:amazing3d):
+ *   newLand(o), makePreset(name, seed, o), PRESETS, LAYERS, GROUND, LOOKS
+ *   readDescription(text) -> what words ask for; describeLand(text, seed, o) -> { land, plan } (no AI)
+ *   generators: noiseLayers(land, o), diamondSquare(land, o), fault(land, o), hills(land, o), influence(land, x, z, r,
+ *     h, shape), smooth(land, passes, weight), stretch(land, lo, hi), raiseEdges(land, metres, height), erode(land, o),
+ *     basin(land, x, z, r, depth), channel(land, points, width, depth)
+ *   heightAt(land, x, z), slopeAt(land, x, z), autoPaint(land), brush(land, b) -> the grid rectangle it changed,
+ *   scatterPlan(land, rules, seed), packLand(land) -> JSON-ready object, unpackLand(obj), checkLand(obj) -> problems
+ *
+ *   THREE (passed in, the one vendored copy: STUDIO-GUIDE.md):
+ *   grassSpots(land, perM2, cap, seed), grassNear(land, x, z, radius, perM2, cap) -> Float32Array [x, y, z, scale] a
+ *     tuft; grassMesh(THREE, spots, o) -> InstancedMesh
+ *   landPieces(THREE, { leaves, phone }) -> { tree, pine, bush, rock }: our own pieces at real sizes, for scatter
+ *   buildLand(THREE, land, o) -> { group, terrain, water, pick, refresh(rect), setWater(), setGrass(on, x, z),
+ *     grassFollow(x, z), scatter(makers),
+ *     tick(t, sunDir, skyColour, wind [x, z]), stats(), dispose() }
+ *     o: { textures: { grass: { map, normal }, ... } (THREE textures, loaded by the page from
+ *     amazing3d/ground/),
+ *          phone (fewer points, no mirror), reflect (mirror water, PC default) }
+ *
+ * Looks only: it never reads or writes a save, a purse or a rule.
+ * Flow: newLand(), makePreset() or describeLand() makes a land; autoPaint() paints it; buildLand() draws it in a scene.
+ * Works with: studio/land.js (makes and sculpts lands) and a project's own plants (its trees).
+ */
+
+// This module's version, and the format a saved land carries.
 export const LAND_VERSION = '1.0.0';
 export const LAND_FORMAT = 'amazing3d-land-1';
+/** The colours a land may be asked for (its look): leaves, grass and ground. */
 export const LOOKS = ['leaves', 'grass', 'ground'];
 
+/** The ground layers, in the order of their weights (two spare slots follow). */
 export const LAYERS = ['grass', 'dirt', 'rock', 'sand', 'mud', 'snow'];
+/** Each layer's picture (amazing3d/ground/<file>.webp and <file>-normal.webp, CC0 from Poly Haven), the metres
+ *  one copy covers (the size it was photographed at, so a pebble is a pebble), and a tint to our palette. */
 export const GROUND = {
   grass: { name: 'Grass', metres: 2, tint: [0.66, 1.0, 0.46], source: 'Leafy Grass, Charlotte Baglioni' },
   dirt: { name: 'Dirt', metres: 3.15, tint: [1, 1, 1], source: 'Forest Ground 04, Rob Tuytel and Rico Cilliers' },
@@ -14,14 +73,18 @@ export const GROUND = {
   snow: { name: 'Snow', metres: 2, tint: [1, 1, 1.03], source: 'Snow 01, Rob Tuytel' },
 };
 
+// ---- seeded randomness and noise ------------------------------------------------------------------------------------
 
+/** mulberry32: the same numbers for the same seed, 0..1. */
 export function seeded(seed) {
   let t = seed >>> 0;
   return () => { t = (t + 0x6D2B79F5) >>> 0; let x = t; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 }
 
+// The noise's directions and its two skew factors.
 const GRAD = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
 const F2 = 0.5 * (Math.sqrt(3) - 1), G2 = (3 - Math.sqrt(3)) / 6;
+/** 2D simplex noise, -1..1 (Stefan Gustavson, public domain), with a permutation shuffled by the seed. */
 export function simplex2(seed) {
   const rand = seeded(seed), p = new Uint8Array(256);
   for (let i = 0; i < 256; i++) p[i] = i;
@@ -42,24 +105,29 @@ export function simplex2(seed) {
   };
 }
 
+// ---- the land and its grid ------------------------------------------------------------------------------------------
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const cellOf = (land) => land.size / (land.res - 1);
 const xOf = (land, i) => -land.size / 2 + i * cellOf(land);
 
+/** An empty, flat land: size metres a side (16..2048), res points a side (17..513). */
 export function newLand(o = {}) {
   const size = clamp(Math.round(o.size || 256), 16, 2048), res = clamp(Math.round(o.res || 257), 17, 513);
   const land = {
     format: LAND_FORMAT, version: LAND_VERSION, name: String(o.name || 'Untitled land').slice(0, 80), size, res,
     seed: (o.seed >>> 0) || 1, h: new Float32Array(res * res), w: new Uint8Array(res * res * 8),
     water: { on: false, level: 0, colour: '#2d5a63' }, snowline: null, style: 'meadow', scatter: [], preset: o.preset || null,
+    // colours asked for in words (describeLand): leaves, grass, ground, as '#rrggbb'; the water's is water.colour
     look: {},
   };
   for (let k = 0; k < res * res; k++) land.w[k * 8] = 255;
   return land;
 }
 
+/** Layers of simplex noise (fractal), added: height metres from trough to crest, scale metres a feature, ridged for
+ *  mountain ridges (1 - |n|, squared). */
 export function noiseLayers(land, o = {}) {
   const n = simplex2((land.seed + (o.salt || 0)) >>> 0), height = o.height == null ? 10 : o.height, scale = o.scale || 100;
   const octaves = o.octaves || 5, gain = o.gain || 0.5, N = land.res;
@@ -77,6 +145,7 @@ export function noiseLayers(land, o = {}) {
   return land;
 }
 
+/** Diamond-Square (forked from THREE.Terrain 3.1.1, MIT): fractal hills, height metres across. */
 export function diamondSquare(land, o = {}) {
   const random = seeded((land.seed ^ 0x5bd1e995) + (o.salt || 0)), N = land.res;
   let segments = 1; while (segments < N) segments *= 2;
@@ -102,6 +171,7 @@ export function diamondSquare(land, o = {}) {
   return land;
 }
 
+/** Fault lines (forked from THREE.Terrain 3.1.1, MIT): long ridges and steps, height metres across. */
 export function fault(land, o = {}) {
   const random = seeded((land.seed ^ 0x27d4eb2d) + (o.salt || 0)), N = land.res;
   const d = Math.sqrt(2) * (N - 1), iterations = Math.round(o.iterations || d * 0.4);
@@ -116,6 +186,7 @@ export function fault(land, o = {}) {
   return land;
 }
 
+/** The feature shapes (forked from THREE.Terrain 3.1.1's Influences, MIT): d is the distance from the middle, 0..1. */
 export const SHAPES = {
   hill: (x) => 1 - x * x * (3 - 2 * x),
   mesa: (x) => 1.25 * Math.min(0.8, Math.exp(-(x * x) * 4)),
@@ -123,6 +194,7 @@ export const SHAPES = {
   volcano: (x) => 0.94 - 0.32 * (Math.abs(2 * x) + Math.cos(2 * Math.PI * Math.abs(x) + 0.4)),
 };
 
+/** One feature raised (h > 0) or sunk (h < 0) at (x, z) metres, radius r, by shape (THREE.Terrain's Influence). */
 export function influence(land, x, z, r, h, shape) {
   const f = SHAPES[shape || 'hill'] || SHAPES.hill, N = land.res, c = cellOf(land);
   const i0 = Math.max(0, Math.floor((x - r + land.size / 2) / c)), i1 = Math.min(N - 1, Math.ceil((x + r + land.size / 2) / c));
@@ -135,6 +207,8 @@ export function influence(land, x, z, r, h, shape) {
   return land;
 }
 
+/** Many hills (THREE.Terrain's Hill generator, MIT): count of them, radius and height ranges in metres; centred
+ *  gathers them toward the middle (their HillIsland). */
 export function hills(land, o = {}) {
   const random = seeded((land.seed ^ 0x165667b1) + (o.salt || 0));
   const count = o.count || 40, r = o.radius || [20, 60], h = o.height || [2, 8], half = land.size / 2;
@@ -146,6 +220,7 @@ export function hills(land, o = {}) {
   return land;
 }
 
+/** The 3 by 3 smooth (THREE.Terrain's Smooth, MIT), passes times; weight keeps that much of the old height. */
 export function smooth(land, passes = 1, weight = 0) {
   const N = land.res, tmp = new Float32Array(land.h.length), w = 1 / (1 + weight);
   for (let p = 0; p < passes; p++) {
@@ -163,14 +238,18 @@ export function smooth(land, passes = 1, weight = 0) {
   return land;
 }
 
+/** Every height scaled to run from lo to hi metres. */
 export function stretch(land, lo, hi) {
   let a = Infinity, b = -Infinity;
-  for (const v of land.h) { if (v < a) a = v; if (v > b) b = v; }
+  for (const v of land.h) { if (v < a) { a = v; } if (v > b) b = v; }
   const k = b > a ? (hi - lo) / (b - a) : 0;
   for (let i = 0; i < land.h.length; i++) land.h[i] = lo + (land.h[i] - a) * k;
   return land;
 }
 
+/**
+ * The land's rim rises (height > 0) or falls over its outer `metres`, eased: hills round a board, a bowl, an island.
+ */
 export function raiseEdges(land, metres, height) {
   const N = land.res, half = land.size / 2;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -181,6 +260,8 @@ export function raiseEdges(land, metres, height) {
   return land;
 }
 
+/** Thermal erosion (ours): earth on a slope steeper than talus (rise over run) slides to its lowest neighbour, so peaks
+ *  round off and scree gathers at the foot, as weathered hills do. */
 export function erode(land, o = {}) {
   const N = land.res, c = cellOf(land), talus = (o.talus || 0.8) * c, iterations = o.iterations || 20, rate = o.rate || 0.35;
   const h = land.h, nb = [-1, 1, -N, N];
@@ -197,6 +278,7 @@ export function erode(land, o = {}) {
   return land;
 }
 
+/** A bowl sunk at (x, z), radius r metres, depth metres below the rim's mean, smooth sided: a pond's bed. */
 export function basin(land, x, z, r, depth) {
   let rim = 0, n = 0;
   for (let a = 0; a < 24; a++) { rim += heightAt(land, x + Math.cos(a / 24 * Math.PI * 2) * r, z + Math.sin(a / 24 * Math.PI * 2) * r); n++; }
@@ -214,6 +296,8 @@ export function basin(land, x, z, r, depth) {
   return rim;
 }
 
+/** A river or a road cut along points [[x, z], ...]: width metres, its bed `depth` below the lowest ground along it,
+ *  banks easing back up over a width each side. Gives the bed's height (a water level just under the banks). */
 export function channel(land, points, width, depth) {
   const N = land.res;
   let bed = Infinity;
@@ -239,6 +323,7 @@ export function channel(land, points, width, depth) {
   return bed;
 }
 
+/** The ground's height at (x, z) metres, read between the points (outside the land: its nearest edge). */
 export function heightAt(land, x, z) {
   const N = land.res, c = cellOf(land);
   const fx = clamp((x + land.size / 2) / c, 0, N - 1), fz = clamp((z + land.size / 2) / c, 0, N - 1);
@@ -247,12 +332,14 @@ export function heightAt(land, x, z) {
   return (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v;
 }
 
+/** The slope at (x, z): rise over run (0 flat, 1 is 45 degrees). */
 export function slopeAt(land, x, z) {
   const c = cellOf(land);
   const gx = (heightAt(land, x + c, z) - heightAt(land, x - c, z)) / (2 * c), gz = (heightAt(land, x, z + c) - heightAt(land, x, z - c)) / (2 * c);
   return Math.sqrt(gx * gx + gz * gz);
 }
 
+// The slope at one grid point.
 function slopeIJ(land, i, j) {
   const N = land.res, c = cellOf(land), h = land.h;
   const gx = (h[j * N + Math.min(N - 1, i + 1)] - h[j * N + Math.max(0, i - 1)]) / (2 * c);
@@ -260,6 +347,8 @@ function slopeIJ(land, i, j) {
   return Math.sqrt(gx * gx + gz * gz);
 }
 
+/** Paints the whole ground by its shape: rock where it is steep, sand (or mud, in a swamp) at the water's edge and
+ *  under it, snow above the snowline, dirt in wandering patches, grass the rest. A brush paints over it after. */
 export function autoPaint(land) {
   const N = land.res, n = simplex2((land.seed ^ 0x9e3779b9) >>> 0), wet = land.style === 'swamp' ? 4 : 3;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -284,6 +373,8 @@ export function autoPaint(land) {
   return land;
 }
 
+/** One stroke of a brush at (x, z) metres: tool raise, lower, smooth, flatten (to level) or paint (layer), radius r
+ *  metres, strength 0..1 (raise/lower: metres a stroke). Gives the grid rectangle it changed { i0, i1, j0, j1 }. */
 export function brush(land, b) {
   const N = land.res, c = cellOf(land), r = Math.max(c, b.r || 8), x = b.x || 0, z = b.z || 0, amt = b.strength == null ? 0.5 : b.strength;
   const i0 = Math.max(0, Math.floor((x - r + land.size / 2) / c)), i1 = Math.min(N - 1, Math.ceil((x + r + land.size / 2) / c));
@@ -300,7 +391,7 @@ export function brush(land, b) {
     else if (b.tool === 'flatten') land.h[k] += ((b.level == null ? 0 : b.level) - land.h[k]) * clamp(amt, 0, 1) * f;
     else if (b.tool === 'smooth') {
       let sum = 0, n = 0;
-      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const ii = i + p, jj = j + q; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; sum += old[jj * N + ii]; n++; }
+      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const ii = i + p, jj = j + q; if (ii < 0 || jj < 0 || ii >= N || jj >= N) { continue; } sum += old[jj * N + ii]; n++; }
       land.h[k] += (sum / n - land.h[k]) * clamp(amt, 0, 1) * f;
     } else if (b.tool === 'paint') {
       const add = clamp(amt, 0, 1) * f, o = k * 8;
@@ -312,8 +403,12 @@ export function brush(land, b) {
   return { i0, i1, j0, j1 };
 }
 
+/** Where the scattered pieces stand, by rules [{ kind, per100 (pieces a 100 square metres), apart (metres between),
+ *  on (ground layers they grow on), slope (most rise over run), dry (metres above the water at least), scale: [a, b]
+ *  }]. Gives [{ kind, x, z, s, r }], at most `cap` in all (20,000). */
 export function scatterPlan(land, rules, seed, cap = 20000) {
   const out = [], random = seeded((seed >>> 0) || land.seed), half = land.size / 2, N = land.res, c = cellOf(land);
+  // the rarest first, so a carpet of something never leaves no room for the trees
   for (const rule of (rules || []).slice().sort((a, b) => (a.per100 || 1) - (b.per100 || 1))) {
     const want = Math.min(cap - out.length, Math.round((rule.per100 || 1) * land.size * land.size / 100));
     const apart = rule.apart || 0, cell = Math.max(apart, 0.5), grid = new Map(), on = (rule.on || ['grass']).map((l) => LAYERS.indexOf(l));
@@ -331,7 +426,7 @@ export function scatterPlan(land, rules, seed, cap = 20000) {
         let near = false;
         for (let p = -1; p <= 1 && !near; p++) for (let q = -1; q <= 1 && !near; q++) for (const [ox, oz] of grid.get((gx + p) + ',' + (gz + q)) || []) if ((ox - x) ** 2 + (oz - z) ** 2 < apart * apart) { near = true; break; }
         if (near) continue;
-        const key = gx + ',' + gz; if (!grid.has(key)) grid.set(key, []); grid.get(key).push([x, z]);
+        const key = gx + ',' + gz; if (!grid.has(key)) { grid.set(key, []); } grid.get(key).push([x, z]);
       }
       const sc = rule.scale || [0.8, 1.2];
       out.push({ kind: rule.kind, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, s: Math.round((sc[0] + random() * (sc[1] - sc[0])) * 100) / 100, r: Math.round(random() * 628) / 100 });
@@ -341,6 +436,9 @@ export function scatterPlan(land, rules, seed, cap = 20000) {
   return out;
 }
 
+/** Where grass grows: tufts wherever the ground is painted grass (thicker where it is all grass), none in water or on
+ *  steep rock. Gives a Float32Array of [x, y, z, scale] a tuft, at most cap of them, perM2 tufts a square metre at full
+ *  grass. Seeded, so a land always grows the same grass. */
 export function grassSpots(land, perM2 = 1.2, cap = 60000, seed) {
   const random = seeded(((seed >>> 0) || land.seed) ^ 0x3c6ef372), N = land.res, half = land.size / 2, c = cellOf(land);
   const want = Math.min(cap, Math.round(perM2 * land.size * land.size)), out = new Float32Array(want * 4);
@@ -356,6 +454,9 @@ export function grassSpots(land, perM2 = 1.2, cap = 60000, seed) {
   return out.subarray(0, got * 4);
 }
 
+/** The grass round a point (x, z), out to radius metres: perM2 tufts a square metre where the ground is all grass.
+ *  Each square metre of the land grows its own tufts from its own seed, so the grass stands still when the circle
+ *  moves with the eye (only its rim changes): thick grass where you look, the painted ground beyond it. */
 export function grassNear(land, x, z, radius = 60, perM2 = 3, cap = 60000) {
   const N = land.res, half = land.size / 2, c = cellOf(land), r2 = radius * radius, out = new Float32Array(cap * 4);
   let got = 0;
@@ -366,8 +467,10 @@ export function grassNear(land, x, z, radius = 60, perM2 = 3, cap = 60000) {
     if (dx * dx + dz * dz > r2) continue;
     const i = clamp(Math.round((gx + 0.5 + half) / c), 0, N - 1), j = clamp(Math.round((gz + 0.5 + half) / c), 0, N - 1), g = land.w[(j * N + i) * 8] / 255;
     if (g < 0.05) continue;
+    // a square metre's own numbers, the same every time it is grown
     let hsh = Math.imul(gx * 73856093 ^ gz * 19349663 ^ land.seed, 0x9E3779B1) >>> 0;
     const rnd = () => { hsh = (hsh + 0x6D2B79F5) >>> 0; let t = hsh; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // thinner toward the rim, so the edge of the circle is never a line
     const fade = 1 - smoothstep(0.35, 1, Math.sqrt(dx * dx + dz * dz) / radius);
     const n = perM2 * g * g * fade, k = Math.floor(n) + (rnd() < n - Math.floor(n) ? 1 : 0);
     for (let q = 0; q < k && got < cap; q++) {
@@ -380,6 +483,9 @@ export function grassNear(land, x, z, radius = 60, perM2 = 3, cap = 60000) {
   return out.subarray(0, got * 4);
 }
 
+/** The land's own grass: one instanced draw of tufts (seven bent, tapered blades each, dark at the root and sunlit at
+ *  the tip) that bend in a wind that is never the same everywhere at once (gusts drift across: the real-air rule,
+ *  IM-12). */
 export function grassMesh(THREE, spots, o = {}) {
   const blades = o.phone ? 4 : 7, r = seeded(99), pos = [], col = [], base = new THREE.Color(o.base || '#647f32'), tip = new THREE.Color(o.tip || '#b9c870');
   for (let b = 0; b < blades; b++) {
@@ -398,6 +504,7 @@ export function grassMesh(THREE, spots, o = {}) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
+  // the blades' light comes from above, as a lawn's does, not from each thin blade's own side
   const nrm = geo.attributes.normal; for (let k = 0; k < nrm.count; k++) nrm.setXYZ(k, 0, 1, 0);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
   const uTime = { value: 0 }, uWind = { value: new THREE.Vector2(0.6, 0.2) };
@@ -412,11 +519,13 @@ export function grassMesh(THREE, spots, o = {}) {
       'transformed.xz += uWind * gW * gH * 0.6;',
       'transformed.y -= length(uWind) * gW * gH * 0.12;',
     ].join('\n'));
+    // a blade seen from behind is lit from above too, not black (three.js turns a back face's normal down)
     if (o.litBacks) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
   };
   mat.customProgramCacheKey = () => 'amazing3d-land-grass-1' + (o.litBacks ? 'b' : '');
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, o.capacity || spots.length / 4));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tc = new THREE.Color();
+  /** New tufts in the same draw (the circle moved): each turned and stretched by its own place, so it never jumps. */
   mesh.userData.set = (list) => {
     const n = Math.min(mesh.instanceMatrix.count, list.length / 4);
     for (let k = 0; k < n; k++) {
@@ -436,7 +545,10 @@ export function grassMesh(THREE, spots, o = {}) {
   return mesh;
 }
 
+// ---- the ready lands ------------------------------------------------------------------------------------------------
 
+/** The pieces each ready land grows (kinds the page makes: tree, pine, bush, rock, fern, reed). Grass is not a piece:
+ *  grassField draws it wherever the ground is painted grass, so the file stays small and a brush stroke grows it. */
 const MEADOW = [
   { kind: 'bush', per100: 0.12, apart: 4, on: ['grass', 'dirt'], slope: 0.45, scale: [0.7, 1.3] },
   { kind: 'rock', per100: 0.05, apart: 6, on: ['dirt', 'rock', 'grass'], slope: 1.2, scale: [0.5, 1.6] },
@@ -446,6 +558,7 @@ const WOOD = [
   { kind: 'pine', per100: 0.1, apart: 5, on: ['grass', 'dirt', 'rock'], slope: 0.6, scale: [0.8, 1.3] },
 ];
 
+/** The ready lands Amazing3D starts from: each a recipe on a seed. */
 export const PRESETS = {
   field: {
     name: 'Field', about: 'Gentle open farmland with a soft rise at the edges.', size: 256,
@@ -474,7 +587,7 @@ export const PRESETS = {
   },
   swamp: {
     name: 'Swamp', about: 'Low wet ground: pools, mud and ferns.', size: 256,
-    make(L) { L.style = 'swamp'; noiseLayers(L, { height: 2.6, scale: 50, octaves: 5 }); noiseLayers(L, { height: 1.2, scale: 14, octaves: 3, salt: 5 }); smooth(L, 1); let m = 0; for (const v of L.h) m += v; L.water = { on: true, level: m / L.h.length + 0.1, colour: '#3b4a2c' }; },
+    make(L) { L.style = 'swamp'; noiseLayers(L, { height: 2.6, scale: 50, octaves: 5 }); noiseLayers(L, { height: 1.2, scale: 14, octaves: 3, salt: 5 }); smooth(L, 1); let m = 0; for (const v of L.h) { m += v; } L.water = { on: true, level: m / L.h.length + 0.1, colour: '#3b4a2c' }; },
     scatter: [
       { kind: 'fern', per100: 0.8, apart: 1.5, on: ['grass', 'dirt', 'mud'], dry: 0.1, slope: 0.6, scale: [0.6, 1.2] },
       { kind: 'reed', per100: 4, on: ['mud', 'grass'], wet: 0.5, slope: 0.7 },
@@ -486,12 +599,13 @@ export const PRESETS = {
     make(L) {
       noiseLayers(L, { height: 110, scale: 210, octaves: 6, ridged: true }); raiseEdges(L, 160, 40);
       channel(L, [[-L.size * 0.55, -20], [-60, 10], [0, -8], [70, 14], [L.size * 0.55, -6]], 26, 6); erode(L, { iterations: 24, talus: 0.75 }); smooth(L, 1);
-      let a = Infinity, b = -Infinity; for (const v of L.h) { if (v < a) a = v; if (v > b) b = v; } L.snowline = a + (b - a) * 0.62;
+      let a = Infinity, b = -Infinity; for (const v of L.h) { if (v < a) { a = v; } if (v > b) b = v; } L.snowline = a + (b - a) * 0.62;
     },
     scatter: [{ kind: 'pine', per100: 0.06, apart: 6, on: ['grass', 'dirt'], slope: 0.6, scale: [0.8, 1.4] }, { kind: 'rock', per100: 0.12, apart: 3, on: ['rock', 'dirt'], slope: 1.5, scale: [0.6, 2.2] }],
   },
 };
 
+/** A ready land on a seed: its heights, its painted ground and its scatter plan. o.res for fewer points (a phone). */
 export function makePreset(name, seed, o = {}) {
   const P = PRESETS[name];
   if (!P) throw new Error('no ready land ' + name);
@@ -503,7 +617,9 @@ export function makePreset(name, seed, o = {}) {
   return land;
 }
 
+// ---- a land from words ----
 
+/** The colours the words know, as #rrggbb. */
 export const COLOUR_WORDS = {
   purple: '#7a3fa0', violet: '#8a55c8', lilac: '#b49ad8', lavender: '#a990d0', magenta: '#b0307e', pink: '#d27aa0', rose: '#c8607a',
   red: '#a8302a', crimson: '#9a1e30', scarlet: '#c02a24', orange: '#d0782a', amber: '#c8901e', gold: '#c9a227', golden: '#c9a227',
@@ -540,8 +656,11 @@ const STRENGTH_WORDS = { soft: ['gentle', 'soft', 'low', 'smooth', 'mild', 'shal
 const QUIET = new Set(['sky', 'skies', 'weather', 'a', 'an', 'the', 'with', 'and', 'of', 'in', 'on', 'at', 'by', 'to', 'from', 'for', 'through', 'between', 'along', 'across', 'around', 'over', 'under', 'near', 'beside', 'into', 'up', 'down', 'plus', 'covered', 'its', 'it', 'that', 'is', 'are', 'there', 'some', 'very', 'really', 'quite', 'bit', 'kind', 'sort', 'like', 'want', 'i', 'me', 'my', 'make', 'build', 'give', 'please', 'land', 'landscape', 'scene', 'place', 'area', 'world', 'board', 'where', 'which', 'has', 'have', 'having', 'full', 'lots', 'lot', 'all', 'everywhere', 'side', 'sides', 'middle', 'centre', 'center', 'edge', 'edges', 'top', 'tops', 'bottom', 'one', 'two', 'three', 'running', 'winding', 'flowing', 'cutting', 'down', 'off', 'out', 'colored', 'coloured', 'color', 'colour', 'tinted', 'shades', 'shade', 'leaved', 'leafed', 'with', 'also', 'but', 'just', 'or', 'own', 'version', 'look', 'looks', 'looking', 'feel', 'style', 'kinda', 'maybe', 'hey', 'okay', 'ok', 'then', 'this', 'these', 'those', 'be', 'should', 'would', 'could', 'can', 'will']);
 const find = (table, w) => Object.keys(table).find((k) => table[k].includes(w));
 
+/** What a description asks for, read with no AI: { shapes, size, strength, look, water, pieces (kind: how many times
+ *  the usual, 0 for none), ground, weather, light, understood: [phrases], unknown: [words] }. The words it does not
+ *  know are listed, never guessed (those are what an AI agent would be asked, with the owner's OK first). */
 export function readDescription(text) {
-  const words = String(text || '').toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).map((w) => w.replace(/^'+|'+$/g, '')).filter(Boolean);
+  const words = String(text || '').toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).map((w) => w.replace(/^'+|'{1,99}$/g, '')).filter(Boolean);
   const plan = { shapes: [], size: null, strength: 1, look: {}, water: null, pieces: {}, ground: [], weather: null, light: null, understood: [], unknown: [] };
   const used = new Array(words.length).fill(false);
   const mark = (i, phrase) => { used[i] = true; if (phrase) plan.understood.push(phrase); };
@@ -549,9 +668,11 @@ export function readDescription(text) {
     const w = words[i];
     const col = COLOUR_WORDS[w];
     if (col) {
+      // a colour goes to the next thing it can colour, within three words (purple trees, purple-leaved trees, purple
+      // ... water)
       for (let j = i + 1; j < Math.min(words.length, i + 4); j++) {
         const subj = find(SUBJECTS, words[j]);
-        if (subj) { if (subj === 'water') plan.water = col; else plan.look[subj] = col; mark(i, w + ' ' + (subj === 'leaves' ? 'leaves' : subj)); break; }
+        if (subj) { if (subj === 'water') { plan.water = col; } else { plan.look[subj] = col; } mark(i, w + ' ' + (subj === 'leaves' ? 'leaves' : subj)); break; }
       }
       if (!used[i]) { plan.look.leaves = plan.look.leaves || col; mark(i, w + ' leaves'); }
       continue;
@@ -560,8 +681,9 @@ export function readDescription(text) {
       const k = NONE.includes(w) ? 0 : MORE.includes(w) ? 3 : 0.35;
       for (let j = i + 1; j < Math.min(words.length, i + 4); j++) {
         const piece = find(PIECE_WORDS, words[j]);
-        if (piece) { plan.pieces[piece] = k; mark(i, w + ' ' + words[j]); used[j] = true; if (piece === 'tree' && k === 0) plan.pieces.pine = 0; break; }
+        if (piece) { plan.pieces[piece] = k; mark(i, w + ' ' + words[j]); used[j] = true; if (piece === 'tree' && k === 0) { plan.pieces.pine = 0; } break; }
       }
+      // forest or woods on their own mean many trees
       if (!used[i] && (w === 'forest' || w === 'forests' || w === 'woods' || w === 'wooded' || w === 'forested')) { plan.pieces.tree = Math.max(plan.pieces.tree || 0, 3); mark(i, 'a forest'); }
       if (!used[i] && (w === 'barren' || w === 'bare')) { plan.pieces.tree = 0; plan.pieces.pine = 0; plan.pieces.bush = 0; plan.ground.push('dirt'); mark(i, 'barren'); }
       if (!used[i] && (w === 'lush' || w === 'thick' || w === 'dense' || w === 'overgrown')) { plan.ground.push('grass'); plan.pieces.bush = Math.max(plan.pieces.bush || 0, 2); mark(i, w); }
@@ -569,9 +691,9 @@ export function readDescription(text) {
       continue;
     }
     const shape = find(SHAPE_WORDS, w);
-    if (shape) { if (!plan.shapes.includes(shape)) plan.shapes.push(shape); mark(i, shape === 'hills' ? 'hills' : shape); if (find(PIECE_WORDS, w) && plan.pieces[find(PIECE_WORDS, w)] == null) plan.pieces[find(PIECE_WORDS, w)] = 1; continue; }
+    if (shape) { if (!plan.shapes.includes(shape)) { plan.shapes.push(shape); } mark(i, shape === 'hills' ? 'hills' : shape); if (find(PIECE_WORDS, w) && plan.pieces[find(PIECE_WORDS, w)] == null) { plan.pieces[find(PIECE_WORDS, w)] = 1; } continue; }
     const piece = find(PIECE_WORDS, w);
-    if (piece) { if (plan.pieces[piece] == null) plan.pieces[piece] = 1.4; mark(i, plan.understood.some((u) => u.endsWith(' ' + w)) ? null : w); continue; }
+    if (piece) { if (plan.pieces[piece] == null) { plan.pieces[piece] = 1.4; } mark(i, plan.understood.some((u) => u.endsWith(' ' + w)) ? null : w); continue; }
     const g = find(GROUND_WORDS, w);
     if (g) { plan.ground.push(g); mark(i, w + ' ground'); continue; }
     const wx = find(WEATHER_WORDS, w);
@@ -583,14 +705,15 @@ export function readDescription(text) {
     const st = find(STRENGTH_WORDS, w);
     if (st) { plan.strength = st === 'soft' ? 0.55 : 1.6; mark(i, w); continue; }
     if (w === 'snow' || w === 'snowcaps') { plan.ground.push('snow'); mark(i, 'snow'); continue; }
-    if (find(SUBJECTS, w)) { used[i] = true; continue; }
-    if (QUIET.has(w) || w.length < 2) { used[i] = true; continue; }
+    if (find(SUBJECTS, w) || QUIET.has(w) || w.length < 2) used[i] = true;
   }
   words.forEach((w, i) => { if (!used[i] && !plan.unknown.includes(w)) plan.unknown.push(w); });
   if (!plan.shapes.length) plan.shapes.push(plan.pieces.tree > 1 || plan.pieces.pine > 1 ? 'hills' : 'field');
   return plan;
 }
 
+/** A land made from a description (readDescription), on a seed: { land, plan }. The land carries the colours asked
+ *  for (land.look), and plan.weather and plan.light are for the view. */
 export function describeLand(text, seed, o = {}) {
   const plan = readDescription(text), k = plan.strength, has = (x) => plan.shapes.includes(x);
   const size = o.size || (plan.size === 'small' ? 192 : plan.size === 'big' ? 512 : has('mountains') || has('pass') ? 512 : 320);
@@ -604,6 +727,7 @@ export function describeLand(text, seed, o = {}) {
   if (has('crater')) influence(L, 0, 0, half * 0.6, 40 * k, 'volcano');
   if (has('dunes')) { noiseLayers(L, { height: 8 * k, scale: 40, octaves: 3, ridged: true, salt: 6 }); plan.ground.push('sand'); }
   if (has('valley') || has('canyon')) {
+    // a U (a valley) or a steep-walled cut (a canyon) running north to south, its floor wandering a little
     const deep = (has('canyon') ? 45 : 32) * k, pow = has('canyon') ? 5 : 1.6, n = simplex2(L.seed ^ 0x51);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = xOf(L, i), z = xOf(L, j), mid = n(z / 160, 0.3) * half * 0.18, d = Math.min(1, Math.abs(x - mid) / (half * (has('canyon') ? 0.55 : 0.8)));
@@ -614,6 +738,7 @@ export function describeLand(text, seed, o = {}) {
   if (has('field') && plan.shapes.length === 1) raiseEdges(L, 50, 6 * k);
   if (has('hills') || has('mountains') || has('pass') || has('canyon')) erode(L, { iterations: 16, talus: 0.75 });
   smooth(L, 1);
+  // water: a river down the valley floor (or across), a lake or pond in a hollow, a swamp's pools, an island's sea
   let water = null;
   if (has('river')) {
     const r = seeded(L.seed ^ 77), pts = [];
@@ -622,15 +747,17 @@ export function describeLand(text, seed, o = {}) {
     water = channel(L, pts, 14 + 6 * k, 2.4) + 1.6; smooth(L, 1);
   }
   if (has('lake') || has('pond')) { const rim = basin(L, 0, has('river') ? half * 0.3 : 0, has('lake') ? half * 0.4 : half * 0.2, has('lake') ? 7 : 4); smooth(L, 2); water = water == null ? rim - 0.9 : Math.max(water, rim - 0.9); }
-  if (has('swamp')) { L.style = 'swamp'; noiseLayers(L, { height: 1.4, scale: 14, octaves: 3, salt: 5 }); let m = 0; for (const v of L.h) m += v; water = water == null ? m / L.h.length + 0.1 : water; }
-  if (has('island')) { let lo = Infinity; for (const v of L.h) lo = Math.min(lo, v); water = water == null ? lo + 6 : water; }
+  if (has('swamp')) { L.style = 'swamp'; noiseLayers(L, { height: 1.4, scale: 14, octaves: 3, salt: 5 }); let m = 0; for (const v of L.h) { m += v; } water = water == null ? m / L.h.length + 0.1 : water; }
+  if (has('island')) { let lo = Infinity; for (const v of L.h) { lo = Math.min(lo, v); } water = water == null ? lo + 6 : water; }
   if (plan.water && water == null) { let lo = Infinity, hi = -Infinity; for (const v of L.h) { lo = Math.min(lo, v); hi = Math.max(hi, v); } water = lo + (hi - lo) * 0.18; }
   if (water != null) L.water = { on: true, level: water, colour: plan.water || (has('swamp') ? '#3b4a2c' : '#2d5a63') };
+  // snow on the high ground when it is asked for, or on real mountains
   let lo = Infinity, hi = -Infinity; for (const v of L.h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   if (plan.ground.includes('snow')) L.snowline = hi - lo > 30 ? lo + (hi - lo) * 0.55 : lo - 10;
   else if ((has('mountains') || has('pass')) && hi - lo > 60) L.snowline = lo + (hi - lo) * 0.7;
   L.look = Object.assign({}, plan.look);
   autoPaint(L);
+  // the ground asked for, laid over the painted ground by how much each word asks
   for (const g of plan.ground) {
     const l = LAYERS.indexOf(g), share = g === 'grass' ? 0.5 : 0.45;
     if (l < 0 || g === 'snow') continue;
@@ -642,6 +769,7 @@ export function describeLand(text, seed, o = {}) {
       if (!sum) L.w[k8 + l] = 255;
     }
   }
+  // what grows: the shape's usual pieces, times what the words asked (dense, a few, none)
   const base = [{ kind: 'bush', per100: 0.12, apart: 4, on: ['grass', 'dirt'], slope: 0.45, scale: [0.7, 1.3] }, { kind: 'rock', per100: has('mountains') || has('canyon') ? 0.12 : 0.05, apart: 5, on: ['dirt', 'rock', 'grass', 'sand'], slope: 1.4, scale: [0.5, 1.8] },
     { kind: 'tree', per100: has('field') && plan.shapes.length === 1 ? 0.015 : 0.08, apart: 6, on: ['grass', 'dirt'], slope: 0.45, dry: 1, scale: [0.8, 1.25] }, { kind: 'pine', per100: has('mountains') || has('pass') ? 0.08 : 0.025, apart: 5, on: ['grass', 'dirt', 'rock'], slope: 0.65, dry: 1, scale: [0.8, 1.3] }];
   if (L.water.on) base.push({ kind: 'reed', per100: 2.5, on: ['sand', 'mud', 'grass'], wet: 0.6, slope: 0.7, scale: [0.7, 1.2] });
@@ -653,19 +781,21 @@ export function describeLand(text, seed, o = {}) {
   return { land: L, plan };
 }
 
+// ---- the file -------------------------------------------------------------------------------------------------------
 
 const toB64 = (u8) => {
   if (typeof Buffer !== 'undefined') return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
-  let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s);
+  let s = ''; for (let i = 0; i < u8.length; i += 0x8000) { s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); } return btoa(s);
 };
 const fromB64 = (b64) => {
   if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(b64, 'base64'));
-  const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u;
+  const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) { u[i] = s.charCodeAt(i); } return u;
 };
 
+/** The land as a JSON-ready object: heights kept to a millimetre in 16 bits between their lowest and highest. */
 export function packLand(land) {
   let a = Infinity, b = -Infinity;
-  for (const v of land.h) { if (v < a) a = v; if (v > b) b = v; }
+  for (const v of land.h) { if (v < a) { a = v; } if (v > b) b = v; }
   const span = Math.max(b - a, 1e-6), q = new Uint16Array(land.h.length);
   for (let i = 0; i < q.length; i++) q[i] = Math.round((land.h[i] - a) / span * 65535);
   const w6 = new Uint8Array(land.res * land.res * 6);
@@ -680,6 +810,7 @@ export function packLand(land) {
   };
 }
 
+/** The problems in a land file, [] when it is sound. */
 export function checkLand(o) {
   const bad = [];
   if (!o || o.format !== LAND_FORMAT) return ['not a land file (format ' + (o && o.format) + ')'];
@@ -696,6 +827,7 @@ export function checkLand(o) {
   return bad;
 }
 
+/** A land file back as a land (refused with its problems if it is not sound). */
 export function unpackLand(o) {
   const bad = checkLand(o);
   if (bad.length) throw new Error('land file: ' + bad.join('; '));
@@ -715,7 +847,9 @@ export function unpackLand(o) {
   return land;
 }
 
+// ---- drawing it (three.js passed in) --------------------------------------------------------------------------------
 
+/** Wave normals that tile (our own, so no picture file): a sum of waves whose frequencies fit the square. */
 function waveNormals(THREE, n = 256) {
   const data = new Uint8Array(n * n * 4), hgt = new Float32Array(n * n), r = seeded(4242), waves = [];
   for (let k = 0; k < 28; k++) waves.push([Math.round(1 + r() * 14) * (r() < 0.5 ? -1 : 1), Math.round(r() * 14) * (r() < 0.5 ? -1 : 1), r() * 6.28, 1 / (1 + k * 0.35)]);
@@ -733,6 +867,9 @@ function waveNormals(THREE, n = 256) {
   return t;
 }
 
+/** The water (forked from three.js r186's Water, MIT): a mirror of the scene, rippled by the wave normals, deep colour
+ *  where it is deep and clear with foam in the shallows (depthTex: 0 at the shore, 1 at 3 m). reflect false (phones):
+ *  no second drawing of the scene, the sky's colour in its place. */
 function makeWater(THREE, geometry, o) {
   const mesh = new THREE.Mesh(geometry);
   const rt = o.reflect ? new THREE.WebGLRenderTarget(o.textureSize || 512, o.textureSize || 512, { type: THREE.HalfFloatType }) : null;
@@ -768,6 +905,8 @@ function makeWater(THREE, geometry, o) {
         vec2 uv2 = uv / vec2(8.907, 9.803) + vec2(time / 101.0, time / 97.0); vec2 uv3 = uv / vec2(10.91, 10.27) - vec2(time / 109.0, time / -113.0);
         vec4 noise = texture2D(normalSampler, uv0) + texture2D(normalSampler, uv1) + texture2D(normalSampler, uv2) + texture2D(normalSampler, uv3);
         return noise * 0.5 - 1.0; }
+      // fine ripples close round the eye, short and quick, gone by a few metres out so nothing far shimmers: the water
+      // underfoot breaks the light into glints instead of reading as a smooth sheet (PZ-224)
       vec2 nearRipple(vec2 p) {
         vec2 g = vec2(0.0);
         for (int i = 0; i < 5; i++) {
@@ -849,6 +988,9 @@ function makeWater(THREE, geometry, o) {
   return mesh;
 }
 
+/** The painted ground: three.js's standard material with the six layers blended by the weights, each at its real size,
+ *  its own normal map bending the light, and a slow wander of colour across the land so no copy of a picture repeats
+ *  to the eye. */
 function groundMaterial(THREE, textures, wTex, look) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0, color: 0xffffff });
   const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); blank.needsUpdate = true;
@@ -858,10 +1000,14 @@ function groundMaterial(THREE, textures, wTex, look) {
     const t = textures && textures[l] || {};
     u['uMap' + i] = { value: t.map || grey }; u['uNor' + i] = { value: t.normal || blank };
     u['uRep' + i] = { value: 1 / GROUND[l].metres }; u['uTint' + i] = { value: new THREE.Vector3().fromArray(GROUND[l].tint) };
+    // a colour asked for (the land's look): the picture's light and shade kept, its colour replaced
+    // the rock's colour too, where the page asks for one: red canyon walls, say
     const want = look && (l === 'grass' ? look.grass : (l === 'dirt' || l === 'sand' || l === 'mud') ? look.ground : l === 'rock' ? look.rock : null);
     const wc = want ? new THREE.Color(want) : null;
     u['uRecol' + i] = { value: new THREE.Vector4(wc ? wc.r : 0, wc ? wc.g : 0, wc ? wc.b : 0, wc ? 0.85 : 0) };
   });
+  // the grass's own patches (a land may paint them in its weights' spare places, 6 and 7): dry, sun-bleached ground and
+  // lush, darker ground, each its own colour, so a meadow is never one even green
   const gd = look && look.grassDry ? new THREE.Color(look.grassDry) : null, gl = look && look.grassLush ? new THREE.Color(look.grassLush) : null;
   u.uGDry = { value: new THREE.Vector4(gd ? gd.r : 0, gd ? gd.g : 0, gd ? gd.b : 0, gd ? 0.9 : 0) };
   u.uGLush = { value: new THREE.Vector4(gl ? gl.r : 0, gl ? gl.g : 0, gl ? gl.b : 0, gl ? 0.9 : 0) };
@@ -893,17 +1039,25 @@ function groundMaterial(THREE, textures, wTex, look) {
   return mat;
 }
 
+/** The land's own trees, pines, bushes and rocks, at real sizes (an oak about 9 m, a pine about 12 m), for a page that
+ *  has no Nature kit (a project's own plants) to hand: each one mesh with its colours in its corners (bark, leaves dark
+ *  in
+ *  the crown's heart and sunlit at its top), so a thousand of a kind are one draw. o.leaves colours every crown and
+ *  bush (purple trees, say); o.phone makes them plainer. Gives { tree, pine, bush, rock }: each () -> [Group, ...] (a
+ *  few variants, shared round the scatter). */
 export function landPieces(THREE, o = {}) {
   const r = seeded(o.seed || 31), lo = o.phone ? 0 : 1, owned = [];
   const leaf = new THREE.Color(o.leaves || '#4f7a32'), bark = new THREE.Color('#4a3324'), barkHi = new THREE.Color('#7a5a40');
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
   owned.push(mat);
+  // Gives every corner of a shape its colour.
   function colour(geo, fn) {
     const p = geo.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color();
     for (let i = 0; i < p.count; i++) { fn(col, p.getX(i), p.getY(i), p.getZ(i)); c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return geo;
   }
+  // A rough ball, for rocks and leaves.
   function lumpy(radius, detail, amount, squash) {
     const g = new THREE.IcosahedronGeometry(radius, detail).toNonIndexed(), p = g.attributes.position, k = 1.7 / radius, off = r() * 10;
     for (let i = 0; i < p.count; i++) {
@@ -915,24 +1069,28 @@ export function landPieces(THREE, o = {}) {
     g.deleteAttribute('normal'); g.deleteAttribute('uv'); g.computeVertexNormals();
     return g;
   }
+  // A tapered trunk standing on the ground.
   function trunk(h, rad) {
     const g = new THREE.CylinderGeometry(rad * 0.55, rad, h, 7, 3).toNonIndexed(); g.translate(0, h / 2, 0);
     g.deleteAttribute('uv');
     return colour(g, (c, x, y) => c.copy(bark).lerp(barkHi, Math.min(1, y / h) * 0.5 + r() * 0.15));
   }
+  // A rounded crown of leaves, darker inside.
   function crown(rad, squash) {
     const g = lumpy(rad, lo + 1, 0.22, squash);
     const dark = leaf.clone().multiplyScalar(0.45), light = leaf.clone().lerp(new THREE.Color('#f4f0b0'), 0.28);
     return colour(g, (c, x, y) => c.copy(dark).lerp(light, Math.max(0, Math.min(1, 0.5 + y / rad * 0.5 + (r() - 0.5) * 0.25))));
   }
+  // Joins a piece's parts into one mesh.
   function one(parts) {
     const geo = mergeGeos(THREE, parts), g = new THREE.Group(), m = new THREE.Mesh(geo, mat);
     m.castShadow = true; m.receiveShadow = true; owned.push(geo); g.add(m);
     return g;
   }
+  // An oak, or a slimmer birch.
   function oak(birch) {
     const h = birch ? 6 + r() * 2 : 4 + r() * 1.5, parts = [trunk(h, birch ? 0.18 : 0.32)];
-    if (birch) colour(parts[0], (c, x, y) => c.set('#cfc8b8').lerp(new THREE.Color('#3a3530'), r() < 0.18 ? 0.8 : 0));
+    if (birch) colour(parts[0], (c) => c.set('#cfc8b8').lerp(new THREE.Color('#3a3530'), r() < 0.18 ? 0.8 : 0));
     const n = o.phone ? 4 : 7, spread = birch ? 1.6 : 2.6;
     for (let i = 0; i < n; i++) {
       const a = i / n * Math.PI * 2 + r(), d = i ? spread * (0.5 + r() * 0.5) : 0, rad = (birch ? 1.3 : 1.9) * (0.8 + r() * 0.4);
@@ -940,6 +1098,7 @@ export function landPieces(THREE, o = {}) {
     }
     return one(parts);
   }
+  // A pine with its tiers of branches.
   function pine() {
     const h = 9 + r() * 4, parts = [trunk(h * 0.5, 0.28)], tiers = o.phone ? 4 : 6;
     const dark = leaf.clone().multiplyScalar(0.32), mid = leaf.clone().multiplyScalar(0.62);
@@ -952,11 +1111,13 @@ export function landPieces(THREE, o = {}) {
     }
     return one(parts);
   }
+  // A low bush of a few leafy balls.
   function bush() {
     const parts = [];
     for (let i = 0; i < (o.phone ? 3 : 5); i++) { const rad = 0.45 + r() * 0.35, a = r() * 6.28, d = i ? 0.3 + r() * 0.4 : 0; const c = crown(rad, 0.8); c.translate(Math.cos(a) * d, rad * 0.65, Math.sin(a) * d); parts.push(c); }
     return one(parts);
   }
+  // A rock sunk a little into the ground.
   function rock() {
     const size = 0.6 + r() * 0.6, g = lumpy(size, lo + 1, 0.3, 0.6 + r() * 0.25);
     g.translate(0, size * 0.22, 0);
@@ -964,10 +1125,11 @@ export function landPieces(THREE, o = {}) {
     colour(g, (c, x, y) => { c.copy(grey).lerp(pale, Math.max(0, Math.min(1, 0.45 + (r() - 0.5) * 0.5 + y / size * 0.3))); if (y > size * 0.35 && r() < 0.7) c.lerp(moss, 0.55); });
     return one([g]);
   }
-  const keep = (fn, n) => { const list = []; for (let i = 0; i < n; i++) list.push(fn()); return () => list; };
+  const keep = (fn, n) => { const list = []; for (let i = 0; i < n; i++) { list.push(fn()); } return () => list; };
   return { tree: keep(() => oak(r() < 0.3), 4), pine: keep(pine, 3), bush: keep(bush, 3), rock: keep(rock, 4), dispose() { for (const x of owned) x.dispose(); } };
 }
 
+/** Several non-indexed geometries (position, normal, colour) as one. */
 function mergeGeos(THREE, list) {
   let n = 0; for (const g of list) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
@@ -983,10 +1145,12 @@ function mergeGeos(THREE, list) {
   return out;
 }
 
+/** The land drawn: the ground, the water and the scattered pieces, all in one group. */
 export function buildLand(THREE, land, o = {}) {
   const N = land.res, group = new THREE.Group(), owned = [];
   group.name = 'amazing3d-land';
   const own = (x) => { owned.push(x); return x; };
+  // the ground's grid, two triangles a cell, their diagonals alternating so a slope has no grain
   const geo = own(new THREE.BufferGeometry());
   const pos = new Float32Array(N * N * 3), nor = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i; uv[k * 2] = i / (N - 1); uv[k * 2 + 1] = j / (N - 1); }
@@ -1007,12 +1171,14 @@ export function buildLand(THREE, land, o = {}) {
   const terrain = new THREE.Mesh(geo, mat);
   terrain.name = 'ground'; terrain.receiveShadow = true; terrain.castShadow = true;
   group.add(terrain);
+  // a coarse copy of the ground for pointing at it (a ray against 130,000 triangles each frame is too much in VR)
   const P = Math.min(N, 65), pgeo = own(new THREE.PlaneGeometry(land.size, land.size, P - 1, P - 1));
   pgeo.rotateX(-Math.PI / 2);
   const pick = new THREE.Mesh(pgeo, own(new THREE.MeshBasicMaterial({ visible: false })));
   pick.name = 'ground-pick';
   group.add(pick);
 
+  // Draws the changed part of the land again.
   function refresh(rect) {
     const r = rect || { i0: 0, i1: N - 1, j0: 0, j1: N - 1 }, c = cellOf(land), h = land.h;
     const i0 = Math.max(0, r.i0 - 1), i1 = Math.min(N - 1, r.i1 + 1), j0 = Math.max(0, r.j0 - 1), j1 = Math.min(N - 1, r.j1 + 1);
@@ -1028,13 +1194,16 @@ export function buildLand(THREE, land, o = {}) {
     geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
     geo.computeBoundingBox(); geo.computeBoundingSphere();
     wTex[0].needsUpdate = true; wTex[1].needsUpdate = true;
+    // the pointing copy follows the ground
     const pp = pgeo.attributes.position;
     for (let k = 0; k < pp.count; k++) pp.setY(k, heightAt(land, pp.getX(k), pp.getZ(k)));
     pp.needsUpdate = true; pgeo.computeBoundingBox(); pgeo.computeBoundingSphere();
     if (water) depthMap();
   }
 
+  // the water: a sheet at its level over the whole land, its shallows read from a depth map of the ground under it
   let water = null, depthTex = null, depthData = null;
+  // A picture of the water's depth, for the shallows and the foam.
   function depthMap() {
     const D = Math.min(N, 257);
     if (!depthTex) { depthData = new Uint8Array(D * D * 4); depthTex = own(new THREE.DataTexture(depthData, D, D, THREE.RGBAFormat)); depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter; }
@@ -1046,6 +1215,7 @@ export function buildLand(THREE, land, o = {}) {
     depthTex.needsUpdate = true;
   }
   const normals = own(waveNormals(THREE));
+  // Builds the water again, or takes it away.
   function setWater() {
     if (water) { group.remove(water); water.geometry.dispose(); water.material.dispose(); water.userData.dispose(); water = null; }
     if (!land.water.on) return;
@@ -1058,18 +1228,21 @@ export function buildLand(THREE, land, o = {}) {
     group.add(water);
   }
 
+  // the scattered pieces: one instanced draw for each mesh of each kind's template, set on the ground
   let scattered = null;
+  // Stands the planned trees and rocks on the land.
   function scatter(makers) {
     if (scattered) { group.remove(scattered); scattered.traverse((x) => { if (x.isInstancedMesh) x.dispose(); }); scattered = null; }
     scattered = new THREE.Group(); scattered.name = 'scatter';
     const byKind = new Map();
-    for (const s of land.scatter) { if (!byKind.has(s.kind)) byKind.set(s.kind, []); byKind.get(s.kind).push(s); }
+    for (const s of land.scatter) { if (!byKind.has(s.kind)) { byKind.set(s.kind, []); } byKind.get(s.kind).push(s); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     let drawn = 0;
     for (const [kind, all] of byKind) {
       const make = makers && makers[kind];
       const made = make ? make() : null;
       if (!made) continue;
+      // a maker may give a few variants: the pieces of a kind are shared round them
       const tpls = Array.isArray(made) ? made : [made];
       tpls.forEach((tpl, v) => {
       const list = all.filter((x, n) => n % tpls.length === v);
@@ -1094,8 +1267,11 @@ export function buildLand(THREE, land, o = {}) {
     return drawn;
   }
 
+  // the grass, grown from the painted ground (grassSpots), drawn again when the ground changes
+  // thick round the eye (grassNear), followed as the eye moves; the painted ground carries the rest of the land
   let grass = null;
   const G = { x: 0, z: 0, radius: o.phone ? 32 : 60, per: o.phone ? 2 : 3.2, cap: o.phone ? 14000 : 70000 };
+  // Grows or clears the grass round a point.
   function setGrass(on, x, z) {
     if (on === false) { if (grass) { group.remove(grass); grass.userData.dispose(); grass = null; } return 0; }
     if (x != null) { G.x = x; G.z = z; }
@@ -1107,11 +1283,13 @@ export function buildLand(THREE, land, o = {}) {
     }
     return grass.userData.set(spots);
   }
+  /** The eye moved: the grass follows once it is a fifth of the circle away. Gives true when it grew again. */
   function grassFollow(x, z) {
     if (!grass || (x - G.x) ** 2 + (z - G.z) ** 2 < (G.radius * 0.2) ** 2) return false;
     setGrass(true, x, z);
     return true;
   }
+  // Moves the grass and the water one frame on.
   function tick(time, sunDir, sky, wind) {
     if (grass) grass.userData.wind(time, wind ? wind[0] : undefined, wind ? wind[1] : undefined);
     if (water) {
@@ -1120,10 +1298,12 @@ export function buildLand(THREE, land, o = {}) {
       if (sky) water.material.uniforms.skyColor.value.copy(sky);
     }
   }
+  // Counts what is drawn, for the checks.
   function stats() {
     let instances = 0; if (scattered) scattered.traverse((x) => { if (x.isInstancedMesh) instances += x.count; });
     return { points: N * N, triangles: idx.length / 3, grass: grass ? grass.count : 0, water: !!water, mirror: !!(water && water.material.uniforms.useMirror.value), scatter: land.scatter.length, instances };
   }
+  // Frees everything this land made.
   function dispose() {
     if (water) { water.geometry.dispose(); water.material.dispose(); water.userData.dispose(); }
     if (scattered) scattered.traverse((x) => { if (x.isInstancedMesh) x.dispose(); });

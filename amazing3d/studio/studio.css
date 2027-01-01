@@ -1,5 +1,7 @@
-/* harness/amazing3d/studio/studio.css - GENERATED: the studio's layout.
-   Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md). */
+/*
+ * harness/amazing3d/studio/studio.css - GENERATED: the studio's layout.
+ * Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+ */
 .a3s-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
   padding: 8px 12px; border-radius: 12px; background: linear-gradient(180deg, var(--a3d-night2), var(--a3d-night));
   box-shadow: inset 0 0 0 1px rgba(245, 194, 66, .28); position: sticky; top: 6px; z-index: 30; }

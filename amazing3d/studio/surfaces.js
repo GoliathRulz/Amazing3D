@@ -1,7 +1,27 @@
 // harness/amazing3d/studio/surfaces.js - GENERATED: the Surfaces shelf in the studio.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/surfaces.js - AMAZING3D'S SURFACES SHELF: every walking surface, transition piece and patch
+ * piece of the library (studio/surfaces-core.js), each laid on a real patch of ground at PC, phone or Quest quality,
+ * and
+ * the lived-in ground (the wear plan: paths, wear and patches) on a seed.
+ *
+ * Why: a landscape needs pieces that join two surfaces and pieces that break one up, so the ground never looks flat.
+ * The rule: STUDIO-GUIDE.md "Walking surfaces".
+ *
+ *   createSurfaceStudio({ THREE, S, base }) -> { entries(q), build(entry, tier) -> Promise<{ group, facts }> }
+ *   entries: [{ id, kind: 'surface'|'transition'|'patch'|'wear', name, line }]
+ *
+ * Runs in the admin's own browser: no AI, no server, no paid service. Reads the pictures under
+ * /amazing3d/surfaces/ (CC0 Poly Haven, CREDITS.md there); writes nothing.
+ * Flow: the shelf lists every entry; build() lays the chosen one on a patch of ground and returns it with its facts.
+ * Works with: studio/surfaces-core.js (the library) and studio/amazing3d.js (the shelf and the view).
+ */
+
+// The patch's size in metres and its points a side.
 const SIZE = 12, RES = 129;
 
+/** The weights grid for a preview: one surface, a pair across a line, or a patch in the middle (pure). */
 export function previewWeights(kind, n2) {
   const w = new Uint8Array(RES * RES * 4), cell = SIZE / (RES - 1);
   for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) {
@@ -14,6 +34,7 @@ export function previewWeights(kind, n2) {
   return w;
 }
 
+// Builds the shelf over the surface library.
 export function createSurfaceStudio({ THREE, S, base = '/amazing3d/surfaces/' }) {
   const all = [];
   for (const [id, x] of Object.entries(S.SURFACES)) all.push({ id, kind: 'surface', name: x.name, line: `${x.metres} m a copy, roughness ${x.rough[0]} to ${x.rough[1]}, sounds like ${x.sound}${x.soft ? ', keeps prints ' + x.fade + ' s' : ''}.` });
@@ -29,7 +50,7 @@ export function createSurfaceStudio({ THREE, S, base = '/amazing3d/surfaces/' })
         plan = S.wearPlan({ size: SIZE, res: RES, base: 'leaf-litter', seed: 11, places: [{ x: -4, z: -3, kind: 'den' }, { x: 4, z: -4, kind: 'water' }, { x: 0, z: 3, kind: 'clearing', r: 1.2 }, { x: -4.5, z: 4, kind: 'door' }], trees: [{ x: 3, z: 2.5, r: 2.5 }] });
       } else {
         const ids = entry.kind === 'surface' ? [entry.id] : entry.kind === 'transition' ? entry.id.split('|') : [S.SURFACES[S.PATCHES[entry.id].surface] && S.PATCHES[entry.id].where === 'tree' ? 'turf' : 'forest-floor', S.PATCHES[entry.id].surface];
-        plan = { size: SIZE, res: RES, seed: 5, ids, w: entry.kind === 'surface' ? (() => { const w = new Uint8Array(RES * RES * 4); for (let k = 0; k < w.length; k += 4) w[k] = 255; return w; })() : previewWeights(entry.kind, S.noise2(9)) };
+        plan = { size: SIZE, res: RES, seed: 5, ids, w: entry.kind === 'surface' ? (() => { const w = new Uint8Array(RES * RES * 4); for (let k = 0; k < w.length; k += 4) { w[k] = 255; } return w; })() : previewWeights(entry.kind, S.noise2(9)) };
       }
       const textures = await S.loadSet(THREE, plan.ids, { base, tier });
       const wt = new THREE.DataTexture(plan.w, plan.res, plan.res, THREE.RGBAFormat); wt.magFilter = wt.minFilter = THREE.LinearFilter; wt.needsUpdate = true;

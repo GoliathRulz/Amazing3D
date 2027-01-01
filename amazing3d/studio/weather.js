@@ -1,12 +1,53 @@
 // harness/amazing3d/studio/weather.js - GENERATED: weather in the view: sky, rain, storm, fog, snow and wind.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/weather.js - AMAZING3D's weather: the shared sky over the open piece, weather you pick, and
+ * wind that sways the plants.
+ *
+ * Why: a landscape piece needs to be seen in the weather it will stand in, under the same sky the games use.
+ *
+ * THE SKY IS IMPORTED, NEVER FORKED: studio/sky.js, the one shared sky (stars, the real moon, clouds, rain, mist),
+ * built with its own options and its own defaults. What the sky kit has no option for is here, beside it and never in a
+ * copy of it: snow, scene fog, lightning flashes for a storm, and the wind's sway on a landscaping piece. When the
+ * Environment Kit's sky (its real day) replaces it, this file imports that one instead; its night options are the same.
+ *
+ *   weatherPlan(kind, amount)     pure: what a weather means (the sky's cover, rain and mist, the fog, the snow,
+ *                                 flashes and how much of the sun comes through), for kind in WEATHERS and amount 0..1
+ *   sways(piece)                  pure: whether the wind bends a piece (landscaping that grows, never rock)
+ *   windOf(strength, deg)         pure: the wind as [x, z] in the view (0 degrees blows away from you, 90 to the right)
+ *   SKY_LIGHT                     the sky's colours for the view's Day, Dusk and Night
+ *   createWeather(THREE, scene, opts) -> { set(w), fit(c, r, floorY), sway(group, on), tick(t), moving(), stats(),
+ *                                 dispose() }
+ *     set({ kind, amount, light, wind, dir })  any of them; builds the sky again when it must (the sky's rain and
+ *                                 mist are
+ *                                 made when it is built)
+ *     fit(centre, r, floorY)      the weather sized to the open piece (the sky kit is built in its own units, about
+ *                                 30 across round the player, so it is scaled by the piece's size)
+ *     sway(group, on)             the wind bends a landscaping piece's meshes, more the higher a part is above the
+ *                                 piece's foot, with slow gusts that are never the same everywhere at once
+ *     flush()                     after the view draws: frees the sky a change left (its programs are reused first)
+ *     tick(t)                     each frame while moving(): the clouds, rain, snow, mist, flashes and sway; gives back
+ *                                 { flash } (0..1) for the view's own lights
+ *     moving()                    whether anything here moves (the view runs its loop only then: no resource hogs)
+ *   opts: reduce (Reduce Motion: the sky holds still, no snow falls, no flash, no sway)
+ *
+ * Its edges: it imports only the shared sky (the page hands it three.js, the 3D standard), writes no markup and stores
+ * nothing; every GL object it makes is freed when it builds again and in dispose() (PZ-9). Held by check:amazing3d.
+ * Flow: the studio picks a weather; weatherPlan() says what it means; createWeather() builds the sky, fog and snow;
+ * tick() moves them.
+ * Works with: studio/sky.js (the shared sky) and studio/amazing3d.js (the view it draws in).
+ */
 import { createSky } from './sky.js';
 
+// The weathers the studio offers, and the name each one shows.
 export const WEATHERS = ['studio', 'clear', 'cloudy', 'rain', 'storm', 'fog', 'snow'];
 export const WEATHER_NAMES = { studio: 'Studio (no sky)', clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', storm: 'Storm', fog: 'Fog', snow: 'Snow' };
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 
+/**
+ * What a weather means, for an amount 0..1 (half by default). Studio has no sky and keeps the view's plain backdrop.
+ */
 export function weatherPlan(kind, amount) {
   const a = amount == null ? 0.5 : clamp01(amount);
   const p = { kind: WEATHERS.includes(kind) ? kind : 'studio', sky: true, cover: 0.12, rain: 0, mist: 0, fog: 0, snow: 0, flashes: false, sun: 1 };
@@ -23,16 +64,20 @@ export function weatherPlan(kind, amount) {
   return p;
 }
 
+/** Whether the wind sways a piece: landscaping that grows (trees, bushes, grass, plants, flowers), never rock. */
 const GROWS = ['tree', 'trees', 'plant', 'plants', 'grass', 'bush', 'shrub', 'fern', 'flower', 'flowers', 'foliage', 'leaves', 'leaf', 'ground cover', 'hedge', 'reeds', 'corn'];
+// Says whether the wind bends this piece.
 export function sways(it) {
   return !!it && it.category === 'landscaping' && (it.tags || []).some((t) => GROWS.includes(String(t).toLowerCase()));
 }
 
+/** The wind in the view: strength 0..1 along a direction in degrees (0 blows away from you, 90 to your right). */
 export function windOf(strength, deg) {
   const s = clamp01(strength), r = (Number(deg) || 0) * Math.PI / 180;
   return [Math.sin(r) * s, -Math.cos(r) * s];
 }
 
+/** The sky's colours for the view's three lights (the sky kit's own defaults are its night). */
 export const SKY_LIGHT = {
   day: { top: '#4f86d0', low: '#bcd6f0', glow: null, cloudTint: '#e9eef6', starOpacity: 0, moonOpacity: 0, night: 0, dawn: 1, fog: '#c9d8ea' },
   dusk: { top: '#2a2c63', low: '#f0a070', glow: '#ff8a4a', cloudTint: '#9a7488', starOpacity: 0.3, moonOpacity: 0.6, night: 0, dawn: 0, fog: '#b98a86' },
@@ -40,6 +85,7 @@ export const SKY_LIGHT = {
 };
 const GREY = { day: '#8e98a6', dusk: '#5a4a58', night: '#141a2c' };
 
+// the sway, written into a landscaping piece's own materials (their programs keep three.js's own lighting)
 const SWAY_VS = `
 vec4 a3dW = modelMatrix * vec4(transformed, 1.0);
 float a3dH = max(a3dW.y - uA3dFoot, 0.0) / uA3dSize;
@@ -49,11 +95,13 @@ a3dW.xz += uA3dWind * a3dH * a3dH * uA3dSize * 0.05 * a3dGust * (0.7 + 0.3 * sin
 vec4 mvPosition = viewMatrix * a3dW;
 gl_Position = projectionMatrix * mvPosition;`;
 
+// A small seeded random generator, so a storm flashes the same way each time.
 function mulberry(seed) {
   let t = seed >>> 0;
   return () => { t += 0x6D2B79F5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
 }
 
+/** A soft round flake (points are square without one). */
 function flakeTexture(THREE) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 32;
@@ -63,6 +111,7 @@ function flakeTexture(THREE) {
   return new THREE.CanvasTexture(c);
 }
 
+// Builds the weather for one view and returns its controls.
 export function createWeather(THREE, scene, opts) {
   const o = opts || {};
   const reduce = !!o.reduce;
@@ -76,12 +125,16 @@ export function createWeather(THREE, scene, opts) {
   const flash = { v: 0, next: 3, strikes: 0, rnd: mulberry(11) };
   let last = 0;
 
+  // a sky built again keeps the old one's shader programs: the old sky is freed only after the new one has drawn
+  // (flush), so three.js reuses the compiled programs instead of compiling them again on every slider move (CI-180)
   const retired = [];
+  // Takes the current sky, snow and fog out of the scene.
   function clear() {
     if (sky) { retired.push(sky); sky.group.visible = false; sky = null; }
-    if (snow) { holder.remove(snow); snow.geometry.dispose(); if (snow.material.map) snow.material.map.dispose(); snow.material.dispose(); snow = null; }
+    if (snow) { holder.remove(snow); snow.geometry.dispose(); if (snow.material.map) { snow.material.map.dispose(); } snow.material.dispose(); snow = null; }
     scene.fog = null;
   }
+  // Builds the sky, fog and snow again for the chosen weather.
   function build() {
     clear();
     plan = weatherPlan(w.kind, w.amount);
@@ -110,6 +163,7 @@ export function createWeather(THREE, scene, opts) {
     }
     place();
   }
+  /** The kit's units (about 30 across round the player) scaled to the piece. */
   function place() {
     const s = Math.max(fit0.r, 0.001) / 8;
     holder.scale.setScalar(s);
@@ -119,6 +173,7 @@ export function createWeather(THREE, scene, opts) {
     sway.foot.value = fit0.floor;
   }
 
+  /** The sway written into the piece's own materials (their programs keep three.js's own lighting). */
   function bend() {
     if (!sway.group || reduce) return;
     sway.group.traverse((m) => {
@@ -138,12 +193,14 @@ export function createWeather(THREE, scene, opts) {
     });
   }
 
+  // Moves everything one frame on and returns the flash's strength.
   function tick(t) {
     const dt = Math.max(0, Math.min(0.1, t - last)); last = t;
     if (reduce) return { flash: 0 };
     const [wx, wz] = windOf(w.wind, w.dir);
     sway.t.value = t;
     sway.wind.value.set(wx, wz);
+    // lightning: a strike or two, then a wait of 2 to 7 seconds (never more than three flashes a second, IM-7)
     if (plan.flashes) {
       if (t >= flash.next) { flash.v = 1; flash.strikes = flash.rnd() < 0.4 ? 1 : 0; flash.next = t + (flash.strikes ? 0.4 : 2 + flash.rnd() * 5); }
       else flash.v = Math.max(0, flash.v - dt * 6);
@@ -178,6 +235,8 @@ export function createWeather(THREE, scene, opts) {
       return plan;
     },
     fit(c, r, floorY) { fit0.c.copy(c); fit0.r = r || 1; fit0.floor = floorY || 0; place(); },
+    /** The piece the wind may bend; its materials take the sway only once the wind blows (a program compiled only when
+     *  it is used, CI-180). Gives back how many meshes it holds. */
     sway(group, on) {
       sway.group = on ? group : null;
       if (sway.group && w.wind > 0) bend();
@@ -186,13 +245,15 @@ export function createWeather(THREE, scene, opts) {
       return n;
     },
     tick,
+    /** After the view has drawn: frees the skies a change of weather left (see clear). */
     flush() { while (retired.length) retired.pop().dispose(); },
     moving() { return !reduce && (!!sky || !!snow || (w.wind > 0 && sway.mats.size > 0)); },
     stats() {
       return { kind: w.kind, amount: w.amount, light: w.light, wind: w.wind, dir: w.dir, plan, sky: sky ? sky.stats() : null, snow: snow ? snow.geometry.attributes.position.count : 0,
         fog: scene.fog ? scene.fog.density : 0, swayed: sway.mats.size, flash: flash.v, reduce };
     },
+    /** A closed piece's materials are freed by the page; the sway forgets them. */
     forget() { sway.mats.clear(); sway.group = null; },
-    dispose() { clear(); while (retired.length) retired.pop().dispose(); sway.mats.clear(); sway.group = null; scene.remove(holder); },
+    dispose() { clear(); while (retired.length) { retired.pop().dispose(); } sway.mats.clear(); sway.group = null; scene.remove(holder); },
   };
 }

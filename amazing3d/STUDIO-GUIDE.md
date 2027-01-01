@@ -142,6 +142,8 @@ Try this:
 A still model whose materials have names the library knows (stone, plaster, thatch, slate, wood, bark, brick, iron,
 cloth, hide and more) shows a **Real materials** button under **Materials** in the inspector. It lays the real scanned
 picture of each one over the model in its own painted colours, and adds the shade its own shape makes in its corners.
+Its flames (parts named `fire_*`) burn and its pools of ooze (parts named `fluid-<kind>_coat`) creep and bubble, as they
+do in the games. For a person who asked their device for less motion they hold still.
 
 It is a look: the model's files and its downloads stay as they were built. Press the button again to see the model as
 built. A model with bones does not show the button.
@@ -408,7 +410,7 @@ Try this:
 - Play the jumping jacks test move at half speed and watch the shoulders.
 
 ### Damage: a machine that breaks
-<!-- help id="damage" ws="library" keys="damage, break, broken, wheel, hit, smash, crash, destroy, physics, parts, armour, armor, machine, wreck, mend, repair, bench, breakable, draft" -->
+<!-- help id="damage" ws="library" keys="damage, break, broken, wheel, hit, smash, crash, destroy, physics, parts, armour, armor, machine, tank, track, wreck, mend, repair, bench, breakable, draft, building, roof, ruin" -->
 A machine whose library entry names a damage file has a **Damage** box in the inspector. The box says how many hit
 points it has left and what still works.
 
@@ -424,6 +426,11 @@ points it has left and what still works.
   the like. It drafts a file from them, and you can hit, drive and break the machine at once. **Save damage file** keeps
   the draft: correct its names, weights and hit points, then `bake` works out how each part really falls. Until then
   parts drop by a simple rule.
+- **A tank's track** comes off as one loop and lies beside it. With a track gone the machine cannot move, and it settles
+  on its wheels.
+- **A building** breaks apart the same way: its roof, chimney, doors and flags come off, its walls crack and scorch, and
+  what is left stands still. **Drive it** is off for a building. Its damage file is made from a short plan of its parts
+  (`docs/3D-STANDARD.md` section 11). A solid column is cut across first, so its top can snap off.
 - Search the library for **breaks apart** to find every piece that has a damage file.
 
 Nothing you do here changes the library: downloads are always of the whole machine after Mend.
@@ -610,6 +617,23 @@ and direction. These change only the view, never the model.
 Try this:
 - Turn on Wireframe to see how dense the face is compared with the back.
 - Switch the light to Night and turn on the Turntable.
+
+### Realism: twelve effects, by device
+<!-- help id="realism" ws="library" keys="realism, realistic, real, effects, tone, aces, shadows, ambient occlusion, ao, subsurface, rim, fresnel, reflections, caustics, volumetric fog, bloom, noise, normal, roughness, phone, slow device" -->
+The **Realism** toolbar (under Weather and light) makes the view look real. Press **Realism** and the studio turns on
+the effects that fit what is open: every piece gets ACES filmic tone, soft shadows, normal and roughness detail,
+ambient occlusion and a Fresnel rim light; skin, leaves and cloth add a subsurface glow; a land adds procedural noise
+and volumetric fog; water adds reflections and caustics; a glowing piece or the Night light adds bloom. Open
+**Effects** to turn any of the twelve on or off by hand.
+
+The **For** box sets the device the view is drawn for. **PC** may use all twelve. **Phone** keeps tone, shadows,
+detail, rim and bloom. **Slow device** keeps only tone, detail and rim, which cost no extra pass. If the view runs
+slow, the studio lowers its own quality first (fewer samples, then a smaller drawing) and says so. Realism changes
+only the view, never the model or its files. With reduced motion on, the water's light and the fog stand still.
+
+Try this:
+- Open a land with water, such as Pond, and press Realism: reflections, caustics and fog come on.
+- Set For to Slow device and see which effects stay on.
 
 ### Help, What's new and About
 <!-- help id="help" ws="all" keys="help, about, version, release, whats new, what's new, walkthrough, tour, guide, avalon, chat, ask" -->

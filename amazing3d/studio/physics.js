@@ -1,5 +1,48 @@
-// harness/amazing3d/studio/physics.js - GENERATED: a piece's physics: its collider, mass, a small world to step it in, and motion.
+// harness/amazing3d/studio/physics.js - GENERATED: a piece's physics: its collider, mass, a small world to step it in,
+// and motion.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/**
+ * studio/physics.js - OUR OWN PHYSICS, SHARED: gravity, bounce and friction for any piece, motion for any model and
+ * where a figure may stand on one, in any game or in Amazing3D.
+ *
+ * A piece carries its own physics (mass, collider, bounce, friction, centre of mass). Amazing3D sets and tries it
+ * (Drop), and the piece's download carries it in the glTF (extras.sotcPhysics) for whatever game loads it.
+ *
+ * Flow: physicsFor() gives a piece its numbers, checkPhysics() reads a file's, createWorld() steps bodies; the motion
+ * functions stand alone, each called every frame by whoever draws.
+ * Works with: studio/amazing3d.js (sets and tries it), the games' own scenes (the weasel race's motion, the
+ * punt's standSpot), tools/kit-amazing3d.mjs (which copies it to the kit), tools/verify-amazing3d.mjs (its checks).
+ *
+ * Our own code, no engine: an engine (a pinned open source one) comes only after asking the owner. Version 1 moves
+ * bodies without turning them: they fall, bounce, slide to rest on the ground and push each other apart. Turning
+ * (tumbling), joints (ragdolls) and floating (buoyancy) come later, behind new options with these defaults.
+ *
+ *   PHYSICS_VERSION                 1
+ *   COLLIDERS                       'box' | 'sphere' | 'capsule' (capsule upright: a radius and a height)
+ *   DENSITY                         kg per cubic metre by Amazing3D's categories, and plants (landscaping that grows),
+ *                                   a solid fraction taken off: a tree or a building is mostly air
+ *   fitCollider(size, shape?)       the collider for a box of size {x, y, z}: the shape asked for, or the best fit
+ *   physicsFor(category, size)      a piece's starting physics: { version, mass, collider, bounce, friction, centre }
+ *   checkPhysics(p)                 the problems in physics data (from a file), [] when it is sound
+ *   createWorld(opts)               -> { add(body), remove(body), step(dt), resting(), bodies }
+ *     opts: gravity -9.81 (metres a second squared, down), ground 0 (its height), substep 1/120 s, maxSteps 8
+ *     body: { pos: [x, y, z] (the collider's centre), vel: [0, 0, 0], physics (as physicsFor gives), still (frozen) }
+ *     step(dt) moves every body by dt seconds in fixed substeps; resting() is true once nothing moves (a game stops
+ *     its loop then: no resource hogs)
+ *   keepApart(rows, opts)           runners side by side on a track eased apart sideways, so no body stands in another
+ *   plantedFoot(p, opts)            one foot of a walk, run or gallop at phase p: still on the ground while it bears
+ *                                   weight, then lifted and swung forward
+ *   createPuffs(n, opts)            -> { pos, look, toss(...), step(dt), live() } n puffs of dust, sand or snow kicked
+ *                                   up, slowed by the air and settled on the ground, in arrays a points cloud draws
+ *   STAND_ON                        where a figure may stand on a model: its feet's footprint, how flat, its knee
+ *   heightMap(tri, x0, x1, z0, z1, cell)  the highest surface over each cell of an area, from a model's triangles
+ *   standSpot(tri, want, o)         the nearest spot to `want` {x, z} on a model's own floor where a figure stands with
+ *                                   flat feet and nothing rising through its legs (a passenger in a boat, PZ-213):
+ *                                   {x, y, z} or null; o: STAND_ON's keys to change, `reach` [across, along] metres,
+ *                                   `tries` [(x, z) => ok, ...] in order
+ *
+ * Plain numbers in and out: it imports nothing, not even three.js, so a server or a test can run it too.
+ */
 // The version written in a piece's physics, and the collider shapes it may name.
 export const PHYSICS_VERSION = 1;
 export const COLLIDERS = ['box', 'sphere', 'capsule'];
@@ -85,7 +128,7 @@ function extents(c) {
 export function createWorld(opts) {
   const o = opts || {};
   const g = num(o.gravity, -9.81), ground = num(o.ground, 0);
-  const sub = Math.max(1 / 1000, num(o.substep, 1 / 120)), maxSteps = Math.max(1, num(o.maxSteps, 8) | 0);
+  const sub = Math.max(1 / 1000, num(o.substep, 1 / 120)), maxSteps = Math.max(1, Math.imul(num(o.maxSteps, 8), 1));
   const bodies = [];
   let carry = 0;
 
@@ -112,7 +155,7 @@ export function createWorld(opts) {
   function meet(a, b) {
     const ea = extents(a.physics.collider), eb = extents(b.physics.collider);
     const d = [b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]];
-    let n = null, depth = 0;
+    let n, depth;
     if (a.physics.collider.shape === 'sphere' && b.physics.collider.shape === 'sphere') {
       const len = Math.hypot(d[0], d[1], d[2]), r = ea[0] + eb[0];
       if (len >= r) return;
@@ -259,7 +302,7 @@ export const STAND_ON = Object.freeze({
  *  corner, nine numbers a triangle), as a ray down from above would first meet it; NaN where there is none. */
 export function heightMap(tri, x0, x1, z0, z1, cell = STAND_ON.cell) {
   const nx = Math.ceil((x1 - x0) / cell) + 1, nz = Math.ceil((z1 - z0) / cell) + 1;
-  const h = new Float32Array(nx * nz).fill(NaN);
+  const h = new Float32Array(nx * nz).fill(Number.NaN);
   for (let t = 0; t + 8 < tri.length; t += 9) {
     const ax = tri[t], ay = tri[t + 1], az = tri[t + 2], bx = tri[t + 3], by = tri[t + 4], bz = tri[t + 5];
     const cx = tri[t + 6], cy = tri[t + 7], cz = tri[t + 8];
@@ -282,7 +325,7 @@ export function heightMap(tri, x0, x1, z0, z1, cell = STAND_ON.cell) {
   }
   return {
     h, nx, nz, x0, z0, cell,
-    at(x, z) { const i = Math.round((x - x0) / cell), k = Math.round((z - z0) / cell); return i < 0 || k < 0 || i >= nx || k >= nz ? NaN : h[k * nx + i]; },
+    at(x, z) { const i = Math.round((x - x0) / cell), k = Math.round((z - z0) / cell); return i < 0 || k < 0 || i >= nx || k >= nz ? Number.NaN : h[k * nx + i]; },
   };
 }
 
@@ -295,11 +338,11 @@ export function standSpot(tri, want, o = {}) {
   const fits = (x, z) => {
     let lo = Infinity, hi = -Infinity;
     for (const fx of [-S.feet[0], 0, S.feet[0]]) {
-      for (const fz of [-S.feet[1], 0, S.feet[1]]) { const y = map.at(x + fx, z + fz); if (!(y === y)) return null; lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      for (const fz of [-S.feet[1], 0, S.feet[1]]) { const y = map.at(x + fx, z + fz); if (Number.isNaN(y)) { return null; } lo = Math.min(lo, y); hi = Math.max(hi, y); }
     }
     if (hi - lo > S.flat) return null;
     const y = map.at(x, z);
-    for (const [lx, lz] of S.legs) { const l = map.at(x + lx, z + lz); if (!(l === l) || l > y + S.knee) return null; }
+    for (const [lx, lz] of S.legs) { const l = map.at(x + lx, z + lz); if (Number.isNaN(l) || l > y + S.knee) return null; }
     return y;
   };
   for (const ok of S.tries || [() => true]) {

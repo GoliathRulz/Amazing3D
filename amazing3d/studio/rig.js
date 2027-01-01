@@ -1,5 +1,30 @@
-// harness/amazing3d/studio/rig.js - GENERATED: the Rig workspace: the skeleton over the model, the mirror check, bones added by words, fingers, weights and moves.
+// harness/amazing3d/studio/rig.js - GENERATED: the Rig workspace: the skeleton over the model, the mirror check, bones
+// added by words, fingers, weights and moves.
 // Never edit by hand: a new kit release brings a new copy (harness/amazing3d/STUDIO-GUIDE.md).
+/*
+ * studio/rig.js - THE RIG WORKSPACE: rigs any Amazing3D model, with bone controls, added
+ * bones such as a tail, moves and a timeline.
+ *
+ * Seven steps on the open piece, in the studio's own 3D view: stand it up, the skeleton, mirror and check, add bones,
+ * fingers, skin weights and moves. What a browser can do on the model it does here, on the real bones and weights: the
+ * skeleton drawn over the model (it follows every move), the mirror check (the Rig Kit's own measure,
+ * tools/addbones.py: a pair more than 3% of the height off its mirror is marked red), the bones a skeleton has and the
+ * fingers on each hand, each point coloured by the bone that moves it (or by one bone's weight), the points no bone
+ * moves counted, the walk's stride and a timeline of the move playing. What changes the rig itself runs on the build
+ * machine with the Rig Kit's tools (tools/meshprep.py, tools/joints.py, tools/addbones.py, rig/hands.py, rig/skel.py):
+ * each step writes its command, and the words typed in the Add bones box are read here with the very word list
+ * tools/addbones.py reads (no AI is asked, the same words give the same bones, and every word not understood is said
+ * back).
+ *
+ * The bones a word adds are drawn as a preview by the body's proportions (the fallback tools/addbones.py uses when the
+ * model has no points to follow): the kit places them from the model's own points, so the preview says so. Nothing is
+ * saved, sent or fetched: no API, no storage, no markup written as text. The pure part (the word reader, the mirror
+ * check, the pairs, the fingers and the commands) is the same file for the page and for node (module.exports). Held by
+ * check:amazing3d.
+ * Flow: the open piece's bones are read, the skeleton is drawn over it, each step shows its panel and its checks, and
+ * the step's command is written for the Rig Kit.
+ * Works with: studio/amazing3d.js (document.a3dStage and A3DModel), studio/studio.js (whose workspace it is).
+ */
 (function (root, make) {
   const api = make();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -7,6 +32,8 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
+  // ---- THE PURE PART ----
+  // the Rig Kit's own word list (tools/addbones.py WORDS and FILL, L1150): a word means the same here and there
   const WORDS = Object.freeze({ tail: 'tail', tails: 'tail', ear: 'ears', ears: 'ears', jaw: 'jaw', mouth: 'jaw', chin: 'jaw', wing: 'wings', wings: 'wings' });
   const FILL = new Set(['add', 'a', 'an', 'the', 'and', 'with', 'give', 'it', 'him', 'her', 'them', 'some', 'long', 'short', 'big',
     'small', 'bones', 'bone', 'please', 'also', 'two', 'pair', 'of', 'to', 'on']);
@@ -15,6 +42,7 @@
   const SYM_TOL = 0.03;   // tools/addbones.py --sym-tol: a pair this share of the height off its mirror is out
   const MACHINE = 'your build machine';   // where the Rig Kit runs (the Harness Kit's copy says the build machine)
 
+  /** Reads plain words as tools/addbones.py --say does: { items: ['tail:6', 'ears', ...], unknown: [...] } (pure). */
   function readWords(text) {
     const low = String(text || '').toLowerCase();
     let w = low.match(/[a-z]+|\d+/g) || [];
@@ -34,8 +62,10 @@
     return { items, unknown };
   }
 
+  // How a bone's name says left or right, and the word on the other side.
   const LEFT = /Left|LEFT|(^|[^A-Za-z])left/, RIGHT = /Right|RIGHT|(^|[^A-Za-z])right/;
   const SWAP = { Left: 'Right', LEFT: 'RIGHT', left: 'right', Right: 'Left', RIGHT: 'LEFT', right: 'left' };
+  /** The side a bone name is on, as three.js names them ('hand.L' loads as 'handL'): 'L', 'R' or null (pure). */
   function sideOf(name) {
     const n = String(name || '');
     if (LEFT.test(n)) return 'L';
@@ -45,6 +75,7 @@
     if (/[lr]/.test(m[2]) && !m[1]) return null;   // a lower-case l or r ends many words ("tail"): only after . or _
     return m[2].toUpperCase();
   }
+  /** The name of a bone's twin on the other side, if the set has it (pure). */
   function twinOf(name, names) {
     const s = sideOf(name); if (!s) return null;
     const o = s === 'L' ? 'R' : 'L';
@@ -53,11 +84,17 @@
     const end = name.slice(-1); cands.push(name.slice(0, -1) + (end === end.toLowerCase() ? o.toLowerCase() : o));
     return cands.find((c) => c !== name && names.has(c)) || null;
   }
+  /** Every left and right pair in a list of names: [[left, right], ...] (pure). */
   function pairs(names) {
     const set = new Set(names), out = [];
     for (const n of names) if (sideOf(n) === 'L') { const t = twinOf(n, set); if (t && sideOf(t) === 'R') out.push([n, t]); }
     return out;
   }
+  /**
+   * The Rig Kit's mirror check (tools/addbones.py): each left joint mirrored across the body's middle against its right
+   * twin, the largest of the three differences as a share of the height. joints: [{ name, p: [x, y, z] }] with x across
+   * the body. Returns { pairs, off: [{ left, right, off }] }, worst first (pure).
+   */
   function mirrorCheck(joints, height, tol = SYM_TOL, middle) {
     const at = new Map(joints.map((j) => [j.name, j.p]));
     const pr = pairs(joints.map((j) => j.name));
@@ -72,6 +109,10 @@
     off.sort((x, y) => y.off - x.off);
     return { pairs: pr.length, off };
   }
+  /**
+   * The fingers on each hand, by the kit's names (finger1..4, thumb) or any rig's ("index", "pinky"): { L: { fingers,
+   * thumb }, R } (pure).
+   */
   function fingers(names) {
     const out = { L: { fingers: 0, thumb: false }, R: { fingers: 0, thumb: false } };
     const seen = { L: new Set(), R: new Set() };
@@ -86,6 +127,13 @@
     return out;
   }
   const q = (s) => (/^[A-Za-z0-9_./:=-]+$/.test(s) ? s : "'" + String(s).replace(/'/g, "'\\''") + "'");
+  /**
+   * The Rig Kit commands for a piece, step by step (pure). o: { id, height (metres), add: ['tail:6', ...], mirror:
+   * 'L'|'R'|'',
+   * fingers: 3|4, face: picked face points (tools/rigpicks.py writes face.json for skel.py), strokes: painted weights
+   * }. The kit's own paths: AMAZING3D_KIT is the kit's checkout and AMAZING3D_PYTHON the Python with bpy
+   * (SELF-RUN.md); a plain python3 with numpy runs the tools that need no Blender.
+   */
   function commands(o = {}) {
     const id = String(o.id || '<piece>').replace(/[^A-Za-z0-9_.-]/g, '-'), d = id + '-rig';
     const K = '"$AMAZING3D_KIT"', B = '"$AMAZING3D_PYTHON"';
@@ -100,6 +148,7 @@
       { step: 'look', line: B + ' ' + K + '/tools/meshblend.py -- ' + d + '/carve ' + d + '/carved.blend' },
       { step: 'fingers', line: B + ' ' + K + '/rig/hands.py -- ' + d + '/carved.blend ' + d + '/joints-added.json ' + d + '/hands.blend ' + d + '/joints-hands.json' + fing },
     ];
+    // the face points and painted weights go to the kit as one file, saved beside the model (Copy the picks)
     if (o.face || o.strokes) out.push({ step: 'picks', line: 'python3 ' + K + '/tools/rigpicks.py ' + d + '/carve ' + q(id + '-picks.json') + ' ' + d + '/picks' });
     out.push({ step: 'weights', line: B + ' ' + K + '/rig/skel.py -- ' + d + '/hands.blend ' + d + '/joints-hands.json ' + d + '/skel' + (o.face ? ' --face ' + d + '/picks/face.json' : '') });
     if (o.strokes) out.push({ step: 'paint', line: B + ' ' + K + '/rig/paintweights.py -- ' + d + '/skel/rigged.blend ' + d + '/picks/strokes.json' });
@@ -116,23 +165,34 @@
     { id: 'moves', name: 'Moves', text: 'Every move of the kit on this rig, with the speed, the stride and the size, and a timeline of the move playing. The kit checks each pose as it plays.' },
   ]);
 
+  /** The face points the kit's rig/face.py reads from face.json (L1152): a painted eye (its middle and size), a brow,
+   * the
+   * nose, each corner of the mouth, an ear of skin (its root, then its tip). Left is the figure's own left. */
   const FACE_POINTS = Object.freeze([
     { id: 'eye.L', name: 'Left eye', size: true }, { id: 'eye.R', name: 'Right eye', size: true },
     { id: 'brow.L', name: 'Left brow' }, { id: 'brow.R', name: 'Right brow' }, { id: 'nose', name: 'Nose' },
     { id: 'lip_corner.L', name: 'Left mouth corner' }, { id: 'lip_corner.R', name: 'Right mouth corner' },
     { id: 'ear.L', name: 'Left ear', tip: true }, { id: 'ear.R', name: 'Right ear', tip: true },
   ]);
+  /**
+   * A bone's name as the Rig Kit writes it. three.js's glTF loader drops the dot from a name ("thigh.L" reads
+   * "thighL"), so a name ending in L or R whose twin is also in the skeleton gets its dot back (pure).
+   */
   function kitName(name, names) {
     const n = String(name); if (n.includes('.') || !/[a-z0-9][LR]$/.test(n)) return n;
     const twin = n.slice(0, -1) + (n.endsWith('L') ? 'R' : 'L'); return names.includes(twin) ? n.slice(0, -1) + '.' + n.slice(-1) : n;
   }
   const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  /**
+   * The picks file tools/rigpicks.py reads (pure): o: { face: { id: { at: [x,y,z], r, tip } }, skip: [ids], strokes: [{
+   * at, r, bone, amount, mode }] }, every point in the model's own frame.
+   */
   function picksJson(o = {}) {
     const ok = (p) => Array.isArray(p) && p.length === 3 && p.every((x) => Number.isFinite(x));
     const ids = new Set(FACE_POINTS.map((f) => f.id)), face = {};
     for (const [id, p] of Object.entries(o.face || {})) {
       if (!ids.has(id) || !p || !ok(p.at)) continue;
-      const e = { at: p.at.map(r5) }; if (p.r > 0) e.r = r5(p.r); if (ok(p.tip)) e.tip = p.tip.map(r5);
+      const e = { at: p.at.map(r5) }; if (p.r > 0) { e.r = r5(p.r); } if (ok(p.tip)) e.tip = p.tip.map(r5);
       if (FACE_POINTS.find((f) => f.id === id).tip && !e.tip) continue;   // an ear needs its tip too
       face[id] = e;
     }
@@ -142,18 +202,21 @@
     return { space: 'model', face, skip, strokes };
   }
 
+  // ---- THE PAGE ----
+  // Starts the workspace on the page, when the studio is there.
   function mount(global) {
     const doc = global.document;
     if (!doc || !doc.getElementById('a3d')) return;
     const $ = (id) => doc.getElementById(id);
-    const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const btn = (text, fn, title) => { const b = h('button', null, text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
+    const h = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = text; } return e; };
+    const btn = (text, fn, title) => { const b = h('button', null, text); b.type = 'button'; if (title) { b.title = title; } b.addEventListener('click', fn); return b; };
     const main = $('a3d');
     const sec = main.querySelector('.a3s-panel[data-ws="rig"]');
     if (!sec) return;
     const st = { step: 'skeleton', add: [], tail: 5, mirror: '', fingers: 4, bones: true, weights: false, pick: '', said: null,
       size: 1, base: null, face: {}, skip: [], strokes: [], arm: '', tipNext: false, eye: 0.01, paint: false, mode: 'add', brush: 0.04, strength: 0.5 };
 
+    // the panel: the steps, the step's own part, the checks and the commands
     const intro = h('p', null, 'Rig the open piece in eight steps. The view shows its skeleton; the Rig Kit runs on ' + MACHINE + ' for every change to the rig.');
     const list = h('ol', 'a3r-steps'); list.setAttribute('aria-label', 'Rigging steps');
     const stepBtns = STEPS.map((s, i) => { const li = h('li'); const b = btn('', () => go(s.id)); b.dataset.step = s.id; b.append(h('i', null, String(i + 1)), h('span', null, s.name)); li.appendChild(b); list.appendChild(li); return b; });
@@ -164,13 +227,16 @@
     const pickCopy = btn('Copy the picks', () => copy(JSON.stringify(picksJson(st), null, 1)), 'The face points and painted weights: save them beside the model as <piece>-picks.json');
     cmdRow.append(cmdCopy, allCopy, pickCopy, cmdSay);
     sec.append(intro, list, body, checks, cmdHead, cmd, cmdRow);
+    // Copies text and says so beside the button.
     function copy(text) {
       (global.navigator.clipboard ? global.navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')))
         .then(() => { cmdSay.textContent = 'Copied.'; }, () => { cmdSay.textContent = 'Select the text and copy it by hand.'; });
     }
 
+    // ---- what the open piece has: its skinned meshes, its bones at rest, its height ----
     const stage = () => doc.a3dStage || null;
     let rig = null;   // { meshes, bones, rest: Map(name -> [x,y,z]), height, middle, box }
+    // Reads the open piece's bones at rest, its height and its unmoved points.
     function readRig() {
       const s = stage(), model = s && s.model; rig = null;
       if (!model) return;
@@ -179,32 +245,42 @@
       model.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) { meshes.push(o); for (const b of o.skeleton.bones) if (!seen.has(b)) { seen.add(b); bones.push(b); } } });
       const box = new T.Box3().setFromObject(model), size = box.getSize(new T.Vector3());
       const rest = new Map(), m = new T.Matrix4(), p = new T.Vector3();
-      for (const mesh of meshes) mesh.skeleton.bones.forEach((b, i) => { if (rest.has(b.name)) return; const inv = mesh.skeleton.boneInverses[i]; if (!inv) return; p.setFromMatrixPosition(m.copy(inv).invert()); rest.set(b.name, [p.x, p.y, p.z]); });
+      for (const mesh of meshes) mesh.skeleton.bones.forEach((b, i) => { if (rest.has(b.name)) { return; } const inv = mesh.skeleton.boneInverses[i]; if (!inv) { return; } p.setFromMatrixPosition(m.copy(inv).invert()); rest.set(b.name, [p.x, p.y, p.z]); });
+      // the height in the frame the rest joints are in (the mesh as it was bound), so the share is the kit's own
       let height = size.y;
-      if (meshes.length) { const g = meshes[0].geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox.clone().applyMatrix4(meshes[0].bindMatrix); height = bb.max.y - bb.min.y || size.y; }
+      if (meshes.length) { const g = meshes[0].geometry; if (!g.boundingBox) { g.computeBoundingBox(); } const bb = g.boundingBox.clone().applyMatrix4(meshes[0].bindMatrix); height = bb.max.y - bb.min.y || size.y; }
+      // the points no bone moves (tools/skel.py's weights.txt calls any one a failure: it stays behind when the body
+      // moves)
       let none = 0, points = 0;
-      for (const mesh of meshes) { const sw = mesh.geometry.getAttribute('skinWeight'); if (!sw) continue; points += sw.count; for (let v = 0; v < sw.count; v++) if (sw.getX(v) + sw.getY(v) + sw.getZ(v) + sw.getW(v) < 1e-4) none++; }
+      for (const mesh of meshes) { const sw = mesh.geometry.getAttribute('skinWeight'); if (!sw) { continue; } points += sw.count; for (let v = 0; v < sw.count; v++) if (sw.getX(v) + sw.getY(v) + sw.getZ(v) + sw.getW(v) < 1e-4) none++; }
       rig = { meshes, bones, rest, height, box, size, none: points ? none : null };
     }
+    // The mirror check of the bones as they stand at rest.
     function mirror() {
       if (!rig || !rig.rest.size) return { pairs: 0, off: [] };
       return mirrorCheck([...rig.rest].map(([name, p]) => ({ name, p })), rig.height);
     }
+    // What the person has chosen so far, as the commands need it.
     function opts() {
-      const s = stage(), open = global.A3DModel && global.A3DModel.open();
+      const open = global.A3DModel && global.A3DModel.open();
       const pk = picksJson(st);
-      return { id: open ? open.id : '', height: rig ? rig.size.y * st.size : (s && s.model ? 0 : 0), add: st.add.map((x) => (x === 'tail' ? 'tail:' + st.tail : x)), mirror: st.mirror, fingers: st.fingers,
+      return { id: open ? open.id : '', height: rig ? rig.size.y * st.size : 0, add: st.add.map((x) => (x === 'tail' ? 'tail:' + st.tail : x)), mirror: st.mirror, fingers: st.fingers,
         face: Object.keys(pk.face).length + pk.skip.length > 0, strokes: pk.strokes.length > 0 };
     }
 
+    // ---- THE SKELETON OVER THE MODEL: lines from each bone to its parent and a dot on each joint, on top of the
+    // model, read from the bones every time it is drawn (so it follows a move); out of mirror red, added bones gold
+    // ----
     let over = null;
     const COL = { bone: [0.5, 0.88, 0.84], off: [1, 0.36, 0.36], add: [0.96, 0.76, 0.26], pick: [1, 1, 1] };
+    // Takes the skeleton out of the view and frees it.
     function dropOverlay() {
       if (!over) return;
       over.group.parent && over.group.parent.remove(over.group);
       over.lines.geometry.dispose(); over.lines.material.dispose(); over.dots.geometry.dispose(); over.dots.material.dispose();
       over = null;
     }
+    // Makes the skeleton for the open piece.
     function buildOverlay() {
       dropOverlay();
       const s = stage(); if (!s || !rig || !rig.bones.length) return;
@@ -222,6 +298,7 @@
       paintOverlay(); placeOverlay();
       s.scene.add(group);
     }
+    // Colours each bone: picked, unmatched or plain.
     function paintOverlay() {
       if (!over) return;
       const bad = new Set(); for (const o of mirror().off) { bad.add(o.left); bad.add(o.right); }
@@ -237,6 +314,7 @@
       over.group.visible = st.bones && main.dataset.a3dWs === 'rig';
     }
     const wp = [];
+    // Moves the skeleton to where the bones stand now.
     function placeOverlay() {
       const s = stage(); if (!over || !s) return;
       const T = s.THREE; while (wp.length < 2) wp.push(new T.Vector3());
@@ -246,6 +324,7 @@
         b.getWorldPosition(wp[0]); dp.setXYZ(j++, wp[0].x, wp[0].y, wp[0].z);
         if (b.parent && b.parent.isBone) { b.parent.getWorldPosition(wp[1]); lp.setXYZ(i++, wp[1].x, wp[1].y, wp[1].z); lp.setXYZ(i++, wp[0].x, wp[0].y, wp[0].z); }
       }
+      // the preview bones, read again where the body stands now
       const prev = previewBones();
       for (let k = 0; k < over.prev.length; k++) {
         const [a, b] = prev[k] || over.prev[k];
@@ -253,13 +332,19 @@
       }
       lp.needsUpdate = true; dp.needsUpdate = true;
     }
+    /**
+     * The added bones by the body's proportions (tools/addbones.py's fallback), where the body stands now, in the
+     * world: [[from, to], ...]. Read from the live joints each frame, so the preview rides a move with the body.
+     */
     function previewBones() {
       const s = stage();
       if (!s || !s.model || !rig || !st.add.length) return [];
       const T = s.THREE, byName = new Map(rig.bones.map((b) => [b.name, b]));
-      const at = (n) => { const b = byName.get(n) || byName.get(n.replace('.', '')); if (!b) return null; const v = b.getWorldPosition(new T.Vector3()); return [v.x, v.y, v.z]; };
+      const at = (n) => { const b = byName.get(n) || byName.get(n.replace('.', '')); if (!b) { return null; } const v = b.getWorldPosition(new T.Vector3()); return [v.x, v.y, v.z]; };
       const pel = at('pelvis'), head = at('head'); if (!pel || !head) return [];
       const chest = at('chest') || [(pel[0] + head[0]) / 2, (pel[1] + head[1]) / 2, (pel[2] + head[2]) / 2];
+      // the model's own axes in the world: three.js models stand y up, face +z, their left at +x (the kit's back, +y
+      // there, is -z here); H is the model's height in the world, as the view measured it
       const q = s.model.getWorldQuaternion(new T.Quaternion());
       const ax = [new T.Vector3(1, 0, 0), new T.Vector3(0, 1, 0), new T.Vector3(0, 0, 1)].map((v) => v.applyQuaternion(q));
       const H = rig.size.y * st.size;
@@ -277,18 +362,23 @@
       return out;
     }
 
+    // ---- THE WEIGHTS VIEW: each point coloured by the bone that moves it most, or by one bone's weight; the points no
+    // bone moves in red and counted. The model's own materials and colours come back the moment it is turned off ----
     const swapped = new Map();   // mesh -> { material, color }
     let wmat = null;
+    // A colour for a bone's number, far from its neighbours'.
     function hue(i) { const h0 = (i * 137.508) % 360 / 360; const f = (n) => { const k = (n + h0 * 12) % 12; return 0.62 - 0.38 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; }
+    // Gives the model its own look back.
     function weightsOff() {
       for (const [mesh, keep] of swapped) { mesh.material = keep.material; if (keep.color) mesh.geometry.setAttribute('color', keep.color); else mesh.geometry.deleteAttribute('color'); }
       swapped.clear();
     }
+    // Colours each point by the bone that moves it, and counts the points no bone moves.
     function weightsOn() {
       const s = stage(); if (!s || !rig) return { none: 0, points: 0 };
       const T = s.THREE;
       if (!wmat) wmat = new T.MeshLambertMaterial({ vertexColors: true });
-      const order = new Map([...new Set(rig.bones.map((b) => b.name))].sort().map((n, i) => [n, hue(i)]));
+      const order = new Map([...new Set(rig.bones.map((b) => b.name))].sort((a, b) => (a < b ? -1 : Number(a > b))).map((n, i) => [n, hue(i)]));
       let none = 0, points = 0;
       for (const mesh of rig.meshes) {
         const g = mesh.geometry, si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'); if (!si || !sw) continue;
@@ -314,8 +404,13 @@
       return { none, points };
     }
 
+    // ---- POINTS PICKED ON THE MODEL (the face points, L1152) and WEIGHTS PAINTED ON IT: each in the model's own
+    // frame, as tools/rigpicks.py reads them; the dots ride the model, so they stay on it as it moves or is dropped
+    // ----
     let dots = null;
-    function dropDots() { if (!dots) return; dots.parent && dots.parent.remove(dots); dots.geometry.dispose(); dots.material.dispose(); dots = null; }
+    // Takes the picked face points out of the view.
+    function dropDots() { if (!dots) { return; } dots.parent && dots.parent.remove(dots); dots.geometry.dispose(); dots.material.dispose(); dots = null; }
+    // Draws the picked face points on the model.
     function drawDots() {
       dropDots();
       const s = stage(); if (!s || !s.model || main.dataset.a3dWs !== 'rig') return;
@@ -328,6 +423,7 @@
     }
     const H = () => (rig ? rig.size.y : 1) / (st.base != null ? st.base : (stage() && stage().model ? stage().model.scale.y || 1 : 1));   // the height in the model's own units
     let ray = null;
+    // Where the pointer meets the model, or null.
     function hitModel(e) {
       const s = stage(); if (!s || !s.model || !s.camera || !s.canvas) return null;
       const T = s.THREE; ray = ray || new T.Raycaster();
@@ -336,6 +432,7 @@
       const got = ray.intersectObject(s.model, true).find((x) => x.object.isMesh && x.object.visible);
       return got ? s.model.worldToLocal(got.point.clone()) : null;
     }
+    // Keeps a picked face point.
     function placePick(p) {
       const f = FACE_POINTS.find((x) => x.id === st.arm); if (!f) return;
       const at = [p.x, p.y, p.z];
@@ -347,7 +444,10 @@
       }
       drawDots(); redraw(); draw();
     }
+    // the paint: the open piece's own weights change in the view (four per point, as glTF keeps them); the strokes go
+    // to the kit (rig/paintweights.py) to lay the same paint onto the build
     const restAt = new Map();   // mesh -> its points at rest in the model's frame
+    // A mesh's points as they stand at rest.
     function restOf(mesh) {
       if (restAt.has(mesh)) return restAt.get(mesh);
       const s = stage(), T = s.THREE, pos = mesh.geometry.getAttribute('position'), out = new Float32Array(pos.count * 3), v = new T.Vector3();
@@ -355,6 +455,7 @@
       for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); mesh.localToWorld(v); s.model.worldToLocal(v); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
       restAt.set(mesh, out); return out;
     }
+    // Paints the picked bone's weight at a point; gives back how many points changed.
     function paintAt(p) {
       if (!rig || !st.pick) return 0;
       const r = st.brush * H(), names = rig.bones.map((b) => b.name);
@@ -369,7 +470,7 @@
           const t = Math.min(1, Math.max(0, (r - d) / (0.5 * r))), f = t * t * (3 - 2 * t) * st.strength; if (f < 1e-4) continue;
           const ix = [0, 1, 2, 3].map((k) => si.getComponent(v, k)), w = [0, 1, 2, 3].map((k) => sw.getComponent(v, k));
           let k = ix.findIndex((x, j) => x === bi && w[j] > 0);
-          if (k < 0) { if (st.mode === 'remove') continue; k = w.indexOf(Math.min(...w)); ix[k] = bi; w[k] = 0; }
+          if (k < 0) { if (st.mode === 'remove') { continue; } k = w.indexOf(Math.min(...w)); ix[k] = bi; w[k] = 0; }
           w[k] = st.mode === 'add' ? w[k] + f * (1 - w[k]) : w[k] * (1 - f);
           const sum = w.reduce((a, b) => a + b, 0); if (sum < 1e-6) continue;   // never a point left on no bone
           for (let j = 0; j < 4; j++) { si.setComponent(v, j, ix[j]); sw.setComponent(v, j, w[j] / sum); }
@@ -381,43 +482,51 @@
       return n;
     }
     let press = null;
+    // A press on the view: picks a point, a bone, or starts a stroke.
     function onDown(e) {
       if (main.dataset.a3dWs !== 'rig' || e.button !== 0) return;
       const painting = st.step === 'weights' && st.paint && st.pick, picking = st.step === 'face' && st.arm;
       if (!painting && !picking) return;
       const s = stage(); press = { id: e.pointerId, x: e.clientX, y: e.clientY, paint: painting, last: 0 };
-      if (painting) { const p = hitModel(e); if (!p) { press = null; return; } e.preventDefault(); if (s.orbit) s.orbit(false); s.canvas.setPointerCapture && s.canvas.setPointerCapture(e.pointerId); paintAt(p); redraw(); }
+      if (painting) { const p = hitModel(e); if (!p) { press = null; return; } e.preventDefault(); if (s.orbit) { s.orbit(false); } s.canvas.setPointerCapture && s.canvas.setPointerCapture(e.pointerId); paintAt(p); redraw(); }
     }
+    // Carries a stroke on as the pointer moves.
     function onMove(e) {
       if (!press || !press.paint || e.pointerId !== press.id) return;
-      const now = global.performance ? global.performance.now() : Date.now(); if (now - press.last < 33) return; press.last = now;
+      const now = global.performance ? global.performance.now() : Date.now(); if (now - press.last < 33) { return; } press.last = now;
       const p = hitModel(e); if (p) { paintAt(p); redraw(); }
     }
+    // Ends the press or the stroke.
     function onUp(e) {
       if (!press || e.pointerId !== press.id) return;
       const s = stage(), was = press; press = null;
-      if (was.paint) { if (s && s.orbit) s.orbit(true); draw(); return; }
+      if (was.paint) { if (s && s.orbit) { s.orbit(true); } draw(); return; }
       if (Math.hypot(e.clientX - was.x, e.clientY - was.y) > 5) return;   // a drag turns the view, a click picks
       const p = hitModel(e); if (p) placePick(p);
     }
+    // Listens to the view's pointer, once.
     function hookCanvas() {
       const s = stage(); if (!s || !s.canvas || s.canvas.dataset.a3dRig) return;
       s.canvas.dataset.a3dRig = '1';
       s.canvas.addEventListener('pointerdown', onDown); s.canvas.addEventListener('pointermove', onMove);
       s.canvas.addEventListener('pointerup', onUp); s.canvas.addEventListener('pointercancel', () => { press = null; const s2 = stage(); if (s2 && s2.orbit) s2.orbit(true); });
     }
+    // the size: the model drawn bigger or smaller for its moves, and the height the kit stands it at
     function setSize(k) {
       const s = stage(); if (!s || !s.model) return;
       if (st.base == null) st.base = s.model.scale.x;
       st.size = k; s.model.scale.setScalar(st.base * k); s.model.updateMatrixWorld(true); restAt.clear();
     }
+    // Puts the piece back to the size it was opened at.
     function sizeBack() { const s = stage(); if (s && s.model && st.base != null) { s.model.scale.setScalar(st.base); s.model.updateMatrixWorld(true); } st.base = null; restAt.clear(); }
 
+    // ---- THE MOVES: the stride, and a timeline of the move playing (its keys, if it has them) ----
     const SVGNS = 'http://www.w3.org/2000/svg';
-    const svg = (tag, attrs) => { const e = doc.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+    const svg = (tag, attrs) => { const e = doc.createElementNS(SVGNS, tag); for (const k in attrs) { e.setAttribute(k, attrs[k]); } return e; };
     const time = svg('svg', { class: 'a3r-time', viewBox: '0 0 600 48', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Timeline of the move playing' });
     const timeSay = h('p', 'a3r-timesay');
     let head = null;
+    // Draws the timeline of the move playing.
     function drawTimeline() {
       while (time.firstChild) time.removeChild(time.firstChild);
       const s = stage(), c = s && s.clock && s.clock();
@@ -435,6 +544,7 @@
       head = svg('line', { x1: 0, x2: 0, y1: 0, y2: 48, class: 'a3r-time-head' }); head.dataset.id = c.id; time.appendChild(head);
       timeSay.textContent = (keys.length ? keys.length + ' keys' : 'Made by the kit as it plays, no keys') + ', ' + (c.len || 0).toFixed(2) + ' s a loop.';
     }
+    // One frame: the skeleton, the points and the timeline follow the move.
     function tick() {
       const s = stage(); if (!s || main.dataset.a3dWs !== 'rig') return;
       placeOverlay();
@@ -443,8 +553,11 @@
       if (head && c && c.len) { const x = (c.t / c.len) * 600; head.setAttribute('x1', x.toFixed(1)); head.setAttribute('x2', x.toFixed(1)); }
     }
 
+    // ---- each step's own part ----
     function go(id) { st.step = id; draw(); }
+    // Makes a small on or off button.
     function chip(text, on, fn) { const b = btn(text, fn); b.setAttribute('aria-pressed', String(!!on)); return b; }
+    // Draws the open step's panel.
     function draw() {
       const s = stage(), model = s && s.model, info = STEPS.find((x) => x.id === st.step);
       for (const b of stepBtns) { const on = b.dataset.step === st.step; if (on) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); }
@@ -465,14 +578,14 @@
         if (!rig || !rig.bones.length) body.appendChild(h('p', 'a3r-note', 'This piece has no skeleton yet: the Rig Kit guesses one from its shape on ' + MACHINE + ' (the command below), then the steps after it.'));
         else {
           const ul = h('ul', 'a3r-bones'); ul.setAttribute('aria-label', 'Bones');
-          for (const n of names) { const li = h('li'); const b = chip(n, n === st.pick, () => { st.pick = st.pick === n ? '' : n; paintOverlay(); if (st.weights) weightsOn(); redraw(); draw(); }); b.title = 'Pick ' + n + ' (white in the view; its own weights in Skin weights)'; li.appendChild(b); ul.appendChild(li); }
+          for (const n of names) { const li = h('li'); const b = chip(n, n === st.pick, () => { st.pick = st.pick === n ? '' : n; paintOverlay(); if (st.weights) { weightsOn(); } redraw(); draw(); }); b.title = 'Pick ' + n + ' (white in the view; its own weights in Skin weights)'; li.appendChild(b); ul.appendChild(li); }
           body.appendChild(ul);
         }
       } else if (st.step === 'mirror') {
         if (!mr.pairs) body.appendChild(h('p', 'a3r-note', rig && rig.bones.length ? 'No left and right pairs in this skeleton.' : 'No skeleton yet.'));
         else {
           body.appendChild(h('p', mr.off.length ? 'a3r-bad' : 'a3r-ok', mr.off.length ? mr.off.length + ' of ' + mr.pairs + ' pairs out of mirror:' : 'All ' + mr.pairs + ' pairs match their mirror.'));
-          if (mr.off.length) { const ul = h('ul'); for (const o of mr.off.slice(0, 12)) ul.appendChild(h('li', null, o.left + ' and ' + o.right + ': ' + Math.round(o.off * 1000) / 10 + '% of the height')); body.appendChild(ul); }
+          if (mr.off.length) { const ul = h('ul'); for (const o of mr.off.slice(0, 12)) { ul.appendChild(h('li', null, o.left + ' and ' + o.right + ': ' + Math.round(o.off * 1000) / 10 + '% of the height')); } body.appendChild(ul); }
         }
         const r = h('div', 'a3s-row');
         r.append(chip('Copy right onto left', st.mirror === 'R', () => { st.mirror = st.mirror === 'R' ? '' : 'R'; draw(); }), chip('Copy left onto right', st.mirror === 'L', () => { st.mirror = st.mirror === 'L' ? '' : 'L'; draw(); }));
@@ -482,7 +595,7 @@
         const go2 = h('button', null, 'Add'); go2.type = 'submit'; f.append(inp, go2);
         f.addEventListener('submit', (e) => {
           e.preventDefault(); const r = readWords(inp.value); st.said = r;
-          for (const it of r.items) { const [k, n] = it.split(':'); if (!st.add.includes(k)) st.add.push(k); if (k === 'tail' && n) st.tail = Math.max(1, Math.min(12, Number(n))); }
+          for (const it of r.items) { const [k, n] = it.split(':'); if (!st.add.includes(k)) { st.add.push(k); } if (k === 'tail' && n) st.tail = Math.max(1, Math.min(12, Number(n))); }
           changed();
         });
         body.appendChild(f);
@@ -508,8 +621,8 @@
           const li = h('li'), got = st.face[f.id], skipped = st.skip.includes(f.id);
           const state = got ? (f.tip && !got.tip ? 'root picked, click its tip' : 'picked') : skipped ? 'skipped' : 'not picked';
           li.append(h('span', null, f.name + ': ' + state));
-          li.appendChild(chip(st.arm === f.id ? (st.tipNext ? 'Click its tip' : 'Click it on the model') : got ? 'Pick again' : 'Pick', st.arm === f.id, () => { st.arm = st.arm === f.id ? '' : f.id; st.tipNext = false; const s2 = stage(); if (st.arm && s2 && s2.stop) s2.stop(); draw(); }));
-          li.appendChild(chip(skipped ? 'Skipped' : 'Not on this model', skipped, () => { st.skip = skipped ? st.skip.filter((x) => x !== f.id) : st.skip.concat(f.id); if (!skipped) delete st.face[f.id]; drawDots(); redraw(); draw(); }));
+          li.appendChild(chip(st.arm === f.id ? (st.tipNext ? 'Click its tip' : 'Click it on the model') : got ? 'Pick again' : 'Pick', st.arm === f.id, () => { st.arm = st.arm === f.id ? '' : f.id; st.tipNext = false; const s2 = stage(); if (st.arm && s2 && s2.stop) { s2.stop(); } draw(); }));
+          li.appendChild(chip(skipped ? 'Skipped' : 'Not on this model', skipped, () => { st.skip = skipped ? st.skip.filter((x) => x !== f.id) : st.skip.concat(f.id); if (!skipped) { delete st.face[f.id]; } drawDots(); redraw(); draw(); }));
           ul.appendChild(li);
         }
         body.appendChild(ul);
@@ -541,7 +654,7 @@
         body.appendChild(h('p', 'a3r-note', 'Pick a move in the Moves panel; its speed is there too.'));
         const lab = h('label', 'a3r-slide'); const r = h('input'); r.type = 'range'; r.min = '0.5'; r.max = '1.5'; r.step = '0.05'; r.value = String(s && s.stride ? s.stride : 1);
         const out = h('output', null, Math.round(Number(r.value) * 100) + '%');
-        r.addEventListener('input', () => { if (s) s.stride = Number(r.value); out.textContent = Math.round(Number(r.value) * 100) + '%'; });
+        r.addEventListener('input', () => { if (s) { s.stride = Number(r.value); } out.textContent = Math.round(Number(r.value) * 100) + '%'; });
         lab.append(h('span', null, 'Stride (walks and runs)'), r, out); body.appendChild(lab);
         const lz = h('label', 'a3r-slide'); const z = h('input'); z.type = 'range'; z.min = '0.5'; z.max = '1.5'; z.step = '0.05'; z.value = String(st.size); z.dataset.size = '1';
         const zo = h('output', null, Math.round(st.size * 100) + '%');
@@ -551,6 +664,7 @@
       }
       drawChecks(mr); cmdLine();
     }
+    // Writes the open step's command.
     function cmdLine() {
       const o = opts(), all = commands(o), want = { stand: 'stand', skeleton: 'skeleton', mirror: 'bones', bones: 'bones', fingers: 'fingers', face: o.face ? 'picks' : 'weights', weights: o.strokes ? 'paint' : 'weights', moves: st.size !== 1 ? 'stand' : 'weights' }[st.step];
       const c = all.find((x) => x.step === want);
@@ -559,6 +673,7 @@
       cmdHead.textContent = 'On ' + MACHINE + (st.step === 'moves' ? ': the rig the moves play on' : '');
       cmdSay.textContent = '';
     }
+    // Writes the checks: the mirror, the bones and the weights.
     function drawChecks(mr) {
       const parts = [];
       if (!rig || !rig.bones.length) parts.push('No skeleton');
@@ -570,24 +685,30 @@
       checks.textContent = parts.join(', ') + '.';
       checks.dataset.off = String(mr.off.length);
     }
+    // Shows the weights when their button is on.
     function applyWeights() {
       if (st.weights && main.dataset.a3dWs === 'rig') weightsOn();
       else weightsOff();
       redraw();
     }
+    // Draws everything again after a change.
     function changed() { buildOverlay(); redraw(); draw(); }
+    // the joints are read before the frame is drawn: three.js sends a line's points to the GPU before it would call an
+    // onBeforeRender, so points set there would show a frame late (and at the floor on a single redraw)
     function redraw() { const s = stage(); placeOverlay(); if (s && s.redraw) s.redraw(); }
 
+    // ---- the open piece changes, the workspace changes ----
     function reset() { weightsOff(); dropOverlay(); dropDots(); restAt.clear(); st.base = null; st.size = 1; st.face = {}; st.skip = []; st.strokes = []; st.arm = ''; st.paint = false; readRig(); drawDots(); if (main.dataset.a3dWs === 'rig') { buildOverlay(); if (st.weights) applyWeights(); } draw(); redraw(); }
     doc.addEventListener('a3d:stage', (e) => {
       const what = e.detail && e.detail.what;
       if (what === 'piece') { st.pick = ''; reset(); }
       else if (what === 'release') { weightsOff(); dropOverlay(); dropDots(); restAt.clear(); st.base = null; st.size = 1; rig = null; }
-      else if (what === 'move' || what === 'stop') { if (st.step === 'moves') drawTimeline(); const s = stage(); const r = sec.querySelector('.a3r-slide input[max="1.5"]'); if (s && r && what === 'move') s.stride = Number(r.value); }
+      else if (what === 'move' || what === 'stop') { if (st.step === 'moves') { drawTimeline(); } const s = stage(); const r = sec.querySelector('.a3r-slide input[max="1.5"]'); if (s && r && what === 'move') s.stride = Number(r.value); }
     });
+    // Starts or stops the workspace's drawing as it opens and closes.
     function wsChanged() {
       const on = main.dataset.a3dWs === 'rig';
-      if (on) { hookCanvas(); if (!rig) readRig(); if (st.size !== 1) setSize(st.size); if (!over) buildOverlay(); else paintOverlay(); if (st.weights) applyWeights(); drawDots(); draw(); }
+      if (on) { hookCanvas(); if (!rig) { readRig(); } if (st.size !== 1) { setSize(st.size); } if (!over) { buildOverlay(); } else { paintOverlay(); } if (st.weights) { applyWeights(); } drawDots(); draw(); }
       else { weightsOff(); dropOverlay(); dropDots(); sizeBack(); st.paint = false; st.arm = ''; }
       redraw();
     }
@@ -597,7 +718,7 @@
     readRig(); draw(); if (main.dataset.a3dWs === 'rig') wsChanged();
     api.page = { state: () => ({ step: st.step, add: st.add.slice(), tail: st.tail, mirror: st.mirror, fingers: st.fingers, weights: st.weights, pick: st.pick, size: st.size, face: Object.keys(st.face), skip: st.skip.slice(), strokes: st.strokes.length, picks: picksJson(st), bones: rig ? rig.bones.length : 0, overlay: !!(over && over.group.visible), preview: over ? over.prev.length : 0, none: rig ? rig.none : null, checks: checks.textContent, command: cmd.textContent }),
       go, place: (id, p, tip) => { st.arm = id; st.tipNext = !!tip; placePick({ x: p[0], y: p[1], z: p[2] }); }, paintAt: (p) => { const n = paintAt({ x: p[0], y: p[1], z: p[2] }); redraw(); draw(); return n; },
-      set: (k, v) => { if (['pick', 'mode', 'brush', 'strength', 'eye', 'paint'].includes(k)) st[k] = v; if (k === 'size') setSize(v); draw(); }, say: (text) => { st.step = 'bones'; draw(); const f = sec.querySelector('.a3r-say'); f.querySelector('input').value = text; f.requestSubmit(); }, mirror };
+      set: (k, v) => { if (['pick', 'mode', 'brush', 'strength', 'eye', 'paint'].includes(k)) { st[k] = v; } if (k === 'size') { setSize(v); } draw(); }, say: (text) => { st.step = 'bones'; draw(); const f = sec.querySelector('.a3r-say'); f.querySelector('input').value = text; f.requestSubmit(); }, mirror };
   }
 
   const api = { WORDS, FILL, ITEMS, STEPS, SYM_TOL, FACE_POINTS, readWords, sideOf, twinOf, pairs, mirrorCheck, fingers, commands, kitName, picksJson, mount, page: null };

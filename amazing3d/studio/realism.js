@@ -21,11 +21,14 @@
  *   yardOf(tris, box)             the level yard a model stands on, so it can be set down by it (pure)
  *   apron(THREE, o)               worn earth from a yard's edge down to the land round it, so nothing stands on a plate
  *   overlay(THREE, material, o)   a real scan's grain and relief over a painted board, in the world's own units
+ *   flow(THREE, root, o)          a still body of ooze or goo (a mesh named fluid-<kind>_coat, or goo) creeps, thickens
+ *                                 and bubbles in its own painted colour. o { still: true holds it for a player who
+ *                                 asked for less motion }. Says how many it set going
  *   skyLight(THREE, renderer)     { texture, set(sky), wear(material), dispose }: the sky's own colours as an image
  *                                 light, so metal has a sky to reflect. sky { top, low, ground, sun, sunDir, sunLight }
  *
  * The device's version: PC takes 1024 pictures; a phone takes 512 ones and no sheen picture;
- * the meeple tier never calls this. Looks only: nothing here reads or writes a save or a rule, and nothing moves.
+ * the meeple tier never calls this. Looks only: nothing here reads or writes a save or a rule, and only flow() moves.
  *
  * Flow: a page calls dress() and apron() on a model once its file has loaded, takes skyLight() for its scene and lays
  * overlay() over a painted board; the studio's Real materials button (studio/amazing3d.js) calls dress().
@@ -35,7 +38,7 @@
   'use strict';
 
   // This kit's own version, read by the check that keeps the Harness Kit's copy in step.
-  const VERSION = '1.0.2';
+  const VERSION = '1.1.0';
 
   // ---- which real material each painted one is
   // ------------------------------------------------------------------------
@@ -182,7 +185,7 @@
       const got = S.loadSet(THREE, [id], { base: (o.base || '') + 'amazing3d/surfaces/', tier: 'phone' }).then((set) => {
         const t = set[id];
         if (!t.map || !t.normal) throw new Error(id + ' did not load');
-        if (phone) { shrink(t.map, 512); shrink(t.normal, 512); if (t.mask) t.mask.dispose(); t.mask = null; }
+        if (phone) { shrink(t.map, 512); shrink(t.normal, 512); if (t.mask) { t.mask.dispose(); } t.mask = null; }
         t.map.anisotropy = phone ? 2 : 8;
         return Object.assign(t, { mean: meanOf(THREE, t.map.image) });
       });
@@ -323,7 +326,7 @@
     // a building placed, turned or sized after this still finds its own shade
     root.userData.realism = { cells: vol.texture.image.width * vol.texture.image.height * vol.texture.image.depth, materials: done.size, yard: vol.yard,
       settle() { root.updateWorldMatrix(true, false); inv.copy(root.matrixWorld).invert(); },
-      dispose() { for (const m of done) { for (const t of [m.map, m.normalMap]) if (t) t.dispose(); m.dispose(); } } };
+      dispose() { for (const m of done) { for (const t of [m.map, m.normalMap]) { if (t) t.dispose(); } m.dispose(); } } };
     return root.userData.realism;
   }
 
@@ -332,7 +335,7 @@
   async function dress(THREE, root, o = {}) {
     const users = new Map();   // material -> its meshes
     root.updateWorldMatrix(true, true);
-    root.traverse((x) => { if (x.isMesh) for (const m of [].concat(x.material)) { if (!users.has(m)) users.set(m, []); users.get(m).push(x); } });
+    root.traverse((x) => { if (x.isMesh) for (const m of [].concat(x.material)) { if (!users.has(m)) { users.set(m, []); } users.get(m).push(x); } });
     const inv = root.matrixWorld.clone().invert(), swap = new Map(), skins = new Map(), S = global.SotcSurfaces;
     const box = new THREE.Box3().setFromObject(root).applyMatrix4(inv), unit = o.unitsPerMetre || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 16;
     await Promise.all([...users].map(async ([old, meshes]) => {
@@ -354,7 +357,7 @@
       const laid = skin.laid || !old.map;
       if (!area && !laid) return;
       const L = S.SURFACES[skin.surface], copy = L.metres * skin.size * unit;
-      const lay = (t) => { const c = t.clone(); if (!laid) c.repeat.set(Math.exp(u / area) / copy, Math.exp(v / area) / copy); c.needsUpdate = true; return c; };
+      const lay = (t) => { const c = t.clone(); if (!laid) { c.repeat.set(Math.exp(u / area) / copy, Math.exp(v / area) / copy); } c.needsUpdate = true; return c; };
       mat.normalMap = lay(s.normal); mat.normalScale = new THREE.Vector2(1, 1).multiplyScalar(L.relief * skin.relief);
       if (skin.painted && old.map) return;
       const paint = old.map ? meanOf(THREE, old.map.image) : old.color.toArray();
@@ -493,6 +496,65 @@
   // ---- three.js: the sky's own light
   // --------------------------------------------------------------------------------------
 
+  // A mesh that is a still body of a thick liquid: a pool, a puddle, a full cauldron.
+  const LIQUID = /(^|_)(fluid-[a-z]+_coat[a-z0-9_]*|goo)$/i;
+
+  // How wide the liquid's largest bubble cell is, against the model's own width. A small puddle holds one or two.
+  const BUBBLE_CELL = 0.03;
+
+  // The liquid's surface: slow folds that thicken and thin its glow, and bubbles that swell, burst and leave a ring.
+  // Each bubble stays inside its own cell, so one look-up a dot is enough.
+  const OOZE = `
+    float rlOoze(vec2 p, float t, out float shine) {
+      vec2 bend = vec2(rlNoise(vec3(p * 0.55, t * 0.13)), rlNoise(vec3(p.yx * 0.55 + 7.3, t * 0.11))) * 2.4;
+      float fold = rlNoise(vec3(p * 0.8 + bend, t * 0.17)), skin = rlNoise(vec3(p * 2.3 - bend, t * 0.23 + 4.0));
+      float thick = 0.42 + 0.75 * smoothstep(0.2, 0.75, fold * 0.7 + skin * 0.3);
+      vec2 cell = floor(p), at = fract(p) - 0.5; float seed = rlHash(vec3(cell, 3.7)), life = t * (0.16 + 0.2 * seed) + seed * 9.0, age = fract(life);
+      vec2 mid = (vec2(rlHash(vec3(cell, floor(life))), rlHash(vec3(cell, floor(life) + 0.5))) - 0.5) * 0.36;
+      float big = (0.12 + 0.18 * rlHash(vec3(cell, 8.1 + floor(life)))) * smoothstep(0.0, 0.7, age), d = length(at - mid);
+      float whole = 1.0 - smoothstep(0.74, 0.78, age), ring = smoothstep(0.76, 0.8, age) * (1.0 - age) * 4.0;
+      float wide = big * (1.0 + 2.2 * max(0.0, age - 0.76));
+      thick = mix(thick, thick * 0.35, whole * smoothstep(big, big * 0.82, d) * smoothstep(big * 0.55, big * 0.9, d));
+      thick += ring * 0.5 * (1.0 - smoothstep(0.0, 0.05, abs(d - wide)));
+      shine = whole * (1.0 - smoothstep(0.0, big * 0.3 + 0.001, length(at - mid + big * 0.35)));
+      return thick;
+    }`;
+
+  /** Sets every still body of thick liquid on a loaded model flowing. Its paint, its glow and its shape stay; what
+   * moves is how thick it looks. The model's own space carries the pattern, so a turned or resized one keeps it. */
+  function flow(THREE, root, o = {}) {
+    const box = new THREE.Box3(), size = new THREE.Vector3(); let n = 0;
+    root.updateWorldMatrix(true, true);
+    root.traverse((mesh) => {
+      const old = mesh.isMesh && LIQUID.test(mesh.name) && !mesh.userData.flows && mesh.material;
+      if (!old || !old.isMeshStandardMaterial) return;
+      if (box.isEmpty()) box.setFromObject(root).getSize(size).divide(root.getWorldScale(new THREE.Vector3()));
+      const mat = old.clone(), before = old.onBeforeCompile, key = old.customProgramCacheKey();
+      const u = { uRlFlowInv: { value: new THREE.Matrix4() }, uRlFlowT: { value: 0 }, uRlFlowCell: { value: 1 / (Math.max(size.x, size.z) * BUBBLE_CELL) } };
+      mat.roughness = Math.min(mat.roughness, 0.22);
+      mat.onBeforeCompile = (sh, r) => {
+        if (before) before.call(mat, sh, r);
+        Object.assign(sh.uniforms, u);
+        sh.vertexShader = 'uniform mat4 uRlFlowInv;\nvarying vec3 vRlFlow;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvRlFlow = (uRlFlowInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+        const noise = sh.fragmentShader.includes('float rlNoise(') ? '' : NOISE;   // the shade may have brought it already
+        sh.fragmentShader = sh.fragmentShader
+          .replace('void main() {', `uniform float uRlFlowT;\nuniform float uRlFlowCell;\nvarying vec3 vRlFlow;\n${noise}${OOZE}\nvoid main() {`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float rlShine, rlThick = rlOoze(vRlFlow.xz * uRlFlowCell, uRlFlowT, rlShine);
+          diffuseColor.rgb *= 0.55 + 0.45 * rlThick;
+          totalEmissiveRadiance = totalEmissiveRadiance * rlThick + rlShine * 0.55;`);
+      };
+      mat.customProgramCacheKey = () => key + '|flow';
+      const start = performance.now(), draw = mesh.onBeforeRender;
+      mesh.onBeforeRender = function (...a) {
+        draw.apply(this, a);
+        u.uRlFlowInv.value.copy(root.matrixWorld).invert(); u.uRlFlowT.value = o.still ? 6 : 6 + (performance.now() - start) / 1000;
+      };
+      mesh.material = mat; mesh.userData.flows = true; n++;
+    });
+    return n;
+  }
+
   /** An image light painted from the sky's colours. set(sky) draws it again only when the sky has changed. */
   function skyLight(THREE, renderer) {
     const pm = new THREE.PMREMGenerator(renderer), scene = new THREE.Scene(), geo = new THREE.SphereGeometry(10, 24, 16);
@@ -520,12 +582,12 @@
         for (const m of worn) m.envMap = light.texture;
         return true;
       },
-      dispose() { if (target) target.dispose(); pm.dispose(); geo.dispose(); mat.dispose(); light.texture = null; },
+      dispose() { if (target) { target.dispose(); } pm.dispose(); geo.dispose(); mat.dispose(); light.texture = null; },
     };
     return light;
   }
 
-  const api = { VERSION, SKINS, skinFor, copySpan, yardOf, occlusion, shade, dress, apron, overlay, skyLight };
+  const api = { VERSION, SKINS, skinFor, copySpan, yardOf, occlusion, shade, dress, apron, overlay, flow, skyLight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SotcRealism = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
