@@ -9,7 +9,7 @@ showed), so the edges there are cut CUTS times first; new points go last, so the
 carry every shape key, weight and UV. Then the skin goes in along the crease's own line and out in a bulb in front of
 it, the move evened with its neighbours so no small face folds over. The pose file puts WING_KEY on at 1
 (tools/facewing.py). On one lady the left profile's likeness went .741 to .803.
-Flow: open the blend; the finished shape; cut the edges near the wing; the move along the crease; the key; save.
+Flow: open the blend; the finished shape; cut the edges near the wing; the new points evened; the move along the crease; the key; save.
 Exits 2, saving nothing, when wing.json has no crease.
 Works with: tools/wingart.py, tools/facewing.py, rig/tunerender.py (the pose's keys are put on in every render).
 """
@@ -20,6 +20,8 @@ import sys
 import bpy
 import bmesh
 import numpy as np
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import spsolve
 
 WING = ([48, 64, 102], [278, 294, 331])
 WING_KEY = 'wingcut'
@@ -146,6 +148,42 @@ def pull(x, own, p, line, h):
     return h * out * ease((np.abs(x) - OFF_MIDDLE) / OFF_MIDDLE)[:, None]
 
 
+def ring_edges(me, n0):
+    """The edges that touch a point the cut made, and the edges between the points those reach (L1535)."""
+    e = np.array([q.vertices[:] for q in me.edges])
+    new = (e >= n0).any(1)
+    return e[new | np.isin(e, np.unique(e[new])).all(1)]
+
+
+def even_rows(x, e, near, n0):
+    """The even-surface measure's rows for the points near a new one: each point less its neighbours' mean, nearer
+    neighbours weighing more. Returns the rows, whose columns are the points of near in order."""
+    at = np.full(len(x), -1)
+    at[near] = np.arange(len(near))
+    i, j = at[e].T
+    w = 1 / np.maximum(np.linalg.norm(x[e[:, 0]] - x[e[:, 1]], axis=1), 1e-6)
+    A = coo_matrix((np.r_[w, w], (np.r_[i, j], np.r_[j, i])), shape=(len(near),) * 2).tocsr()
+    rows = (diags(np.ones(len(near))) - diags(1 / np.asarray(A.sum(1)).ravel()) @ A).tocsr()
+    touch = np.unique(np.r_[i[e[:, 1] >= n0], j[e[:, 0] >= n0], at[near[near >= n0]]])
+    return rows[touch]
+
+
+def fair(me, x, n0):
+    """The cut's new points laid on the evenest surface through the old ones, which stay where they are (L1535): the
+    cut puts each new point on the straight line between two coarse points, so the coarse faces' flat pieces showed
+    as a raised crease from the wing to the lip at three-quarter view, whatever the pull and the bulb did."""
+    e = ring_edges(me, n0)
+    near = np.unique(e)
+    rows, new = even_rows(x, e, near, n0), near >= n0
+    y = x[near].copy()
+    M, rhs = rows[:, np.nonzero(new)[0]], -(rows[:, np.nonzero(~new)[0]] @ y[~new])
+    N = (M.T @ M).tocsc()
+    y[new] = np.stack([spsolve(N, M.T @ rhs[:, k]) for k in range(3)], 1)
+    out = x.copy()
+    out[near] = y
+    return out
+
+
 def edge_gap(x, tip, h, line):
     """How far the head's own wing edge lies from the art's crease, in mm, point by point foot to top."""
     own = side_of(x, tip, h)[list(EDGE)]
@@ -177,6 +215,7 @@ def main(argv):
     if np.abs(x[idx[4]] - tip).max() > 1e-6:
         raise SystemExit('wingcut: the point numbers moved')
     was, before = x, edge_gap(x, tip, h, line)
+    x = fair(me, x, n0)
     x = x + pull(x[:, 0] - tip[0], side_of(x, tip, h)[list(EDGE)], side_of(x, tip, h), line, h) @ [
         [0, 1, 0],
         [0, 0, -1],
