@@ -42,7 +42,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -66,6 +65,7 @@ TUNERENDER = os.path.join(RIG, 'tunerender.py')
 FRONT_MARKS = 'front-marks.json'
 Q_MARKS, Q_SEG = '/marks.json', '/seg.npz'
 sys.path.insert(0, HERE)
+from tuneclock import CLOCK
 import quartercheck
 
 POINT_LIMIT = 0.04
@@ -1008,7 +1008,7 @@ def report_stuck(a, first, best):
 def counted(a, S, was, best, wide, t0):
     """A finished round counted (L1528): its seconds and the tune's spent kept for a later run, and whether it
     lifted a part under the bar. True when the tune is stuck."""
-    S.took[wide] = round(time.time() - t0)
+    S.took[wide] = round(CLOCK.now() - t0)
     S.spent = {'rounds': S.spent['rounds'] + 1, 'seconds': S.spent['seconds'] + S.took[wide]}
     keep_spent(a, S.spent)
     S.stuck = 0 if moved_under_bar(a, was, best) else S.stuck + 1
@@ -1052,7 +1052,7 @@ def tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x):
     wide_done = False
     S, first = SimpleNamespace(spent=spent_before(a), took={}, stuck=0), best
     for rnd in range(S.spent['rounds'], a.rounds):
-        t0, before, was = time.time(), best['value'], best
+        t0, before, was = CLOCK.start().now(), best['value'], best
         wide = not steer or explores(rnd, wide_done)
         if out_of_time(a, S.spent, S.took, wide):
             break
@@ -1061,7 +1061,7 @@ def tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x):
         if not moved and not wide and not was_wide:
             x, best, moved = step_round(a, x, best, step, dials, work, idx, art, pts)
         step = next_step(a, best, step, moved)
-        log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(time.time() - t0)})
+        log.append({'round': rnd, 'step': step, 'x': x, **best, 'seconds': round(CLOCK.now() - t0)})
         saved(a, log, x)
         flat = report_round(a, before, best, flat, rnd, step)
         wide_done = wide_done or spent_wide(steer and wide, best['value'] - before)

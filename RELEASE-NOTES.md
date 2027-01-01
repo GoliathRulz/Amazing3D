@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.61 (2027-01-01)
+
+- Rules from Character Rig Kit commit 0ea4728: 1340 rules.
+  - Make a person: the tune's two hour limit counts only the time it works. Time the computer holds it paused for
+    other work is left out (L1529).
+
 ## 1.17.60 (2027-01-01)
 
 - Rules from Character Rig Kit commit 1ccffb3: 1339 rules.
