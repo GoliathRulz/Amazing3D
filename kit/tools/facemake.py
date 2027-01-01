@@ -1220,7 +1220,7 @@ def pick_hair(P, w):
         if bon:
             rows.append((score_style(P, w, d, bon, st + BRAIDED), st + BRAIDED, bon, pack, credit))
     shown = bool(P.get('band') or art_band(P, w))
-    value, st, on, pack, credit = max(r for r in rows if shown or not r[1].endswith(BRAIDED))
+    value, st, on, pack, credit = max([r for r in rows if r[1].endswith(BRAIDED) == shown] or rows)
     others = [r for r in rows if r[1].endswith(BRAIDED) != st.endswith(BRAIDED)]
     shutil.rmtree(w('haired'), ignore_errors=True)
     shutil.copytree(on, w('haired'))

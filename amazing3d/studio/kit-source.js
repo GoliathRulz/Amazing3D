@@ -4,7 +4,7 @@
 // The commit the rules came from, when they were copied, and how many there are.
 export const KIT_SOURCE = {
   "repo": "Character Rig Kit",
-  "commit": "fc2c59d",
+  "commit": "be9e2b2",
   "copied": "2027-01-01",
-  "rules": 1347
+  "rules": 1348
 };
