@@ -24,6 +24,13 @@ SETTLE_GAIN = 0.005
 SETTLED_FILE = 'lids-settled.json'
 
 
+def eye_open(path):
+    """Each eye's opening (MediaPipe 159 to 145, then 386 to 374) over its own width (its corners)."""
+    Q = np.array(json.load(open(path))['pts'], dtype=float)[:, :2]
+    pairs = ((159, 145, 33, 133), (386, 374, 263, 362))
+    return [float(np.linalg.norm(Q[a] - Q[b]) / np.linalg.norm(Q[c] - Q[d])) for a, b, c, d in pairs]
+
+
 def lid_controls(pose, sides, wide):
     """Each eye's lid control in the pose: its blink, less its widening over wide."""
     return np.array([pose.get('eyeBlink' + s, 0) - pose.get('eyeWide' + s, 0) / wide for s in sides])

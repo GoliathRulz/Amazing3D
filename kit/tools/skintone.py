@@ -1,6 +1,6 @@
 """tools/skintone.py - brings a built person's skin to the art's colour, measured on the cheeks (L1325).
 
-    $BPY tools/skintone.py <painted.blend> <parts.json> <out_dir>
+    $BPY tools/skintone.py <painted.blend> <parts.json> <out_dir> [--neck <art> <art marks> <render> <render marks>]
 
 painted.blend is tools/facemake.py's painted body; parts.json is tools/frontcheck.py's answer on a front render of it,
 whose "skin_art" and "skin_model" are the cheeks' mean sRGB colours in the art and in the render. Both are read under
@@ -25,6 +25,10 @@ import sys
 
 import bpy
 import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from frontcheck import lab
 
 BESIDE = ('controls.json', 'face.json', 'joints.json')
 GAIN_LIMITS = (0.7, 1.4)
@@ -71,12 +75,54 @@ def lash_tone(P, skin_mat):
     return round(keep, 3)
 
 
-def tone_node(gain, n, out):
+NECK_DOWN, NECK_WIDE = (0.06, 0.115), 0.12
+NECK_LIKE, NECK_SURE = 22.0, 0.6
+NECK_SHARE = 0.23
+NECK_LIGHT = 0.1
+
+
+def neck_colour(pic, marks):
+    """The neck's middle colour (sRGB 0..1) in a picture, or None where it is not skin (a collar, hair, a beard)."""
+    a = np.asarray(Image.open(pic).convert('RGB')).astype(np.float32)
+    M = np.array(json.load(open(marks, encoding='utf-8'))['pts'], float)[:, :2]
+    down = M[152] - M[10]
+    h = float(np.linalg.norm(down))
+    mid = M[152] + down * np.mean(NECK_DOWN)
+    r = (int(NECK_WIDE * h), int((NECK_DOWN[1] - NECK_DOWN[0]) / 2 * h))
+    x, y = int(mid[0]), int(mid[1])
+    q = a[max(y - r[1], 0) : y + r[1], max(x - r[0], 0) : x + r[0]]
+    if q.shape[0] < r[1] or q.shape[1] < r[0]:
+        return None
+    c = np.concatenate([a[int(v) - 6 : int(v) + 6, int(u) - 6 : int(u) + 6].reshape(-1, 3) for u, v in M[[50, 280]]])
+    ab = lambda z: np.array([lab(p)[1:] for p in z.reshape(-1, 3)[::7]])
+    like = np.linalg.norm(ab(q) - np.median(ab(c), 0), axis=1) < NECK_LIKE
+    if like.mean() < NECK_SURE:
+        return None
+    return np.median(q.reshape(-1, 3)[::7][like], 0) / 255
+
+
+def neck_gain(gain, neck):
+    """The flat colour's own gain: the neck's hue met, its light held near the cheeks' gain; the cheeks' gain when a neck
+    cannot be read."""
+    art, model = (neck_colour(*neck[:2]), neck_colour(*neck[2:])) if neck else (None, None)
+    if art is None or model is None:
+        return gain
+    w = np.array([0.2126, 0.7152, 0.0722])
+    g = np.clip(linear(art) / np.maximum(linear(model), 1e-4), *GAIN_LIMITS)
+    light, own = float(gain @ w), float((linear(art) @ w) / max(linear(model) @ w, 1e-4))
+    g = g / own * np.clip(own, light * (1 - NECK_LIGHT), light * (1 + NECK_LIGHT))
+    g = gain * (g / gain) ** NECK_SHARE
+    seen = (art * 255).round(), (model * 255).round(), g.round(3)
+    print('skintone: neck art %s, render %s: the body toned by %s' % seen)
+    return g
+
+
+def tone_node(gain, n, out, flat=None):
     if n.type == 'MIX' and getattr(n, 'data_type', '') == 'RGBA':
         for i in n.inputs:
             if i.type == 'RGBA' and not i.is_linked:
                 v = list(i.default_value)
-                i.default_value = [*(np.array(v[:3]) * gain).tolist(), v[3]]
+                i.default_value = [*(np.array(v[:3]) * (gain if flat is None else flat)).tolist(), v[3]]
     if n.type == 'TEX_IMAGE' and n.image is not None and n.image.size[0] > 0:
         im = n.image
         px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
@@ -93,7 +139,7 @@ def tone_node(gain, n, out):
         n.image = new
 
 
-def tone_skin(P, blend, out):
+def tone_skin(P, blend, out, neck=None):
     gain = linear(np.array(P['skin_art']) / 255) / np.maximum(linear(np.array(P['skin_model']) / 255), 1e-4)
     if (gain < WRONG_LIMITS[0]).any() or (gain > WRONG_LIMITS[1]).any():
         print('skintone: gain %s is outside %s: a wrong measure, not a skin to tone' % (gain.round(3), WRONG_LIMITS))
@@ -108,8 +154,9 @@ def tone_skin(P, blend, out):
         print('skintone: no skin material with nodes in %s' % blend)
         return 2
     os.makedirs(out, exist_ok=True)
+    flat = neck_gain(gain, neck)
     for n in mat.node_tree.nodes:
-        tone_node(gain, n, out)
+        tone_node(gain, n, out, flat)
     lashes = lash_tone(P, mat)
     for f in BESIDE:
         src = os.path.join(os.path.dirname(blend), f)
@@ -135,7 +182,7 @@ def main(argv):
     if 'skin_art' not in P or 'skin_model' not in P:
         print('skintone: %s has no skin_art and skin_model (tools/frontcheck.py writes them)' % parts)
         return 2
-    return tone_skin(P, blend, out)
+    return tone_skin(P, blend, out, argv[argv.index('--neck') + 1 :][:4] if '--neck' in argv else None)
 
 
 if __name__ == '__main__':

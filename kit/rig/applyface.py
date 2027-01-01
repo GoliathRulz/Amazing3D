@@ -21,7 +21,7 @@ import bpy
 import numpy as np
 
 GLINT_FILE = '-glint.png'
-GLINT_GLOW = 1.0
+GLINT_GLOW = 0.4
 EYE_SHINE = 0.0
 SOCKET_SEED = (0.129, 0.590)
 SOCKET = (205, 165, 155)

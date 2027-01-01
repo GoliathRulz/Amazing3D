@@ -1,11 +1,11 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "e037c5c",
+    "commit": "2ca9572",
     "copied": "2027-01-01"
   },
   "rules": {
-    "kept": 1331,
+    "kept": 1336,
     "leftOut": 78,
     "checklistKept": 24
   },
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "366ed20720391848763390a9b98233438d1bbb21ec8c01ff7a2c21a5fc1af810",
+    "rules": "fb7ce3c22e9287ee3c0344a90084bb722c046e7becb89a7de056e774229a8229",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "b3e4f7760e4d31c3813c996d7da66283dcb46d8597753810597784dff670a21f",
@@ -93,7 +93,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "aedc04a9df5c369e6a9b3b14f87dd33b3b3764ccf9a089a227475897658f7d45",
+    "rules.json": "f49a90445962009130c79153c445c5aefa5ddc108e61ee9da3d063c7e5c86cfc",
     "artaudit.mjs": "2db86bf1a39711609483d679364de9815fa3bb62c5a5924e9e539dbccdb9e959",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -171,7 +171,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "cd9ea744e03f0c65ad59118c7175a4c0a139b65eb13a4b90c4c7a937316d1883",
     "studio/help-pack.js": "f237d27f743d1f9960e2608df5b4210857ec7e2323e55f86ed62272c89b3d43b",
-    "studio/rules.js": "ab88d93027e7a073bea6c3a9a4a14bd62b940590731d516cb3a64e282e209d08",
-    "studio/kit-source.js": "efeae65f06b8cc8486c218b0c3f85c6097a6dd115b4304446f0e9c23cfd41541"
+    "studio/rules.js": "4422729202bab0d91d75b4525f5b8d0e9e4a3ce1b2fa89abe1ea94e35c07c29e",
+    "studio/kit-source.js": "5b36af8f437ad36298876ae648e086f84ca45fab416364d2990071003680f59f"
   }
 }

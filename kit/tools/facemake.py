@@ -62,6 +62,7 @@ import facebrow
 import facesettle
 import facewing
 import irispaint
+import lashfit
 from facetune import SIDE_PARTS, near_scale
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -654,13 +655,6 @@ def shape_worst(parts):
     return min(v for k, v in gate_scores(parts).items() if k not in SET_LATER)
 
 
-def eye_open(path):
-    """Each eye's opening (MediaPipe 159 to 145, then 386 to 374) over its own width (its corners)."""
-    Q = np.array(json.load(open(path))['pts'], dtype=float)[:, :2]
-    pairs = ((159, 145, 33, 133), (386, 374, 263, 362))
-    return [float(np.linalg.norm(Q[a] - Q[b]) / np.linalg.norm(Q[c] - Q[d])) for a, b, c, d in pairs]
-
-
 def lid_pose(pose, c):
     """The pose with each eye's lid control set: above 0 it is that side's blink, below 0 that side's widening (times
     LID_WIDE, the widening moving the lid about a third as far)."""
@@ -676,7 +670,7 @@ def lid_render(P, w, pose, c, n):
     with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:
         json.dump(lid_pose(pose, c), fo)
     front_check(P, w, blend_of(w), w('lids-%s' % n))
-    return np.array(eye_open(w('lids-%s/%s' % (n, RENDER_MARKS))))
+    return np.array(facesettle.eye_open(w('lids-%s/%s' % (n, RENDER_MARKS))))
 
 
 def lid_gains(J, last, c, got):
@@ -696,7 +690,7 @@ def fit_lids(P, w, aim=None):
     gains corrected by each pass. The best pass's pose is kept in pose.json; work_dir/lids.json holds every pass. aim,
     when given, is the opening fitted to in place of the art's (tools/facesettle.py aims past a miss, L1510)."""
     pose = json.load(open(w(POSE_FILE)))
-    want = np.array(eye_open(w(ART_MARKS)) if aim is None else aim)
+    want = np.array(facesettle.eye_open(w(ART_MARKS)) if aim is None else aim)
     J, log, last, c = np.array(LID_GAIN, dtype=float), [], None, facesettle.lid_controls(pose, LID_SIDES, LID_WIDE)
     for n in range(LID_PASSES + 1):
         got = lid_render(P, w, pose, c, n)
@@ -796,7 +790,9 @@ def step_tone(P, w):
     for n in range(TONE_PASSES):
         front_check(P, w, blend_of(w), w('tone-%d' % n))
         tmp = w('toned-new')
-        must([P['bpy'], tool('skintone.py'), blend_of(w), w('tone-%d/check/parts.json' % n), tmp], 'skin tone')
+        seen = [w('tone-%d/%s' % (n, f)) for f in ('0/' + FRONT_FILE, RENDER_MARKS)]
+        neck = ['--neck', P['front']['art'], w(ART_MARKS), *seen]
+        must([P['bpy'], tool('skintone.py'), blend_of(w), w('tone-%d/check/parts.json' % n), tmp, *neck], 'skin tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
     for n in range(EYE_TONE_PASSES):
@@ -807,8 +803,10 @@ def step_tone(P, w):
         must(cmd, 'eye tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
+    if json.load(open(w(FITTED_SPEC))).get('lashes'):
+        lashfit.step(SimpleNamespace(P=P, w=w, must=must, check=front_check, blend=blend_of(w)))
     if os.path.exists(w(BEST_FILE)):
-        R = SimpleNamespace(w=w, art=lambda: eye_open(w(ART_MARKS)), fit=lambda aim: fit_lids(P, w, aim))
+        R = SimpleNamespace(w=w, art=lambda: facesettle.eye_open(w(ART_MARKS)), fit=lambda aim: fit_lids(P, w, aim))
         R.clear, R.pose_file, R.lids = lambda: clear_lids(P, w), w(POSE_FILE), (LID_SIDES, LID_WIDE, LID_SLACK)
         R.render = lambda pose, c, tag: lid_render(P, w, pose, c, tag)
         facesettle.step(R)

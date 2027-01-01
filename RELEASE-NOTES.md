@@ -2,6 +2,18 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.57 (2027-01-01)
+
+- Rules from Character Rig Kit commit 2ca9572: 1336 rules.
+  - Make a person: a side eye is read by its white and iris; lashes and lid shadow no longer count, where they had
+    doubled an eye's height (L1521). Side eye scores before and after do not compare.
+  - Make a person: a soft highlight at three quarters is read as one (L1522).
+  - Make a person: the eye highlight is as bright and as small as the art's (L1523).
+  - Make a person: brows are read along the brow only, the tail is aimed for the profile, and a brow is drawn as thick
+    and as dark as the art's (L1524).
+  - Make a person: the neck and scalp are toned toward the art's neck, and the lashes are made as full and as dark as
+    the art's (L1525).
+
 ## 1.17.56 (2027-01-01)
 
 - Rules from Character Rig Kit commit e037c5c: 1331 rules. 1.17.55 below was never tagged on its own; its changes
