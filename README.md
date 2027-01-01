@@ -27,7 +27,7 @@ anyone else. Go to the game to see the results and try it out for yourself:
 | Rules pack | 1.17.56 (1331 rules): the rules, art audit, studio, help and self-run loop in `amazing3d/`. |
 | 3D engine | three.js 0.186.1, as amazing3d.js |
 | Sound and effects | Howler.js 2.2.4, ZzFX 1.4.0, three.quarks 0.18.0 |
-| Help chat | Avalon 1.0.3 (no network, no key) |
+| Help chat | Avalon 1.0.4 (no network, no key) |
 | Your models | Models (top right) adds your own model to the library: its Original, PC and Phone versions as .glb files, each checked before it is kept. The studio's Bin puts a model aside and restores it for 30 days. The desktop app opens its project folder for you. |
 | Updates | The Update button at the top shows each newer app or rules pack, what it changes, and installs it only when you press Install now. Every update must be signed: the app with the Amazing3D app key, the rules with the rules key. A rules pack can be rolled back to the one before it; the web edition can also roll the app back. |
 | Security | A weekly scan, or Scan now, checks every open-source part against OSV.dev, and the web edition also checks its server's Node.js against nodejs.org. The Security button shows the result and the date. A known vulnerability makes the update that fixes it Required. To report a weakness: [SECURITY.md](./.github/SECURITY.md). |
