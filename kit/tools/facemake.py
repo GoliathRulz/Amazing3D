@@ -62,9 +62,10 @@ import facebrow
 import facesettle
 import facewidth
 import facewing
+import hairside
 import irispaint
 import lashfit
-from facetune import SIDE_PARTS, near_scale
+from facetune import SIDE_PARTS
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fitlevel import bar as level_bar, rounds as level_rounds
@@ -1035,58 +1036,9 @@ def hair_styles(S):
     return found
 
 
-SIDE_HAIR_GRID = ((-1.0, 3.5), (-2.0, 4.0), 96)
-
-
-def hair_frame(mask, eye, nose, chin):
-    """A hair mask's pixels as (back, down) from the eye corner, in eye corner to chin heights (L1448)."""
-    h = max(1.0, chin[1] - eye[1])
-    back = 1.0 if eye[0] > nose[0] else -1.0
-    ys, xs = np.nonzero(mask)
-    return back * (xs - eye[0]) / h, (ys - eye[1]) / h
-
-
-def hair_grid(u, v):
-    """The hair's points on SIDE_HAIR_GRID, as a filled mask."""
-    (u0, u1), (v0, v1), n = SIDE_HAIR_GRID
-    g = np.zeros((int(n * (v1 - v0) / (u1 - u0)), n), bool)
-    i = ((v - v0) / (v1 - v0) * g.shape[0]).astype(int)
-    j = ((u - u0) / (u1 - u0) * n).astype(int)
-    ok = (i >= 0) & (i < g.shape[0]) & (j >= 0) & (j < n)
-    g[i[ok], j[ok]] = True
-    return g
-
-
 def hair_side_shape(P, w, blend, out):
-    """How alike the hair's outline is from the side, art and render (L1448): both hair masks laid on one grid by
-    their own eye corner, nose tip and chin, and their overlap over their union; 0 when either has no hair. The front
-    alone picked short spikes over a long tail down the back."""
-    env = dict(os.environ, POSE=w(POSE_FILE), HAIR='1', SAMPLES=str(PICK_VIEW[1]))
-    tag, yaw = ('left', '270') if P['side']['facing'] == 'right' else ('side', '90')
-    cmd = [P['bpy'], os.path.join(KIT, 'rig', TUNE_RENDERER), '--', blend, out, PICK_VIEW[0], tag, yaw]
-    p = subprocess.run(cmd + [w(BEST_SET)], capture_output=True, text=True, env=env, check=False)
-    own = os.path.join(out, '0', tag + '-hair.png')
-    if p.returncode or not os.path.exists(own):
-        return 0.0
-    rh = np.asarray(Image.open(own).convert('RGBA').getchannel('A')) > 127
-    cam = json.load(open(os.path.join(out, '0', 'cam.json')))
-    V, idx = np.load(os.path.join(out, '0', 'body_rest.npy')), json.load(open(w(FIT_FILE)))['idx']
-    c, px = np.array(cam['centre']), cam['res'] / cam['ortho']
-    r = np.radians(cam['views'][tag]['yaw'])
-    xa = np.array([np.cos(r), np.sin(r), 0.0])
-    H, W = rh.shape
-    near = near_scale(cam, r)
-    rp = {
-        k: ((V[idx[k]] - c) @ xa * px * near(V[idx[k]]) + W / 2, (c[2] - V[idx[k]][2]) * px * near(V[idx[k]]) + H / 2)
-        for k in (33, 4, 152)
-    }
-    ap = json.load(open(w(SIDE_MARKS)))['pts']
-    ah = np.asarray(Image.open(w(SIDE_HAIR))) > 127
-    if not rh.any() or not ah.any():
-        return 0.0
-    ga = hair_grid(*hair_frame(ah, ap['33'], ap['4'], ap['152']))
-    gr = hair_grid(*hair_frame(rh, rp[33], rp[4], rp[152]))
-    return round(float((ga & gr).sum() / max(1, (ga | gr).sum())), 3)
+    """How alike the hair's outline is from the side, art and render (tools/hairside.py shape, L1448)."""
+    return hairside.shape(sys.modules[__name__], P, w, blend, out)
 
 
 BRAID_FROM, BRAIDED = ('ponytail01',), ' braided'
@@ -1234,14 +1186,16 @@ def pick_hair(P, w):
     with open(w(FITTED_SPEC), 'w', encoding='utf-8') as fo:
         json.dump(S, fo, indent=1)
     print('facemake: hair style %s picked (%.3f)' % (st, value))
+    return st + (BRAIDED if braid else '')
 
 
 def step_hair(P, w):
-    """The hair most like the art's: its style picked by score (pick_hair, L1423), then brought to the art's colour
+    """The hair most like the art's: its style picked by score (pick_hair, L1423), raised where the art's top stands
+    higher from the side (tools/hairside.py step, L1538), then brought to the art's colour
     (L1416): measured with it on, from the front (hair_check) and the side (hair_side, L1417), and toned
     (rig/hairtone.py) by the gain both views allow."""
     shutil.rmtree(w('haired'), ignore_errors=True)
-    pick_hair(P, w)
+    hairside.step(sys.modules[__name__], P, w, pick_hair(P, w))
     for n in range(HAIR_PASSES):
         src = blend_of(w)
         hair_check(P, w, src, w('hair-%d' % n))
