@@ -347,12 +347,22 @@ def side_eye(im, pts, facing):
     if not n:
         return None
     groups = [g for g in range(1, n + 1) if (seen & (near == g)).sum() >= EYE_MIN_PATCH] or [1]
+    groups = inner(groups, near, seen) or groups
     pick = max(groups, key=lambda g: float((L[seen & (near == g)] ** 2).sum()))
     ys, xs = np.nonzero(seen & (near == pick))
     top, foot = ys.min(), ys.max()
     front, rear = (xs.min(), xs.max()) if facing == 'left' else (xs.max(), xs.min())
     front = iris_front(w, L, inside, skin_rg, top, foot, front, facing, (R, G, B))
     return top + y0, foot + y0, front + x0, rear + x0
+
+
+def inner(groups, near, seen):
+    """The patches that touch no edge of the eye's window (L1533): on a toned head two patches of pale skin behind the
+    eye passed the hue and light tests and, larger and brighter, outweighed the eye; both ran into the window's edge,
+    and the eye's own patch never did, on the art, the gazed head or the toned head."""
+    rim = np.ones(seen.shape, bool)
+    rim[1:-1, 1:-1] = False
+    return [g for g in groups if not (rim & seen & (near == g)).any()]
 
 
 def iris_front(w, L, inside, skin_rg, top, foot, front, facing, rgb):
