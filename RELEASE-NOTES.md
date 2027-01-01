@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.72 (2027-01-01)
+
+- Rules from Character Rig Kit commit 0d0d2bb: 1353 rules.
+  - Make a person: the pupil's size is fitted by its measured slope, and a hair lift that opens gaps between the
+    strips is refused (L1541).
+  - Check a four-legged model: the leg check no longer fills open rows out to the edge (L1357).
+
 ## 1.17.71 (2027-01-01)
 
 - Rules from Character Rig Kit commit 1f7b6b0: 1351 rules.

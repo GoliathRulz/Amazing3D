@@ -42,6 +42,7 @@ PUPIL_CORE, PUPIL_DARK = 0.75, 0.45
 PUPIL_SHARE = (0.15, 0.45)
 PUPIL_RENDER = 1.12
 PUPIL_FIT = (0.9, 1.6)
+PUPIL_STEEP = 1.73
 PUPIL_EDGE = 2.0
 
 
@@ -123,12 +124,13 @@ def pupil_share(art, A, render=PUPIL_RENDER):
 
 def fitted_render(check, now=PUPIL_RENDER):
     """The person's own pupil render (L1519) from a front eye check (tools/eyecheck.py's json): now times the model's
-    pupils over the art's, within PUPIL_FIT; None when no pupil was read."""
+    pupils over the art's to the power 1 / PUPIL_STEEP (L1541), within PUPIL_FIT; None when no pupil was read."""
     both = [(e['art']['pupil'], e['model']['pupil']) for e in json.load(open(check))['eyes'].values()]
     both = [(a, m) for a, m in both if a and m]
     if not both:
         return None
-    return float(np.clip(now * sum(m for _, m in both) / sum(a for a, _ in both), *PUPIL_FIT))
+    ratio = sum(m for _, m in both) / sum(a for a, _ in both)
+    return float(np.clip(now * ratio ** (1 / PUPIL_STEEP), *PUPIL_FIT))
 
 
 def glint_map(shine):

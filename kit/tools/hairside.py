@@ -115,6 +115,14 @@ def copy_beside(src, dst):
             shutil.copy(os.path.join(src, f), dst)
 
 
+def grey_of(d, style):
+    """The grey patches part (tools/hairlike.py) of a style's front hair check in d (facemake score_style's folder);
+    1 when it was not read."""
+    tag = 'check-braided' if style.endswith(' braided') else 'check'
+    path = os.path.join(d, tag, 'check', 'hair.json')
+    return json.load(open(path))['parts'].get('grey patches', 1.0) if os.path.exists(path) else 1.0
+
+
 def step(fm, P, w, style):
     """The picked hair raised to the art's top from the side (L1538), kept only when it scores higher. Returns the
     score before and after (the same when nothing was raised) and whether the raised copy was kept."""
@@ -131,11 +139,15 @@ def step(fm, P, w, style):
     fm.must(cmd + [os.path.join(w(LIFTED), HEAD), w(fm.FIT_FILE), plan], 'hair lift')
     was = fm.score_style(P, w, w('hair-lift-was'), head, style)
     now = fm.score_style(P, w, w('hair-lift-now'), w(LIFTED), style)
-    kept = now > was
+    grey = [grey_of(w('hair-lift-%s' % k), style) for k in ('was', 'now')]
+    kept = now > was and grey[1] >= grey[0]
     if kept:
         shutil.rmtree(head)
         os.rename(w(LIFTED), head)
     else:
         shutil.rmtree(w(LIFTED), ignore_errors=True)
-    print('facemake: hair raised up to %.3f: %.3f to %.3f, kept %s' % (most, was, now, kept))
+    print(
+        'facemake: hair raised up to %.3f: %.3f to %.3f, grey patches %.3f to %.3f, kept %s'
+        % (most, was, now, *grey, kept)
+    )
     return was, now, kept

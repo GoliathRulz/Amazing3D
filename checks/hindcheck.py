@@ -169,6 +169,14 @@ def pieces(T, count):
             lab = lab[lab]
 
 
+def closed_rows(wind):
+    """Fill each row of a level cut between its crossings; a row left open, where the tail's skin is out, ends at its last one."""
+    solid = np.cumsum(wind, axis=1)
+    for r in np.nonzero(solid[:, -1])[0]:
+        solid[r, np.nonzero(wind[r])[0][-1] :] = 0
+    return solid
+
+
 def cut(P, T, y, box, cell):
     """Return the solid inside of the model at height y as a grid over box (x0, x1, z0, z1): overlapping shells count once."""
     x0, x1, z0, z1 = box
@@ -193,7 +201,7 @@ def cut(P, T, y, box, cell):
         x = p[0] + (zc - p[2]) / (q[2] - p[2]) * (q[0] - p[0])
         col = np.clip(np.ceil((x - x0) / cell - 0.5), 0, nx).astype(int)
         np.add.at(wind, (rows, col), 1 if q[2] > p[2] else -1)
-    return np.cumsum(wind, axis=1)[:, :nx] != 0
+    return closed_rows(wind)[:, :nx] != 0
 
 
 def blob_at(grid, row, col):
@@ -487,12 +495,27 @@ def test_animal(bad, broken, d, name):
             bad.append('naming the body as worn passed')
 
 
+def test_open_cut(bad):
+    """A block's level cut is filled when whole; with one side missing behind, nothing past its last crossing is filled."""
+    ring = [(-1, 1), (-1, -1), (1, -1), (1, 0), (1, 1)]
+    P = np.array([(x, y, z) for y in (-1.0, 1.0) for x, z in ring], float)
+    sides = [[(a, b, b + 5), (a, b + 5, a + 5)] for a, b in ((0, 1), (1, 2), (2, 3), (3, 4), (4, 0))]
+    box, cell = (-2, 4, -2, 2), 0.25
+    whole = cut(P, np.array(sum(sides, [])), 0.0, box, cell)
+    torn = cut(P, np.array(sum(sides[:3] + sides[4:], [])), 0.0, box, cell)
+    if whole.sum() != 64:
+        bad.append('a whole block is not filled as a block')
+    if torn[:, 12:].any() or torn.sum() != 32:
+        bad.append('an open row is filled past its last crossing')
+
+
 def self_test():
     """Prove the check on two block animals: one skin passes, loose pinched hind legs fail on attachment and on form."""
     import tempfile
 
     d = tempfile.mkdtemp()
     bad = []
+    test_open_cut(bad)
     for name, broken in (('sound', False), ('broken', True)):
         test_animal(bad, broken, d, name)
     print('hindcheck self-test: ' + ('; '.join(bad) or 'pass'))
