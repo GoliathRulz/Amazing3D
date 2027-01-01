@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.73 (2027-01-01)
+
+- Rules from Character Rig Kit commit 79edd22: 1354 rules.
+  - Make a person: a saved face stops, naming the picture, when an art picture it was started on has changed (L1542).
+
 ## 1.17.72 (2027-01-01)
 
 - Rules from Character Rig Kit commit 0d0d2bb: 1353 rules.

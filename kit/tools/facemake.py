@@ -97,6 +97,7 @@ SIDE_HAIR = 'side-hair.png'
 SIDE_MARKS = 'side-marks.json'
 SIDE_FILE = 'side.png'
 FITTED_SPEC = 'spec-t.json'
+ART_HELD = 'art-held.json'
 BEST_FILE = 'tune/best.json'
 TUNE_LAID = 'tune/laid.json'
 CAMERA_FILE = 'camera.json'
@@ -1328,6 +1329,22 @@ def run_steps(P, argv, done, rep, rounds, start, w):
         rep['steps'][s] = 'done'
 
 
+def held_art(P, w):
+    """Every art picture the person file names, checked against the SHA-256 it had when this work folder was started
+    (ART_HELD, L1542): the app names the turned and other-side pictures the same for everyone, so a later person's
+    run replaced them under a saved face, which was then scored against her art with no warning."""
+    pics = [P['front']['art']] + [v['art'] for v in P.get('quarters', []) + P.get('sides', [])]
+    now = {p: hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in pics if os.path.exists(p)}
+    if not os.path.exists(w(ART_HELD)):
+        with open(w(ART_HELD), 'w', encoding='utf-8') as fo:
+            json.dump(now, fo, indent=1)
+        return
+    was = json.load(open(w(ART_HELD)))
+    moved = [p for p in was if now.get(p) != was[p]]
+    if moved:
+        raise Stop('the art changed since this face was started: %s (start a new work folder)' % ', '.join(moved))
+
+
 def main(argv):
     """Reads the person and runs the steps from --from (or the first one with no answer) to the gate."""
     pos = [
@@ -1372,6 +1389,7 @@ def main(argv):
     }
     code = 0
     try:
+        held_art(P, w)
         run_steps(P, argv, done, rep, rounds, start, w)
         code = check_bar(P, code, rep)
     except Stop as e:
