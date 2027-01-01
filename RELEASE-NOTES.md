@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.59 (2027-01-01)
+
+- Rules from Character Rig Kit commit 3eb809a, with its moves file 1.66.0 (it stood at 1.63.1) in the studio's
+  `moves.js`: the player can turn a person's eyes to look, follow a point and wink, the lids follow the eyes, and each
+  pupil rests on its own aim (L1504, L1508, L1509).
+
 ## 1.17.58 (2027-01-01)
 
 - Rules from Character Rig Kit commit 3eb809a: 1338 rules.

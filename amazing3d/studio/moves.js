@@ -14,7 +14,7 @@
 // checks read the same rigs.
 // Works with: three.js (handed in, never imported), rig/viewer.html and Amazing3D (the pages that load it),
 // rig/kit-rules.js (the lessons its numbers come from), tools/viewer-qc.mjs and tools/check.mjs (which hold it).
-export const VERSION = '1.63.1';
+export const VERSION = '1.66.0';
 // a built eye or pupil by its name: shape_eye1, shape_pupil2, shape_eye1.L
 const EYE_RE = /(^|_)(eye|pupil)(\d+)(\.[LR])?$/i;
 // a joint an eye turns on: eyeball.L, eye.R, eye_L2
@@ -9554,7 +9554,7 @@ export function createKit(THREE, env = {}) {
       if (!jt.s0) jt.s0 = jt.b.scale.clone();
       jt.b.scale.copy(jt.s0);
       if (!rig.lids.some((L) => !FACE_LID.test(L.b.name)) && !rig.blinkMorph.length)
-        jt.b.scale.y = jt.s0.y * (1 - 0.92 * shut);
+        jt.b.scale.y = jt.s0.y * (1 - 0.92 * Math.max(shut, winkOf(rig, jt.side)));
     }
   }
   // turns each eye of a pair as it looks about
@@ -9598,12 +9598,154 @@ export function createKit(THREE, env = {}) {
       lidTurn(
         L,
         L.ax || side,
-        (/low|bot|under/i.test(L.b.name) ? -(sh_ ?? LID_SHUT[1]) : (sh_ ?? LID_SHUT[0])) * (near.shut || 0),
+        (/low|bot|under/i.test(L.b.name) ? -(sh_ ?? LID_SHUT[1]) : (sh_ ?? LID_SHUT[0])) *
+          Math.max(near.shut || 0, winkOf(rig, sideInName(L.b.name))),
       );
     }
     for (const bm of rig.blinkMorph) {
       const pr = P.find((p) => !bm.side || p.at.some((a) => (a.x > 0 ? 'L' : 'R') === bm.side)) || P[0];
-      bm.o.morphTargetInfluences[bm.i] = pr.shut || 0;
+      bm.o.morphTargetInfluences[bm.i] = Math.max(bm.w0, pr.shut || 0, winkOf(rig, bm.side)); // never under its rest
+    }
+  }
+  // LIDS THAT FOLLOW THE EYES (L1508): a built head carries skin keys lidFollow + Up, Down, Out or In + Left or
+  // Right (rig/eyelook.py --fix): Up and Down turn the lids with the eye, all four are cleared of the turned eye. Each
+  // frame every eye's turn from its rest, in the head's frame, puts its side's keys on: Up or Down at the pitch over
+  // FOLLOW_TURN[1], Out or In at the yaw over FOLLOW_TURN[0], the same steps the checker counts the looks in
+  const FOLLOW_TURN = [25, 15];
+  const FOLLOW_NAME = /^lidFollow(Up|Down|Out|In)(Left|Right)$/;
+  // the lid follow keys of a model, each with its mesh, its way and its side
+  function followMorphs(root) {
+    const out = [];
+    root.traverse((o) => {
+      if (!o.isMesh || !o.morphTargetDictionary) return;
+      for (const [k, i] of Object.entries(o.morphTargetDictionary)) {
+        const m = FOLLOW_NAME.exec(k);
+        if (m) out.push({ o, i, way: m[1], side: m[2] === 'Left' ? 'L' : 'R' });
+      }
+    });
+    return out;
+  }
+  // an eye's look now, [yaw, pitch] in degrees in the head's frame: its turn from rest (in its parent) seen from the
+  // head, whose rest turn h0 the parent holds
+  function lookNow(jt) {
+    const q = jt.h0
+      .clone()
+      .multiply(jt.b.quaternion.clone().multiply(jt.q0.clone().invert()))
+      .multiply(jt.h0.clone().invert());
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q),
+      deg = 180 / Math.PI;
+    return [Math.atan2(f.x, f.z) * deg, Math.atan2(f.y, Math.hypot(f.x, f.z)) * deg];
+  }
+  // one eye's follow keys for its look now, into want by side and way (the +x eye's Out is toward +x, the other's In)
+  function followOf(jt, want) {
+    if (!jt.h0 || !jt.side) return;
+    const [yaw, pit] = lookNow(jt),
+      ways = jt.side === 'L' ? ['Out', 'In'] : ['In', 'Out']; // toward +x, then away from it
+    want[jt.side + (pit > 0 ? 'Up' : 'Down')] = Math.abs(pit) / FOLLOW_TURN[1];
+    want[jt.side + ways[yaw > 0 ? 0 : 1]] = Math.abs(yaw) / FOLLOW_TURN[0];
+  }
+  // each eye's lids put on with its look, every other follow key off
+  function lidFollow(rig, P) {
+    if (!rig.followMorph || !rig.followMorph.length) return;
+    const want = {};
+    for (const pr of P) for (const jt of pr.eyes) followOf(jt, want);
+    for (const fm of rig.followMorph) fm.o.morphTargetInfluences[fm.i] = want[fm.side + fm.way] || 0;
+  }
+  // EYES ON COMMAND (L1504): a game asks the eyes to look, wink or follow a target, and the head stays where it is.
+  // eyesLook(root, yaw, pitch): degrees from the head's own forward, yaw toward the character's left, pitch up; held
+  // at LOOK_MOST, so the eye stays inside its lids (rig/eyelook.py checks a built head to 25 across and 15 up or
+  // down); eyesLook(root, null) lets the eyes dart about again. eyesTrack(root, target): both eyes follow a world
+  // point (a Vector3) or an object, each turned from its own place so the pair converges on it; null lets them dart.
+  // eyesWink(root, side, amount): 'L' or 'R' shuts that eye alone (amount 0 to 1, 1 if left out); '' opens it again.
+  // The blinks go on through a look; a hurt or knocked out face keeps its own eyes
+  const LOOK_MOST = [30, 20];
+  // the command a root's eyes are under, made on first use
+  function eyeCmd(root) {
+    const u = root.userData;
+    u.eyeCmd = u.eyeCmd || { look: null, track: null, wink: null };
+    return u.eyeCmd;
+  }
+  // a look held inside LOOK_MOST
+  function heldLook(yaw, pitch) {
+    const c = (v, m) => Math.max(-m, Math.min(m, v || 0));
+    return [c(yaw, LOOK_MOST[0]), c(pitch, LOOK_MOST[1])];
+  }
+  // asks the eyes to look that far from the head's forward, or lets them dart again with null
+  function eyesLook(root, yaw, pitch = 0) {
+    const c = eyeCmd(root);
+    c.look = yaw == null ? null : heldLook(yaw, pitch);
+    c.track = null;
+  }
+  // asks both eyes to follow a world point or object, or lets them dart again with null
+  function eyesTrack(root, target) {
+    const c = eyeCmd(root);
+    c.track = target || null;
+    if (target) c.look = null;
+  }
+  // shuts one eye alone ('L' or 'R', amount 0 to 1), or opens it again with ''
+  function eyesWink(root, side, amount = 1) {
+    const s = String(side || '')
+      .toUpperCase()
+      .charAt(0);
+    eyeCmd(root).wink = s === 'L' || s === 'R' ? { side: s, amount: Math.max(0, Math.min(1, amount)) } : null;
+  }
+  // how far a wink shuts the eye on a side ('L' or 'R'): 0 for the other side or with no wink
+  function winkOf(rig, side) {
+    const w = rig.cmd && rig.cmd.wink;
+    return w && side && w.side === side ? w.amount : 0;
+  }
+  // the head's frame in the world now: the head's turn now, less its rest turn in the root (so a look is the head's,
+  // and a turned or nodding head carries the eyes with it; the character faces +z in its root)
+  function headFrame(jt) {
+    return jt.b.parent.getWorldQuaternion(new THREE.Quaternion()).multiply(jt.h0.clone().invert());
+  }
+  // turns an eye about one of the head's own axes (x across, y up), on top of what it has: the axis is fixed in the
+  // head, so in the bone's parent it is the head's rest turn undone
+  function headTurn(jt, axis, deg) {
+    if (!deg) return;
+    const a = axis.clone().applyQuaternion(jt.h0.clone().invert()).normalize();
+    jt.b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(a, (deg * Math.PI) / 180));
+  }
+  // one eye's look at a world point: [yaw, pitch] in the head's frame, held inside LOOK_MOST
+  function aimAt(jt, target, F) {
+    const to = target.isVector3 ? target : target.getWorldPosition(new THREE.Vector3());
+    const d = to.clone().sub(jt.b.getWorldPosition(new THREE.Vector3())).applyQuaternion(F.clone().invert());
+    const deg = 180 / Math.PI;
+    return heldLook(Math.atan2(d.x, d.z) * deg, Math.atan2(d.y, Math.hypot(d.x, d.z)) * deg);
+  }
+  // where an eye's painted pupil points at rest, [yaw, pitch] from the head's forward (L1509): the build puts it on
+  // the eye bone (rig/pupilaim.py, the GLB's extras); an eye without it looks along its bone
+  function restGaze(jt) {
+    const g = jt.b.userData.gaze;
+    return Array.isArray(g) && g.length === 2 ? g : [0, 0];
+  }
+  // turns an eye so its pupil, not its bone, points [yaw, pitch] in the head's frame: the rest yaw undone, the pitch
+  // from the rest pitch, then the yaw, each about the head's own axes
+  function aimPupil(jt, yaw, pit) {
+    const [y0, p0] = restGaze(jt);
+    headTurn(jt, new THREE.Vector3(0, 1, 0), -y0);
+    headTurn(jt, new THREE.Vector3(1, 0, 0), p0 - pit);
+    headTurn(jt, new THREE.Vector3(0, 1, 0), yaw);
+  }
+  // a pair's pupils brought to one rest look, the middle of theirs (L1509: a head's two painted pupils pointed 14
+  // degrees apart, so standing idle it looked two ways); the darts start from there
+  function pairRest(pr) {
+    const G = pr.eyes.filter((jt) => jt.h0 && jt.b.userData.gaze).map(restGaze);
+    if (G.length < 2) return;
+    const mid = [0, 1].map((i) => G.reduce((a, g) => a + g[i], 0) / G.length);
+    for (const jt of pr.eyes) aimPupil(jt, ...mid);
+  }
+  // a pair turned as asked: pitch first, then yaw, each about the head's own axes, so the eye's forward reads back
+  // as exactly the yaw and pitch asked for
+  function lookAsked(rig, pr, t) {
+    pr.shut = blinkAt(pr.seed, t);
+    for (const jt of pr.eyes) {
+      const [yaw, pit] = rig.cmd.track ? aimAt(jt, rig.cmd.track, headFrame(jt)) : rig.cmd.look;
+      aimPupil(jt, yaw, pit);
+      if (!jt.s0) jt.s0 = jt.b.scale.clone();
+      jt.b.scale.copy(jt.s0);
+      if (!rig.lids.some((L) => !FACE_LID.test(L.b.name)) && !rig.blinkMorph.length)
+        jt.b.scale.y = jt.s0.y * (1 - 0.92 * Math.max(pr.shut, winkOf(rig, jt.side)));
     }
   }
   // looks and blinks for every eye pair in a moment of a move
@@ -9615,12 +9757,18 @@ export function createKit(THREE, env = {}) {
       many = P.length > 1;
     const look = name === 'attack' ? 0.35 : 1; // a striking creature stares at its mark
     for (const pr of P) {
+      if (rig.cmd && (rig.cmd.look || rig.cmd.track) && !hurt && !ko) {
+        lookAsked(rig, pr, t);
+        continue;
+      }
+      pairRest(pr);
       const sd = pr.seed,
         k = Math.floor((t + EYE_HS(sd) * 1.1) / 1.1),
         e = cez((((t + EYE_HS(sd) * 1.1) / 1.1) % 1) / 0.12);
       lookAndTurn({ rig, name, f, t, side, P, hurt, ko, many, look, pr, sd, k, e });
     } // a face rig's lids (L621) close over a ball that still shuts
     blinkLids(rig, side, P);
+    lidFollow(rig, P);
   }
   // whether a bone is an eye by its name: eyeball*, or eye with nothing after it but a side or a number (never eyelid)
   function isEyeBone(name) {
@@ -9639,6 +9787,8 @@ export function createKit(THREE, env = {}) {
   }
   // the side a name says it is on: L, R or neither
   function sideInName(k) {
+    if (/[a-z]Left$/.test(k)) return 'L'; // a face tracking name: eyeBlinkLeft (L1504)
+    if (/[a-z]Right$/.test(k)) return 'R';
     if (/(^|[_.\s-])(l|left)([_.\s-]|$)/i.test(k)) return 'L';
     return /(^|[_.\s-])(r|right)([_.\s-]|$)/i.test(k) ? 'R' : '';
   }
@@ -9648,7 +9798,9 @@ export function createKit(THREE, env = {}) {
     root.traverse((o) => {
       if (!o.isMesh || !o.morphTargetDictionary) return;
       for (const [k, i] of Object.entries(o.morphTargetDictionary))
-        if (/blink|eye_?clos|eyes?_?shut/i.test(k)) out.push({ o, i, side: sideInName(k) });
+        // w0: the lid's own rest (L1509: written 0 between blinks, a lid resting .15 shut opened wider than the art's)
+        if (/blink|eye_?clos|eyes?_?shut/i.test(k))
+          out.push({ o, i, side: sideInName(k), w0: (o.morphTargetInfluences || [])[i] || 0 });
     });
     return out;
   }
@@ -9674,12 +9826,22 @@ export function createKit(THREE, env = {}) {
         .filter((n) => /^(eye)?lid/i.test(n))
         .map((n) => lidOf(j(bones[n]))),
       blinkMorph: blinkMorphs(root),
+      followMorph: followMorphs(root),
     };
     if (!E.eyePairs.length && E.blinkMorph.length)
       E.eyePairs = [
         { eyes: [], at: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)], seed: 3.7, roll: false },
       ]; // a face that blinks by morph only
     E.pairs = E.eyePairs;
+    E.root = root;
+    E.cmd = eyeCmd(root);
+    const rq = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    for (const pr of E.eyePairs)
+      pr.eyes.forEach((jt, i) => {
+        jt.side = ''; // the +x eye of a pair is the left
+        if (pr.at.length > 1) jt.side = pr.at[i].x > pr.at[1 - i].x ? 'L' : 'R';
+        jt.h0 = rq.clone().multiply(jt.b.parent.getWorldQuaternion(new THREE.Quaternion())); // the head's rest
+      });
     root.userData.eyesOn = E;
     if (!E.pairs.length) return 0;
     const t0 = (typeof performance !== 'undefined' ? performance : Date).now(),
@@ -15241,6 +15403,10 @@ export function createKit(THREE, env = {}) {
     eyesLive,
     eyesOn,
     eyesTick,
+    eyesLook,
+    eyesTrack,
+    eyesWink,
+    LOOK_MOST,
     CONTROL_BONE,
     CONTROL_KIND,
     controlKind,
