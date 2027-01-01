@@ -3,6 +3,14 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.12 (2027-01-01)
+
+- **Your person's game files keep the face you approved**: the PC and Phone versions made by Make a person now carry
+  the resting expression the face was checked in, so eyelids, brows and lashes sit as they do in the preview instead of
+  a wide stare.
+- **Skin tone from your picture**: the base skin tone is now read from the cheeks in your front picture instead of
+  starting from one fixed light tone.
+
 ## 1.11.11 (2026-12-30)
 
 - **A braid's tie keeps its colour**: a band colour set for a person (the "band" setting in the person file, for a

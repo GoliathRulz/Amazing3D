@@ -57,6 +57,8 @@ OTHER_SIDE = 'side-other.png'
 
 # what a person sets by hand in person.json, kept when Make writes it again: the braid's tie colour (rules L1457)
 KEPT_KEYS = ('band',)
+# The face steps whose head persontiers.py takes, newest first: the order of kit/tools/facemake.py blend_of.
+HEAD_STEPS = ('haired', 'toned', 'browed', 'gazed', 'matched', 'build')
 SHEET_KIND = 'clear'  # how the sheet is laid: a face made on the older black sheet is made again
 
 
@@ -88,6 +90,7 @@ def person_file(kit, tools, art, work, gender, age, level, facing):
         spec = json.load(f)
     spec.update(data=have['data'], packs=have['packs'], gender=0.0 if gender == 'woman' else 1.0, age=age)
     spec['hair_style'] = {'pack': 'makehuman_system_assets_cc0.zip', 'style': 'auto', 'colour': 'auto'}
+    spec['skin_tone'] = 'auto'  # read from the art's cheek by facemake.py, never the base spec's fixed tone
     with open(os.path.join(work, 'spec.json'), 'w', encoding='utf-8') as f:
         json.dump(spec, f, indent=1)
     pic, front, side = sheet(art, work)
@@ -214,10 +217,13 @@ def main():
     say(tools, 'Making the Original, PC and Phone versions')
     blend = next(
         os.path.join(face, d, 'painted.blend')
-        for d in ('haired', 'toned', 'gazed', 'build')  # the newest: the hair step's head carries the hair picked
+        for d in HEAD_STEPS
         if os.path.isfile(os.path.join(face, d, 'painted.blend'))
     )
     cmd = [sys.executable, os.path.join(kit, 'tools', 'persontiers.py'), blend, os.path.join(face, 'tune', 'best.json')]
+    pose = os.path.join(face, 'pose.json')
+    if os.path.isfile(pose):
+        cmd += ['--pose', pose]  # the resting face the gate scored, folded into all three versions (L1518)
     code, said = run(tools, cmd + [out, '--name', 'person'], MOST_SECONDS)
     if code != 0:
         leave('The three versions could not be made: ' + (said.strip().splitlines() or ['no reason given'])[-1])
