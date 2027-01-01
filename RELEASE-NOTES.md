@@ -2,6 +2,11 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.74 (2027-01-01)
+
+- Rules from Character Rig Kit commit ce6fd52: 1355 rules.
+  - Make a person: each three-quarter picture now scores the far and the near eye's opening on its own (L1543).
+
 ## 1.17.73 (2027-01-01)
 
 - Rules from Character Rig Kit commit 79edd22: 1354 rules.
