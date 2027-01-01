@@ -541,7 +541,7 @@ def step_tune(P, w, rounds):
         cmd += ['--tag', 'left', '--yaw', '270']
     if os.path.exists(w(BEST_FILE)):
         cmd += ['--start', w(BEST_FILE)]
-    must(cmd + quarter_args(P, w), 'tune')
+    must(cmd + quarter_args(P, w), 'tune', ok=(0, 2))
 
 
 def quarter_args(P, w):
@@ -1346,8 +1346,9 @@ def run_step(P, rep, rounds, s, w):
     """Runs one step of the face by its name."""
     if s == 'tune':
         step_tune(P, w, rounds)
-        if os.path.exists(w('tune/stuck.json')):
-            rep['tune stuck'] = json.load(open(w('tune/stuck.json')))
+        for name, key in (('stuck', 'tune stuck'), ('past-limit', 'tune past limit')):
+            if os.path.exists(w('tune/%s.json' % name)):
+                rep[key] = json.load(open(w('tune/%s.json' % name)))
     elif s == 'gate':
         rep['front'], rep['side'], rep['parts'] = step_gate(P, w)
     else:

@@ -2,6 +2,13 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.62 (2027-01-01)
+
+- Rules from Character Rig Kit commit d734368: 1341 rules.
+  - Make a person: a tune that ends with a side point just past the point limit no longer stops the make. The later
+    steps and the gate run, and the points are named in the report as "tune past limit". A tune that starts past the
+    limit still uses its strongest moves, and the time limit guesses each round at the longest so far (L1530).
+
 ## 1.17.61 (2027-01-01)
 
 - Rules from Character Rig Kit commit 0ea4728: 1340 rules.
