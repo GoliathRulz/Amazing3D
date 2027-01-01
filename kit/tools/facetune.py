@@ -106,6 +106,7 @@ ROUND_GAIN, STALL_ROUNDS = 0.002, 2
 TUNE_SECONDS = 7200
 STUCK_GAIN, STUCK_ROUNDS = 0.01, 2
 SPENT_FILE, STUCK_FILE = 'spent.json', 'stuck.json'
+PAST_FILE = 'past-limit.json'
 FINE_DIALS = {
     'tune:neck/neck-trans-backward': 0.25,
     'tune:fill': 0.5,
@@ -511,6 +512,7 @@ def score(a, rdir, work, idx, art, pts):
         'tone': tone,
         'score': min(r['score'], *parts.values()),
         'worst_point': max(pp.values()) if pp else 1.0,
+        'past': {k: round(v, 3) for k, v in pp.items() if v >= POINT_LIMIT},
         'shape_ok': ok,
     }
     return {**res, 'likeness': r['score'], **parts}
@@ -723,11 +725,11 @@ def note_moves(c, moved, x):
 
 
 def one_dial_moves(best, sets, res, x):
-    """The round's sets that move one dial, were not refused and have every part: (dial, its move, parts change)."""
+    """The round's sets that move one dial, are refused no more than the best (L1530) and have every part: (dial, its move, parts change)."""
     names, b, moves = sorted(best.get('parts', {})), best.get('parts', {}), []
     for c, r in zip(sets, res):
         d = {k: c.get(k, 0) - x.get(k, 0) for k in set(c) | set(x) if c.get(k, 0) != x.get(k, 0)}
-        if len(d) == 1 and not r['refused'] and all(p in r.get('parts', {}) for p in names):
+        if len(d) == 1 and r['refused'] <= best['refused'] and all(p in r.get('parts', {}) for p in names):
             k, v = next(iter(d.items()))
             moves.append((k, v, np.array([r['parts'][p] - b[p] for p in names])))
     return names, moves
@@ -812,7 +814,7 @@ def joint_step(a, art, best, idx, pts, sets, res, work, x):
     again = [c for c in (joint_sets(x, moves, t2) if t2 is not None else []) if c not in tries]
     if again:
         res, tries = res + render(a, again, work, idx, art, pts), tries + again
-    got = [(r, c) for r, c in zip(res, tries) if not r['refused'] and guarded(a, r, best)]
+    got = [(r, c) for r, c in zip(res, tries) if r['refused'] <= best['refused'] and guarded(a, r, best)]
     return max(got, key=lambda q: q[0]['value']) if got else None
 
 
@@ -901,7 +903,10 @@ def finish(a, best, log):
     if a.learn and not best['refused'] and len(log) > 1:
         remember(a.learn, a, log)
     if best['refused']:
-        print('facetune: no set inside the outline and the %.2f point limit' % POINT_LIMIT)
+        past = best.get('past', {})
+        text = ', '.join('%s at %.3f' % kv for kv in sorted(past.items())) or 'the outline'
+        print('facetune: no set inside the outline and the %.2f point limit: %s' % (POINT_LIMIT, text))
+        json.dump(past, open(os.path.join(a.out, PAST_FILE), 'w'), indent=1)
         return 2
     return 0
 
@@ -979,9 +984,10 @@ def keep_spent(a, spent):
         json.dump(spent, fo)
 
 
-def out_of_time(a, spent, took, wide):
-    """Whether the next round, as long as the last one of its kind took, would run past the tune's seconds."""
-    if spent['seconds'] + took.get(wide, 0) <= a.seconds:
+def out_of_time(a, spent, took):
+    """Whether the next round would run past the tune's seconds, guessed at the longest round so far (L1530): a
+    steered round that finds nothing tries every dial again, so one guessed at 695 s took 3,324."""
+    if spent['seconds'] + max(took.values(), default=0) <= a.seconds:
         return False
     print('facetune: %d of %d seconds spent: stopping' % (spent['seconds'], a.seconds), flush=True)
     return True
@@ -1054,7 +1060,7 @@ def tune_rounds(a, art, best, dials, gain, idx, lights, pts, steer, work, x):
     for rnd in range(S.spent['rounds'], a.rounds):
         t0, before, was = CLOCK.start().now(), best['value'], best
         wide = not steer or explores(rnd, wide_done)
-        if out_of_time(a, S.spent, S.took, wide):
+        if out_of_time(a, S.spent, S.took):
             break
         x, best, moved = step_round(a, x, best, step, dials if wide else top, work, idx, art, pts)
         was_wide, last_wide = last_wide, wide
