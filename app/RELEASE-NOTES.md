@@ -3,6 +3,11 @@
 Each version's section is what the update window shows, signed with the app key. Newest first. The first line of the
 window names the version; write the rest for the person deciding whether to install now.
 
+## 1.11.13 (2027-01-01)
+
+- **Each person keeps their own pictures**: the turned and other-side pictures are now copied into that person's work
+  folder, so making the next person can no longer change the pictures a saved face is checked against.
+
 ## 1.11.12 (2027-01-01)
 
 - **Your person's game files keep the face you approved**: the PC and Phone versions made by Make a person now carry
