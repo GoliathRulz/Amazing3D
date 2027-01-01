@@ -15,15 +15,28 @@ https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/
 (checked on 2026-12-26). This tool fetches nothing: it refuses a model file whose SHA-256 is not MODEL_SHA256.
 Needs Python packages mediapipe and Pillow, outside Blender.
 
+Each read is the average over STEADY copies of the picture (L1534).
+
 Works with: tools/facelike.py (--marks reads these files), rig/human.py's face shapes (the blendshape names).
 """
 
 import hashlib
 import json
 import sys
+from types import SimpleNamespace
 
 MODEL_SHA256 = '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff'
 MIN_SIDE = 800
+STEADY = (
+    (0, 0, 1.0),
+    (2, -1, 1.01),
+    (-2, 1, 0.99),
+    (1, 2, 1.0),
+    (-1, -2, 1.02),
+    (3, 0, 0.98),
+    (0, -3, 1.0),
+    (-3, 2, 1.01),
+)
 
 
 def sha256(path):
@@ -41,10 +54,43 @@ def to_picture(points, size, scale, origin):
     return [[origin[0] + p.x * w / scale, origin[1] + p.y * h / scale, p.z * w / scale] for p in points]
 
 
+def copy_of(im, dx, dy, size):
+    """The picture resized by size and moved by dx, dy on a canvas of its own size and corner colour; returns the
+    copy and where the picture's top left and size landed in it."""
+    from PIL import Image
+
+    w, h = im.size
+    w2, h2 = round(w * size), round(h * size)
+    ox, oy = (w - w2) // 2 + dx, (h - h2) // 2 + dy
+    out = Image.new('RGB', (w, h), im.getpixel((0, 0)))
+    out.paste(im.resize((w2, h2), Image.BICUBIC), (ox, oy))
+    return out, (ox, oy, w2, h2)
+
+
+def steady(det, im):
+    """One face's points read on the picture and on each STEADY copy and averaged in the picture's own 0..1 frame
+    (L1534), with the picture's own blendshape scores; None when the picture itself shows no face."""
+    import mediapipe as mp
+    import numpy as np
+
+    w, h = im.size
+    reads, first = [], None
+    for dx, dy, size in STEADY:
+        pic, (ox, oy, w2, h2) = copy_of(im, dx, dy, size) if (dx, dy, size) != (0, 0, 1.0) else (im, (0, 0, w, h))
+        r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(pic)))
+        if not r.face_landmarks:
+            if first is None:
+                return None
+            continue
+        first = first or r
+        q = np.array([[p.x * w, p.y * h, p.z * w] for p in r.face_landmarks[0]])
+        reads.append((q - [ox, oy, 0]) * [w / w2, h / h2, w / w2] / [w, h, w])
+    mean = np.mean(reads, 0)
+    return [SimpleNamespace(x=x, y=y, z=z) for x, y, z in mean], first.face_blendshapes
+
+
 def marks(picture, model, box=None):
     """Finds one face in a picture and returns its points and blendshape scores, or None when there is no face."""
-    import numpy as np
-    import mediapipe as mp
     from mediapipe.tasks import python as mpt
     from mediapipe.tasks.python import vision
     from PIL import Image
@@ -65,13 +111,13 @@ def marks(picture, model, box=None):
     )
     det = vision.FaceLandmarker.create_from_options(opts)
     try:
-        r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(im)))
+        got = steady(det, im)
     finally:
         det.close()
-    if not r.face_landmarks:
+    if got is None:
         return None
-    pts = to_picture(r.face_landmarks[0], im.size, scale, origin)
-    blend = {b.category_name: round(b.score, 3) for b in r.face_blendshapes[0]} if r.face_blendshapes else {}
+    pts = to_picture(got[0], im.size, scale, origin)
+    blend = {b.category_name: round(b.score, 3) for b in got[1][0]} if got[1] else {}
     return {'pts': pts, 'blend': blend}
 
 

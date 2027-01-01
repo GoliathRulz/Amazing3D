@@ -2,6 +2,14 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.66 (2027-01-01)
+
+- Rules from Character Rig Kit commit 13b17aa: 1346 rules.
+  - Face points are read eight times on slightly moved copies of each picture and averaged, so a point-based score
+    no longer swings with an edit elsewhere on the face (L1534).
+  - Make a person: the nose wing's new skin points are laid on the surface, removing the sharp ridge from the wing
+    toward the lip (L1535).
+
 ## 1.17.65 (2027-01-01)
 
 - Rules from Character Rig Kit commit 6ee87dc: 1344 rules.

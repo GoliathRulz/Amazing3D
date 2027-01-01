@@ -30,18 +30,16 @@ import mpmarks
 def write_marks(det, pic, path):
     """One picture's face points and expression scores written as tools/mpmarks.py writes them; an older file is
     removed when the picture has no face."""
-    import mediapipe as mp
-    import numpy as np
     from PIL import Image
 
     im, scale = pic, 1.0
     if max(im.size) < mpmarks.MIN_SIDE:
         scale = mpmarks.MIN_SIDE / max(im.size)
         im = im.resize((int(im.size[0] * scale), int(im.size[1] * scale)), Image.LANCZOS)
-    r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(im)))
-    if r.face_landmarks:
-        pts = mpmarks.to_picture(r.face_landmarks[0], im.size, scale, (0, 0))
-        blend = {b.category_name: round(b.score, 3) for b in (r.face_blendshapes or [[]])[0]}
+    got = mpmarks.steady(det, im)
+    if got:
+        pts = mpmarks.to_picture(got[0], im.size, scale, (0, 0))
+        blend = {b.category_name: round(b.score, 3) for b in (got[1] or [[]])[0]}
         with open(path, 'w', encoding='utf-8') as fo:
             json.dump({'pts': pts, 'blend': blend}, fo)
     elif os.path.exists(path):
