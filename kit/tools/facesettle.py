@@ -31,6 +31,14 @@ def eye_open(path):
     return [float(np.linalg.norm(Q[a] - Q[b]) / np.linalg.norm(Q[c] - Q[d])) for a, b, c, d in pairs]
 
 
+def lid_gains(J, last, c, got):
+    """The gains J corrected by what the last step did (Broyden): each eye's opening per unit of each control."""
+    if last is None or np.dot(c - last[0], c - last[0]) < 1e-9:
+        return J
+    dx, dy = c - last[0], got - last[1]
+    return J + np.outer(dy - J @ dx, dx) / np.dot(dx, dx)
+
+
 def lid_controls(pose, sides, wide):
     """Each eye's lid control in the pose: its blink, less its widening over wide."""
     return np.array([pose.get('eyeBlink' + s, 0) - pose.get('eyeWide' + s, 0) / wide for s in sides])

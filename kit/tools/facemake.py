@@ -60,6 +60,7 @@ from scipy.ndimage import gaussian_filter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facebrow
 import facesettle
+import facewidth
 import facewing
 import irispaint
 import lashfit
@@ -102,7 +103,7 @@ CAM_TRY = (0.7, 0.85, 1.0, 1.2, 1.5, 2.0)
 MATCHED = 'matched'
 MATCHED_SCORES = MATCHED + '/profilematch.json'
 FRONT_SLACK = 0.005
-SET_LATER = ('eye opening', 'gaze', 'skin colour', 'iris colour', 'eye white colour', *facebrow.SCORES)
+SET_LATER = ('eye opening', 'gaze', 'skin colour', 'iris colour', 'eye white colour', *facebrow.LATER)
 SHAPED = ('gazed', MATCHED)
 TUNE_RENDERER = 'tunerender.py'
 
@@ -618,6 +619,11 @@ def step_match(P, w):
     must(cmd, 'profile match')
     if P.get('quarters'):
         quarter_match(P, w)
+    if os.path.exists(w(MATCHED + HEAD)):
+        R = SimpleNamespace(P=P, w=w, must=must, kit=KIT, head=w(MATCHED), art=w(ART_MARKS), fit=w(FIT_FILE))
+        R.pose, R.values, R.check = w(POSE_FILE), lambda: lid_values(w), lambda b, o: front_check(P, w, b, o)
+        R.worst, R.shape = shape_worst, lambda p: {k: v for k, v in gate_scores(p).items() if k not in SET_LATER}
+        print('facemake: widths %.3f to %.3f, kept %s' % facewidth.step(R))
 
 
 def quarter_match(P, w):
@@ -673,14 +679,6 @@ def lid_render(P, w, pose, c, n):
     return np.array(facesettle.eye_open(w('lids-%s/%s' % (n, RENDER_MARKS))))
 
 
-def lid_gains(J, last, c, got):
-    """The gains J corrected by what the last step did (Broyden): each eye's opening per unit of each control."""
-    if last is None or np.dot(c - last[0], c - last[0]) < 1e-9:
-        return J
-    dx, dy = c - last[0], got - last[1]
-    return J + np.outer(dy - J @ dx, dx) / np.dot(dx, dx)
-
-
 def fit_lids(P, w, aim=None):
     """Each eye's lids set until its opening, lid to lid at the middle, is the art's (L1480), on every person: the
     pose read squint and blink against the bare build, whose eyes open wider than the art's, and the tune's own lid
@@ -698,7 +696,7 @@ def fit_lids(P, w, aim=None):
         log.append({'control': c.round(3).tolist(), 'open': got.round(4).tolist(), 'worst': miss})
         if log[-1]['worst'] <= LID_SLACK:
             break
-        J = lid_gains(J, last, c, got)
+        J = facesettle.lid_gains(J, last, c, got)
         last, c = (c, got), np.clip(c + np.linalg.solve(J, want - got), *LID_RANGE)
     best = min(log, key=lambda e: e['worst'])
     with open(w(POSE_FILE), 'w', encoding='utf-8') as fo:

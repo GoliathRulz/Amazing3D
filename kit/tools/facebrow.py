@@ -32,6 +32,7 @@ BROWED = 'browed'
 SHIFT = 'brow-shift.json'
 HEAD_FILE = 'painted.blend'
 SCORES = ('brow place', 'brow length', 'brow wave')
+LATER = SCORES + ('brow worst place',)
 LIFT_SCORES = SCORES + ('brow height', 'brow slope')
 LIFT_GAINS = (0.8, 1.1)
 LIFT_STEP = 0.012
