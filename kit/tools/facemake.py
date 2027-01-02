@@ -70,7 +70,7 @@ from facetune import SIDE_PARTS
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fitlevel import bar as level_bar, rounds as level_rounds
 from bandread import read_band
-from quartercheck import TURN_NEAR, facing as quarter_facing, steady_miss
+from quartercheck import BANDS as QUARTER_BANDS, TURN_NEAR, facing as quarter_facing, steady_miss
 
 JSON = '.json'
 ART_MARKS = 'art-marks.json'
@@ -407,7 +407,7 @@ def step_build(P, w):
     keys['tune:lash-lift'] = {'detail': {}}
     keys['tune:eye-front'] = {'detail': {}}
     keys['tune:nose-wing'] = {'detail': {}}
-    for band in ('orbit', 'cheek', 'jaw'):
+    for band in (b.replace(' ', '-') for b in QUARTER_BANDS):
         for way in ('out', 'in'):
             keys['tune:quarter-%s-%s' % (band, way)] = {'detail': {}}
     for name in ('brow-ridge-out', 'nose-root-out', 'nose-root-in', 'forehead-out', 'forehead-in'):
@@ -627,6 +627,8 @@ def step_match(P, w):
         R = SimpleNamespace(P=P, w=w, must=must, kit=KIT, head=w(MATCHED), art=w(ART_MARKS), fit=w(FIT_FILE))
         R.pose, R.values, R.check = w(POSE_FILE), lambda: lid_values(w), lambda b, o: front_check(P, w, b, o)
         R.worst, R.shape = shape_worst, lambda p: {k: v for k, v in gate_scores(p).items() if k not in SET_LATER}
+        R.quarters = [w('quarter-%d' % i) for i in range(len(P.get('quarters', [])))]
+        R.render, R.batch = lambda b, d, A, t: quarter_render(P, w, b, d, A, t), lambda r, f: mp_batch(P, r, f)
         print('facemake: widths %.3f to %.3f, kept %s' % facewidth.step(R))
 
 

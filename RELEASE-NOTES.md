@@ -2,6 +2,15 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.78 (2027-01-02)
+
+- Rules from Character Rig Kit commit 121a86e: 1364 rules.
+  - Make a person: every band of the three-quarter outline now has a dial of its own, so the chin's corner, the temple
+    and the stretch between the nose and the mouth can be tuned (L1560); the width step after the tune is kept only if
+    the three-quarter views hold (L1561). Rebuild a person from the build step to get the new dials.
+  - Talking people move the whole body in fifteen personalities, and sit, kneel and bend (L1550, L1551).
+  - The pack check's self-test uses a neutral file name (L1549).
+
 ## 1.17.77 (2027-01-02)
 
 - Rules from Character Rig Kit commit d8a4821: 1359 rules.
