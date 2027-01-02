@@ -117,6 +117,7 @@ LASHES = 'mindfront_eyelashes_05'
 HAIRS = {'tall': 'afro01', 'long': 'long01', 'bob': 'bob01', 'gathered': 'ponytail01', 'short': 'short02'}
 LEVEL = 'realistic'
 TONE_PASSES = 2
+PUPIL_NEAR = 0.03
 EYE_TONE_PASSES = 1
 HAIR_PASSES = 2
 PICK_VIEW = ('512', 4)
@@ -795,12 +796,15 @@ def step_tone(P, w):
         must([P['bpy'], tool('skintone.py'), blend_of(w), w('tone-%d/check/parts.json' % n), tmp, *neck], 'skin tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
-    for n in range(EYE_TONE_PASSES):
+    past = None
+    for n in range(EYE_TONE_PASSES + 1):
         front_check(P, w, blend_of(w), w('eyetone-%d' % n))
-        fit_pupil(P, w, w('eyetone-%d' % n))
+        past = fit_pupil(P, w, w('eyetone-%d' % n), past)
+        if n == EYE_TONE_PASSES and past is None:
+            break
         tmp = w('toned-new')
-        cmd = [P['bpy'], tool('eyetone.py'), blend_of(w), w('eyetone-%d/check/parts.json' % n), w(EYES_PNG), tmp]
-        must(cmd, 'eye tone')
+        parts = w('eyetone-%d/check/parts.json' % min(n, EYE_TONE_PASSES - 1))
+        must([P['bpy'], tool('eyetone.py'), blend_of(w), parts, w(EYES_PNG), tmp], 'eye tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
     if json.load(open(w(FITTED_SPEC))).get('lashes'):
@@ -1252,14 +1256,19 @@ def step_gate(P, w):
     return min(shown.values()), side, shown
 
 
-def fit_pupil(P, w, d):
-    """The pupils painted again for the person's own render size (L1519), read off the front check in d."""
+def fit_pupil(P, w, d, past=None):
+    """The pupils painted again for the person's own render size (L1519), read off the front check in d; past is the
+    earlier (render, ratio), for the person's own slope (L1545). Returns this (render, ratio), or None: none read, or
+    already within PUPIL_NEAR of the art's."""
     out = os.path.join(d, 'pupil.json')
     eye_check(P, P['front']['art'], w(ART_MARKS), os.path.join(d, '0', FRONT_FILE), os.path.join(d, RENDER_MARKS), out)
-    render = irispaint.fitted_render(out)
+    ratio, now = irispaint.pupil_ratio(out), past[2] if past else irispaint.PUPIL_RENDER
+    if ratio is None or abs(ratio - 1) <= PUPIL_NEAR:
+        return None
+    render = irispaint.fitted_render(ratio, now, past[:2] if past else None)
     cmd = [P['bpy'], tool('irispaint.py'), P['front']['art'], w(ART_MARKS), w(EYES_PNG), '--data', P['data']]
-    if render:
-        must(cmd + ['--pupil-render', '%.3f' % render], 'pupil size')
+    must(cmd + ['--pupil-render', '%.3f' % render], 'pupil size')
+    return now, ratio, render
 
 
 def eye_check(P, art, art_marks, pic, marks, out):

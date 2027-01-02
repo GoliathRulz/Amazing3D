@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.76 (2027-01-02)
+
+- Rules from Character Rig Kit commit 805839c: 1357 rules.
+  - Make a person: the hair's shine is brought down before its colour is matched, so copper hair no longer renders
+    dull brown (L1544); the pupils get a second sizing step fitted to the person's own eyes (L1545).
+
 ## 1.17.75 (2027-01-01)
 
 - Rules from Character Rig Kit commit a1b1219: 1356 rules.

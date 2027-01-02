@@ -1,12 +1,12 @@
 {
   "rigKit": {
     "repo": "Character Rig Kit",
-    "commit": "a1b1219",
-    "copied": "2027-01-01"
+    "commit": "805839c",
+    "copied": "2027-01-02"
   },
   "rules": {
-    "kept": 1356,
-    "leftOut": 78,
+    "kept": 1357,
+    "leftOut": 79,
     "checklistKept": 24
   },
   "engine": {
@@ -15,7 +15,7 @@
     "sha256": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474"
   },
   "from": {
-    "rules": "0d6012be3a07084830ed885fb266c960b611516079400239316a6ef93f076b9d",
+    "rules": "2e86e22290999d4d0d49cffe1035a22174b42be0a2473f334f0822f5a0f45326",
     "artaudit": "c2c1d141227e89fca2b54598dcbbbad25b411519ed3638cc24d4d830d082919d",
     "engine": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "selfrun.mjs": "b3e4f7760e4d31c3813c996d7da66283dcb46d8597753810597784dff670a21f",
@@ -93,7 +93,7 @@
     "STUDIO-GUIDE.md (kit words)": "b585c32e942250c5afad89e1a67848257ca4b7e7b2475babb11f811256b27efb"
   },
   "files": {
-    "rules.json": "341487df7653acc11ea6af3815566ba3d8596b66f222fad76d04bd618a1a21b4",
+    "rules.json": "517ed1637baa021b895e20b88a3c2eb02bb75814756743a1d29dba600bab0197",
     "artaudit.mjs": "2db86bf1a39711609483d679364de9815fa3bb62c5a5924e9e539dbccdb9e959",
     "engine/amazing3d.min.js": "07b031bd12a204e9174084472250d23506746346a678d9c76474b49a93afd474",
     "engine/LICENSE-three.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
@@ -171,7 +171,7 @@
     "studio/header.jpg": "8c15a363a1260b4fdcc741ad06bdf00596e6c77a4c6df0fd3a3e36c35616d8a2",
     "STUDIO-GUIDE.md": "cd9ea744e03f0c65ad59118c7175a4c0a139b65eb13a4b90c4c7a937316d1883",
     "studio/help-pack.js": "f237d27f743d1f9960e2608df5b4210857ec7e2323e55f86ed62272c89b3d43b",
-    "studio/rules.js": "a62974c9339e41033a000dce488b31c4885f82eb02689cb17a6fabbbad819bb8",
-    "studio/kit-source.js": "b7e16542e49179660297a96e3afcddaa95255be849c33d0809f5e7f358c9bea7"
+    "studio/rules.js": "02cfe09251e77a2ecfd7ba76fc937f58bd3336f8f33bfc93bc7deaf602179f84",
+    "studio/kit-source.js": "9f2b6647f17f1ae34f7bfe379dad37a6f297fb216a210beae7056b39532c3c43"
   }
 }
