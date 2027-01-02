@@ -132,7 +132,7 @@ export function selfTest() {
   const t = (n, ok) => {
     if (!ok) bad.push('FAIL ' + n);
   };
-  t('pc by name', tierOf('characters/Samantha_PC.glb') === 'pc');
+  t('pc by name', tierOf('characters/Hero_PC.glb') === 'pc');
   t('phone by folder', tierOf('outfits/Phone/01_Casual.glb') === 'phone');
   t(
     'kit names',
