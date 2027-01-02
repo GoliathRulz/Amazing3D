@@ -43,6 +43,7 @@ PUPIL_SHARE = (0.15, 0.45)
 PUPIL_RENDER = 1.12
 PUPIL_FIT = (0.9, 1.6)
 PUPIL_STEEP = 1.73
+PUPIL_SLOPES = (0.3, 3.0)
 PUPIL_EDGE = 2.0
 
 
@@ -122,15 +123,22 @@ def pupil_share(art, A, render=PUPIL_RENDER):
     return float(np.clip(np.mean(shares) / render, *PUPIL_SHARE))
 
 
-def fitted_render(check, now=PUPIL_RENDER):
-    """The person's own pupil render (L1519) from a front eye check (tools/eyecheck.py's json): now times the model's
-    pupils over the art's to the power 1 / PUPIL_STEEP (L1541), within PUPIL_FIT; None when no pupil was read."""
+def pupil_ratio(check):
+    """The model's pupils over the art's, both eyes together, from a front eye check (tools/eyecheck.py's json); None
+    when no pupil was read."""
     both = [(e['art']['pupil'], e['model']['pupil']) for e in json.load(open(check))['eyes'].values()]
     both = [(a, m) for a, m in both if a and m]
-    if not both:
-        return None
-    ratio = sum(m for _, m in both) / sum(a for a, _ in both)
-    return float(np.clip(now * ratio ** (1 / PUPIL_STEEP), *PUPIL_FIT))
+    return sum(m for _, m in both) / sum(a for a, _ in both) if both else None
+
+
+def fitted_render(ratio, now=PUPIL_RENDER, past=None):
+    """The person's own pupil render (L1519): now times the pupil ratio to the power 1 / the slope, within PUPIL_FIT.
+    The slope is PUPIL_STEEP (L1541), or with past, an earlier (render, ratio) reading, the person's own slope between
+    the two (L1545) within PUPIL_SLOPES."""
+    steep = PUPIL_STEEP
+    if past and past[0] != now and past[1] != ratio:
+        steep = float(np.clip(np.log(past[1] / ratio) / np.log(now / past[0]), *PUPIL_SLOPES))
+    return float(np.clip(now * ratio ** (1 / steep), *PUPIL_FIT))
 
 
 def glint_map(shine):
