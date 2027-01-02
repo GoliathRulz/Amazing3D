@@ -67,6 +67,7 @@ import { createRealism, bindRealismBar } from './effects.js';
 import './surfaces-core.js'; // sets window.SotcSurfaces: the walking surfaces library
 import './realism.js'; // sets window.SotcRealism: real scanned materials and shade for a finished model
 import { createSurfaceStudio } from './surfaces.js';
+import { canTalk, startTalk, talkLine, talkMoves } from './talk.js';
 
 /**
  * One refresh at a time, across this page's scripts and every tab (PZ-86). The sign-in server ends the whole session
@@ -993,6 +994,7 @@ function boot(THREE) {
       const m = state.move; if (!m) return null;
       if (m.mixer) { const clip = state.model?.animations?.[Number(m.id.slice(5))]; const len = clip ? clip.duration : 0; return { id: m.id, t: len ? m.mixer.time % len : 0, len }; }
       if (m.id.startsWith('gait:')) { const g = kit.GAITS[m.id.slice(5)]; const len = g && g.rate ? 1 / g.rate : 1; return { id: m.id, t: m.t % len, len }; }
+      if (m.id.startsWith('talk:')) return { id: m.id, t: m.t, len: 0 };
       const mv = kit.MOVES[m.id.slice(5)]; const len = mv ? mv.len : 1;
       return { id: m.id, t: mv && mv.loop ? m.t % len : Math.min(m.t, len), len };
     },
@@ -1353,7 +1355,7 @@ function boot(THREE) {
       canvas.dataset.moves = '0';
       return;
     }
-    const all = embedded.concat(rig ? Object.keys(kit.GAITS).map((g) => ['gait:' + g, GAIT_LABEL[g] || g]).concat(Object.entries(kit.MOVES).filter(([, m]) => !m.species || m.species.includes(rig.wingJ ? 'bird' : 'human')).map(([k, m]) => ['move:' + k, m.label || k])) : []);
+    const all = embedded.concat(rig ? Object.keys(kit.GAITS).map((g) => ['gait:' + g, GAIT_LABEL[g] || g]).concat(Object.entries(kit.MOVES).filter(([, m]) => !m.species || m.species.includes(rig.wingJ ? 'bird' : 'human')).map(([k, m]) => ['move:' + k, m.label || k])).concat(!rig.wingJ && canTalk(state.model) ? talkMoves() : []) : []);
     for (const [id, label] of all) {
       const b = h('button', 'a3d-btn', label); b.type = 'button'; b.dataset.move = id; b.setAttribute('aria-pressed', 'false');
       b.addEventListener('click', () => (state.move && state.move.id === id ? stopMove() : startMove(id)));
@@ -1381,6 +1383,7 @@ function boot(THREE) {
       $('move-check').className = 'a3d-move-check';
       loop(); return;
     }
+    if (id.startsWith('talk:')) { startTalking(id); return; }
     // as the kit's viewer starts one (rig/viewer.html startMove): rest, the feet's place noted, the move's props built
     kit.setCurrent(state.model); kit.moveRest(state.model); state.model.updateMatrixWorld(true);
     rig.cloth = undefined; kit.clothPrep(rig);   // which skin lies under which piece, read standing (kit L189)
@@ -1391,11 +1394,24 @@ function boot(THREE) {
     $('moves-ctl').hidden = false; canvas.dataset.move = id; canvas.dataset.moveThrough = '';
     moveTick(0); loop();
   }
+  // Starts the open person talking, with the line that gives a page of your own the same movement.
+  function startTalking(id) {
+    kit.setCurrent(state.model); kit.moveRest(state.model); state.model.updateMatrixWorld(true);
+    state.move.talk = startTalk(THREE, state.model, id, reduceMotion);
+    const el = $('move-check');
+    el.textContent = state.move.talk ? talkLine(id) : 'This body has not the bones a talking person needs.';
+    el.className = state.move.talk ? 'a3d-move-check' : 'a3d-move-check bad';
+    document.querySelectorAll('#moves-list [data-move]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.move === id)));
+    $('moves-ctl').hidden = false; canvas.dataset.move = id; canvas.dataset.moveThrough = '';
+    stageSay('move');
+    loop();
+  }
   // Stops the move and stands the piece as it was.
   function stopMove(quiet) {
     if (!state.move) return;
     const embeddedMixer = state.move.mixer;
     if (embeddedMixer) { embeddedMixer.stopAllAction(); embeddedMixer.uncacheRoot(state.model); }
+    if (state.move.talk) state.move.talk.stop();
     state.move = null;
     if (state.model) state.model.visible = true;   // shown again if it was stopped while a climb got ready
     if (state.model && !embeddedMixer) kit.moveRest(state.model);
@@ -1408,6 +1424,7 @@ function boot(THREE) {
   function moveTick(dt) {
     const m = state.move;
     if (m?.mixer) { m.mixer.update(dt * m.speed); return; }
+    if (m?.id.startsWith('talk:')) { m.t += dt * m.speed; if (m.talk) m.talk.tick(dt * m.speed); return; }
     const rig = moveRig(); if (!m || !rig) return;
     // a climb works out its tables a slice a frame first, so the window never stops answering (lesson PZ-255); the
     // model is hidden meanwhile, as the kit leaves it in whichever pose it last worked out

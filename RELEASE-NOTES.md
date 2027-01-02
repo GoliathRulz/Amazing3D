@@ -2,6 +2,17 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.79 (2027-01-02)
+
+- A person moves while they talk: the Moves panel lists fifteen Talk moves, each a personality of hands, head and
+  shifting weight, over feet that stay put. Hands rest between gestures, as people's do.
+- Five Ideas to start from: teach, advertise, show a product, talk about a game, and help someone.
+- Nine Poses (standing, sitting with the legs crossed or not, kneeling, leaning on a table) and fifteen actions (wave,
+  write, tap a screen, show a product, pick up, put down and more).
+- It is an option: no model changes, and the line under the moves is what your own page calls to use it with a real
+  voice (`studio/talk.js`).
+- Rules from Character Rig Kit commit 121a86e, as in 1.17.78: 1364 rules.
+
 ## 1.17.78 (2027-01-02)
 
 - Rules from Character Rig Kit commit 121a86e: 1364 rules.
