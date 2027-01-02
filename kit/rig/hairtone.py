@@ -22,7 +22,7 @@ import bpy
 import numpy as np
 
 GAIN = (0.5, 2.5)
-HAIR_SHINE = 0.15
+HAIR_SHINE = 0.05
 
 a = sys.argv[sys.argv.index('--') + 1 :]
 blend, measure, out, more = a[0], a[1], a[2], a[3:]
