@@ -2,6 +2,12 @@
 
 Newest first. Each version is a tag `vX.Y.Z` with a `SHA256SUMS` file in it.
 
+## 1.17.77 (2027-01-02)
+
+- Rules from Character Rig Kit commit d8a4821: 1359 rules.
+  - Make a person: the hair's shine is .05, so copper hair reads auburn instead of brown (L1548); the eye colour is no
+    longer matched twice after the second pupil step (L1547); a run from a middle step starts clean (L1546).
+
 ## 1.17.76 (2027-01-02)
 
 - Rules from Character Rig Kit commit 805839c: 1357 rules.

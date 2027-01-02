@@ -106,6 +106,7 @@ MATCHED = 'matched'
 MATCHED_SCORES = MATCHED + '/profilematch.json'
 FRONT_SLACK = 0.005
 SET_LATER = ('eye opening', 'gaze', 'skin colour', 'iris colour', 'eye white colour', *facebrow.LATER)
+LATER_HEADS = {'match': MATCHED, 'gaze': 'gazed', 'brow': 'browed', 'tone': 'toned', 'hair': 'haired'}
 SHAPED = ('gazed', MATCHED)
 TUNE_RENDERER = 'tunerender.py'
 
@@ -803,7 +804,7 @@ def step_tone(P, w):
         if n == EYE_TONE_PASSES and past is None:
             break
         tmp = w('toned-new')
-        parts = w('eyetone-%d/check/parts.json' % min(n, EYE_TONE_PASSES - 1))
+        parts = w('eyetone-%d/check/parts.json' % n)
         must([P['bpy'], tool('eyetone.py'), blend_of(w), parts, w(EYES_PNG), tmp], 'eye tone')
         shutil.rmtree(w('toned'), ignore_errors=True)
         os.rename(tmp, w('toned'))
@@ -1354,6 +1355,13 @@ def held_art(P, w):
         raise Stop('the art changed since this face was started: %s (start a new work folder)' % ', '.join(moved))
 
 
+def clear_later(start, w):
+    """Removes the head folders of STEPS[start] and every later step (LATER_HEADS, L1546)."""
+    for s in STEPS[start:]:
+        if s in LATER_HEADS:
+            shutil.rmtree(w(LATER_HEADS[s]), ignore_errors=True)
+
+
 def main(argv):
     """Reads the person and runs the steps from --from (or the first one with no answer) to the gate."""
     pos = [
@@ -1385,6 +1393,8 @@ def main(argv):
     elif 'camera' in P:
         os.environ['CAM_DIST'] = str(float(P['camera']))
     start = STEPS.index(argv[argv.index('--from') + 1]) if '--from' in argv else 0
+    if '--from' in argv:
+        clear_later(start, w)
     rounds = (
         argv[argv.index('--rounds') + 1] if '--rounds' in argv else str(level_rounds(P.get('level', LEVEL)))
     )
