@@ -298,6 +298,15 @@ the model, a line from each bone to its parent and a dot on each joint, and it f
 8. **Moves:** play a move in the Moves panel under the view; **Stride** makes the walks and runs step longer or
    shorter, **Size** draws the model bigger or smaller (and stands it at that height in the Rig Kit), and the
    **timeline** runs with the move, its keys marked when the move has them.
+   The fifteen **Talk** moves show a person moving while they speak, each in a personality, over feet that stay put.
+   **Pose** sits, kneels, perches or leans them, **Do** plays one action (pick up, put down, write, point, show a
+   product, wave), and **Idea** puts a pose and gestures together for a job: teaching, advertising, showing a product,
+   talking about a game, helping with materials. Start with an Idea when you wonder what a character could do for you.
+   They are an option and change nothing in the model; the chair, table and box are only there to preview. Your own
+   page can use them with a real voice: call `talkOn(THREE, model, { personality: 'storyteller' })` from
+   `studio/talk-moves.js`, then `talk.scene('teach')`, `talk.pose('sitCrossed')` or `talk.act('wave')`, and each frame
+   `talk.update(dt, { speaking, level })`, where level is the voice's loudness from 0 to 1. `talk.hands(0.5)` halves how
+   often they gesture. Only a body with a person's hands and fingers lists them.
 
 The **checks line** under the steps always says the bones, the mirror and the points on no bone. **On your build machine** is
 the Rig Kit command for the step; **Copy the whole rig** copies every step from standing it up to the skin weights.
